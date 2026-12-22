@@ -20,6 +20,7 @@ public:
 
     [[nodiscard]] const glm::vec3& GetPosition() const { return position_; }
     [[nodiscard]] const glm::quat& GetRotation() const { return rotation_; }
+    [[nodiscard]] glm::vec3 GetForward() const { return rotation_ * glm::vec3{0.0f, 0.0f, -1.0f}; }
     [[nodiscard]] ProjectionType GetProjectionType() const { return projection_type_; }
     [[nodiscard]] glm::mat4 GetViewMatrix() const;
     [[nodiscard]] glm::mat4 GetProjectionMatrix() const;

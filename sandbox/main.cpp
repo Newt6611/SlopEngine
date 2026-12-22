@@ -116,10 +116,14 @@ void UploadModel(slop::Device& device, const slop::Model& model, const slop::Mod
 
 struct LightingUniform {
     glm::vec4 CameraPosition;
-    glm::vec4 SunDirection;
+    glm::vec4 SurfaceToSun;
     glm::vec4 SunColorIntensity;
     glm::vec4 PointPosition;
     glm::vec4 PointColorIntensity;
+    glm::vec4 SpotPosition;
+    glm::vec4 SpotForward;
+    glm::vec4 SpotColorIntensity;
+    glm::vec4 SpotCutoffCos;
 };
 
 struct MaterialUniform {
@@ -128,19 +132,27 @@ struct MaterialUniform {
     float Padding[3]{};
 };
 
-static_assert(sizeof(LightingUniform) == 80 && sizeof(MaterialUniform) == 32);
+static_assert(sizeof(LightingUniform) == 144 && sizeof(MaterialUniform) == 32);
 
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
-                       const slop::DirectionalLight& sun, const slop::PointLight& point) {
+                       const slop::DirectionalLight& sun, const slop::PointLight& point,
+                       const slop::SpotLight& spot) {
     const auto view_projection = camera.GetViewProjectionMatrix();
-    const float length = glm::length(sun.Direction);
-    const auto direction = length > 0.0f ? sun.Direction / length : glm::vec3{0.0f};
+    const float length = glm::length(sun.SurfaceToLight);
+    const auto surface_to_sun = length > 0.0f ? sun.SurfaceToLight / length : glm::vec3{0.0f};
+    const float outer = std::clamp(spot.OuterCutoffDegrees, 0.0f, 90.0f);
+    const float inner = std::clamp(spot.InnerCutoffDegrees, 0.0f, outer);
     const LightingUniform lighting{
         .CameraPosition = glm::vec4(camera.GetPosition(), 1.0f),
-        .SunDirection = glm::vec4(direction, 0.0f),
+        .SurfaceToSun = glm::vec4(surface_to_sun, 0.0f),
         .SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f)),
         .PointPosition = glm::vec4(point.Position, 1.0f),
         .PointColorIntensity = glm::vec4(point.Color, std::max(point.Intensity, 0.0f)),
+        .SpotPosition = glm::vec4(spot.Position, 1.0f),
+        .SpotForward = glm::vec4(spot.Forward, 0.0f),
+        .SpotColorIntensity = glm::vec4(spot.Color, std::max(spot.Intensity, 0.0f)),
+        .SpotCutoffCos =
+            glm::vec4(glm::cos(glm::radians(inner)), glm::cos(glm::radians(outer)), 0.0f, 0.0f),
     };
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
@@ -213,7 +225,7 @@ int main(int, char**) {
         slop::Camera camera;
         slop::CameraController controller(camera, input);
         const slop::DirectionalLight sun{
-            .Direction = {-0.4f, 0.8f, 0.5f},
+            .SurfaceToLight = {-0.4f, 0.8f, 0.5f},
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
         };
@@ -221,6 +233,9 @@ int main(int, char**) {
             .Position = {1.25f, -0.55f, 1.65f},
             .Color = {0.15f, 0.45f, 1.0f},
             .Intensity = 1.5f,
+        };
+        slop::SpotLight flashlight{
+            .Intensity = 8.0f,
         };
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
@@ -237,6 +252,9 @@ int main(int, char**) {
             input.Update();
             // Limit movement after a pause or a blocking window resize.
             controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
+
+            flashlight.Position = camera.GetPosition();
+            flashlight.Forward = camera.GetForward();
 
             auto command_buffer = device->CreateCommandBuffer();
             const auto size = command_buffer->AcquireSwapchainTexture(*swapchain);
@@ -255,7 +273,7 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
                 camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera, sun, point);
+                PushFrameUniforms(*command_buffer, camera, sun, point, flashlight);
                 DrawModel(*command_buffer, *pass, model, world);
             }
             command_buffer->Submit();
