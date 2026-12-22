@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 namespace slop {
 
@@ -12,6 +13,11 @@ class Texture;
 
 enum class LoadOp { LOAD, CLEAR, DONT_CARE };
 enum class StoreOp { STORE, DONT_CARE };
+
+struct TextureBinding {
+    const Texture& texture;
+    const Sampler& sampler;
+};
 
 struct Color {
     float r;
@@ -41,8 +47,8 @@ public:
     virtual void bind_graphics_pipeline(const GraphicsPipeline& pipeline) = 0;
     virtual void bind_vertex_buffer(const VertexBuffer& buffer) = 0;
     virtual void bind_index_buffer(const IndexBuffer& buffer) = 0;
-    virtual void bind_fragment_sampler(std::uint32_t slot, const Texture& texture,
-                                       const Sampler& sampler) = 0;
+    virtual void bind_fragment_samplers(std::uint32_t first_slot,
+                                        std::span<const TextureBinding> bindings) = 0;
     virtual void draw(std::uint32_t vertex_count) = 0;
     virtual void draw_indexed(std::uint32_t index_count) = 0;
 };

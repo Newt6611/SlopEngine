@@ -27,8 +27,8 @@ public:
     void bind_graphics_pipeline(const GraphicsPipeline& pipeline) override;
     void bind_vertex_buffer(const VertexBuffer& buffer) override;
     void bind_index_buffer(const IndexBuffer& buffer) override;
-    void bind_fragment_sampler(std::uint32_t slot, const Texture& texture,
-                               const Sampler& sampler) override;
+    void bind_fragment_samplers(std::uint32_t first_slot,
+                                std::span<const TextureBinding> bindings) override;
     void draw(std::uint32_t vertex_count) override;
     void draw_indexed(std::uint32_t index_count) override;
 

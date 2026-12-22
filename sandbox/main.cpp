@@ -1,5 +1,6 @@
 #include "engine/camera/camera.h"
 #include "engine/renderer/image.h"
+#include "engine/renderer/material.h"
 #include "engine/renderer/mesh.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
@@ -16,6 +17,7 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -39,8 +41,11 @@ struct Corner {
 
 struct alignas(16) TransformUniform {
     glm::mat4 transform;
+    glm::mat4 model;
+    std::uint32_t show_normals;
+    std::uint32_t padding[3]{};
 };
-static_assert(sizeof(TransformUniform) == 64);
+static_assert(sizeof(TransformUniform) == 144);
 
 // The first four corners lie on +Z. Each corner on -Z has the same index plus four.
 constexpr Corner corners[] = {
@@ -50,20 +55,27 @@ constexpr Corner corners[] = {
     {{0.5f, 0.5f, -0.5f}, {0.05f, 0.92f, 0.80f}},   {{-0.5f, 0.5f, -0.5f}, {0.38f, 0.75f, 1.00f}},
 };
 
-// Each face needs its own UVs even where two faces share a corner.
-constexpr slop::Vertex face_vertex(std::size_t corner, float u, float v) {
-    return {corners[corner].position, corners[corner].color, {u, v}};
-}
+// Adjacent faces share positions, but each has its own normal and UVs.
+constexpr auto vertices = [] {
+    std::array<slop::Vertex, 24> result{};
+    std::size_t next = 0;
+    auto add_face = [&](glm::vec3 normal, std::array<std::size_t, 4> face) {
+        constexpr glm::vec2 uvs[] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+        for (std::size_t i = 0; i < face.size(); ++i) {
+            const auto& corner = corners[face[i]];
+            result[next++] = {corner.position, corner.color, uvs[i], normal};
+        }
+    };
 
-// Bottom left, bottom right, top right, top left as seen from outside.
-constexpr slop::Vertex vertices[] = {
-    face_vertex(0, 0, 1), face_vertex(1, 1, 1), face_vertex(2, 1, 0), face_vertex(3, 0, 0), // +Z
-    face_vertex(5, 0, 1), face_vertex(4, 1, 1), face_vertex(7, 1, 0), face_vertex(6, 0, 0), // -Z
-    face_vertex(1, 0, 1), face_vertex(5, 1, 1), face_vertex(6, 1, 0), face_vertex(2, 0, 0), // +X
-    face_vertex(4, 0, 1), face_vertex(0, 1, 1), face_vertex(3, 1, 0), face_vertex(7, 0, 0), // -X
-    face_vertex(3, 0, 1), face_vertex(2, 1, 1), face_vertex(6, 1, 0), face_vertex(7, 0, 0), // +Y
-    face_vertex(4, 0, 1), face_vertex(5, 1, 1), face_vertex(1, 1, 0), face_vertex(0, 0, 0), // -Y
-};
+    // Bottom left, bottom right, top right, top left as seen from outside.
+    add_face({0, 0, 1}, {0, 1, 2, 3});
+    add_face({0, 0, -1}, {5, 4, 7, 6});
+    add_face({1, 0, 0}, {1, 5, 6, 2});
+    add_face({-1, 0, 0}, {4, 0, 3, 7});
+    add_face({0, 1, 0}, {3, 2, 6, 7});
+    add_face({0, -1, 0}, {4, 5, 1, 0});
+    return result;
+}();
 
 constexpr std::uint16_t indices[] = {
     0,  1,  2,  0,  2,  3,  4,  5,  6,  4,  6,  7,  8,  9,  10, 8,  10, 11,
@@ -73,10 +85,10 @@ static_assert(std::ranges::max(indices) < std::size(vertices));
 
 constexpr glm::vec3 initial_camera_position{0.0f, 0.0f, 2.0f};
 
-void update_camera(slop::Camera& camera, float seconds, bool& projection_key_down) {
+void update_camera(slop::Camera& camera, const bool* keys, float seconds,
+                   bool& projection_key_down) {
     constexpr float move_speed = 1.0f;
     constexpr float turn_speed = std::numbers::pi_v<float> / 2.0f;
-    const bool* keys = SDL_GetKeyboardState(nullptr);
 
     if (keys[SDL_SCANCODE_P] && !projection_key_down) {
         if (camera.get_projection_type() == slop::ProjectionType::PERSPECTIVE) {
@@ -133,7 +145,7 @@ std::unique_ptr<slop::Shader> load_cube_shader(slop::Device& device, slop::Shade
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
     return device.create_shader(stage, format, code, vertex ? "vertex_main" : "fragment_main",
                                 vertex ? slop::ShaderResources{.uniform_buffers = 1}
-                                       : slop::ShaderResources{.samplers = 1});
+                                       : slop::ShaderResources{.samplers = 2});
 }
 
 std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& device,
@@ -170,6 +182,19 @@ std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& devic
                                            slop::Vertex::get_layout(), state);
 }
 
+std::unique_ptr<slop::Texture> upload_texture(slop::Device& device, slop::CommandBuffer& upload,
+                                              const slop::Image& image) {
+    auto texture = device.create_texture({
+        .width = image.width,
+        .height = image.height,
+        .format = slop::TextureFormat::RGBA8_UNORM,
+        .usage = slop::TextureUsage::SAMPLED,
+    });
+    auto pixels = device.create_transfer_buffer(image.pixels);
+    upload.upload_to_texture(*pixels, *texture);
+    return texture;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -187,28 +212,40 @@ int main(int argc, char** argv) {
         const auto pipeline = create_cube_pipeline(*device, *swapchain);
 
         slop::Mesh cube(*device, std::size(vertices), std::size(indices));
-        std::unique_ptr<slop::Texture> cube_texture;
+        std::unique_ptr<slop::Texture> base_texture;
+        std::unique_ptr<slop::Texture> detail_texture;
         {
-            const std::string path = argc > 1 ? argv[1] : asset_path("textures/checker.png");
-            const auto image = slop::load_image(path);
-            cube_texture = device->create_texture({
-                .width = image.width,
-                .height = image.height,
-                .format = slop::TextureFormat::RGBA8_UNORM,
-                .usage = slop::TextureUsage::SAMPLED,
-            });
+            const auto base =
+                slop::load_image(argc > 1 ? argv[1] : asset_path("textures/checker.png"));
+            // White leaves the base color unchanged when no detail image is supplied.
+            constexpr std::byte white{255};
+            const auto detail = argc > 2 ? slop::load_image(argv[2])
+                                         : slop::Image{1, 1, {white, white, white, white}};
 
-            auto pixel_data = device->create_transfer_buffer(image.pixels);
             auto upload = device->create_command_buffer();
             cube.upload(*upload, vertices, indices);
-            upload->upload_to_texture(*pixel_data, *cube_texture);
+            base_texture = upload_texture(*device, *upload, base);
+            detail_texture = upload_texture(*device, *upload, detail);
             upload->submit();
         }
 
-        auto sampler = device->create_sampler({
+        auto nearest_sampler = device->create_sampler({
             .filter = slop::Filter::NEAREST,
             .address_mode = slop::AddressMode::CLAMP_TO_EDGE,
         });
+
+        auto linear_sampler = device->create_sampler({
+            .filter = slop::Filter::LINEAR,
+            .address_mode = slop::AddressMode::CLAMP_TO_EDGE,
+        });
+        const slop::Material nearest_material{
+            .pipeline = *pipeline,
+            .textures = {{*base_texture, *nearest_sampler}, {*detail_texture, *nearest_sampler}},
+        };
+        const slop::Material linear_material{
+            .pipeline = *pipeline,
+            .textures = {{*base_texture, *linear_sampler}, {*detail_texture, *linear_sampler}},
+        };
 
         constexpr slop::ColorAttachment background{
             .load_op = slop::LoadOp::CLEAR,
@@ -233,7 +270,8 @@ int main(int argc, char** argv) {
             const auto now = std::chrono::steady_clock::now();
             const std::chrono::duration<float> delta_time = now - previous_time;
             previous_time = now;
-            update_camera(camera, delta_time.count(), projection_key_down);
+            const bool* keys = SDL_GetKeyboardState(nullptr);
+            update_camera(camera, keys, delta_time.count(), projection_key_down);
             angle = std::fmod(angle + angular_speed * delta_time.count(),
                               2.0f * std::numbers::pi_v<float>);
 
@@ -252,12 +290,16 @@ int main(int argc, char** argv) {
 
                 auto pass = command_buffer->begin_render_pass(
                     background, slop::DepthAttachment{.texture = *depth_texture});
-                pass->bind_graphics_pipeline(*pipeline);
-                pass->bind_fragment_sampler(0, *cube_texture, *sampler);
+                const auto& material = keys[SDL_SCANCODE_F] ? linear_material : nearest_material;
+                material.bind(*pass);
 
                 camera.set_aspect_ratio(pass->get_aspect_ratio());
                 const auto model = glm::rotate(tilt, angle, glm::vec3{0.0f, 1.0f, 0.0f});
-                const TransformUniform transform{camera.get_view_projection_matrix() * model};
+                const TransformUniform transform{
+                    .transform = camera.get_view_projection_matrix() * model,
+                    .model = model,
+                    .show_normals = keys[SDL_SCANCODE_N] ? 1u : 0u,
+                };
                 command_buffer->push_vertex_uniform_data(0,
                                                          std::as_bytes(std::span{&transform, 1}));
                 cube.draw(*pass);

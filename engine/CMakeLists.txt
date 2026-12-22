@@ -1,4 +1,6 @@
 add_library(engine STATIC
+    renderer/material.h
+    renderer/material.cpp
     renderer/mesh.h
     renderer/mesh.cpp
     renderer/image.h

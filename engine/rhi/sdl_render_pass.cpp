@@ -10,9 +10,9 @@
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
-#include <string>
-
+#include <array>
 #include <stdexcept>
+#include <string>
 
 namespace slop {
 
@@ -59,15 +59,27 @@ void SDLRenderPass::bind_index_buffer(const IndexBuffer& resource) {
     bound_index_count_ = buffer.get_size() / sizeof(std::uint16_t);
 }
 
-void SDLRenderPass::bind_fragment_sampler(std::uint32_t slot, const Texture& texture,
-                                          const Sampler& sampler) {
-    if (texture.get_usage() != TextureUsage::SAMPLED) {
-        throw std::invalid_argument("Fragment sampling requires a sampled texture");
+void SDLRenderPass::bind_fragment_samplers(std::uint32_t first_slot,
+                                           std::span<const TextureBinding> bindings) {
+    if (bindings.empty()) {
+        return;
     }
-    SDL_GPUTextureSamplerBinding binding{};
-    binding.texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
-    binding.sampler = sdl_resource<SDLSampler>(sampler, device_).get_native_sampler();
-    SDL_BindGPUFragmentSamplers(pass_, slot, &binding, 1);
+
+    // SDL GPU 3.2 supports 16 texture/sampler slots per shader stage.
+    std::array<SDL_GPUTextureSamplerBinding, 16> native;
+    if (first_slot >= native.size() || bindings.size() > native.size() - first_slot) {
+        throw std::out_of_range("Fragment sampler bindings exceed SDL GPU's slot limit");
+    }
+    for (std::size_t i = 0; i < bindings.size(); ++i) {
+        const auto& [texture, sampler] = bindings[i];
+        if (texture.get_usage() != TextureUsage::SAMPLED) {
+            throw std::invalid_argument("Fragment sampling requires a sampled texture");
+        }
+        native[i].texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
+        native[i].sampler = sdl_resource<SDLSampler>(sampler, device_).get_native_sampler();
+    }
+    SDL_BindGPUFragmentSamplers(pass_, first_slot, native.data(),
+                                static_cast<Uint32>(bindings.size()));
 }
 
 void SDLRenderPass::draw(std::uint32_t vertex_count) {

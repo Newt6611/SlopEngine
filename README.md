@@ -5,8 +5,12 @@ cool back face. It spins around its local Y axis once every eight seconds.
 A fixed tilt makes the top visible. Each face samples the same 8×8
 checkerboard. A red texel marks the top-left corner in UV space.
 
-In `sandbox/main.cpp`, switch the sampler filter from `NEAREST` to
-`LINEAR` and rebuild to see neighboring texels blend. To test addressing,
+Hold N to display world-space normals as RGB. Each face has a single
+normal. As the cube rotates, its world direction changes and so does its
+color. Release N to restore the textures.
+
+Hold F to see neighboring texels blend with `LINEAR` filtering. Release F
+to return to `NEAREST`. To test addressing,
 multiply `input.uv` by 2 in the HLSL `Sample` call and compare
 `CLAMP_TO_EDGE` with `REPEAT` in the sampler.
 
@@ -57,7 +61,7 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
-## Load a texture
+## Load textures
 
 By default, CMake copies `sandbox/textures/checker.png` into the
 `textures/` directory beside the executable. To try a different PNG or
@@ -68,12 +72,22 @@ or an absolute path.
 ./build/sandbox/sandbox "/path/to/photo.jpg"
 ```
 
+An optional second path supplies a detail texture. Both images use the
+same UVs. The fragment shader multiplies base color, detail color and
+vertex tint. A white 1×1 detail texture preserves the original appearance
+when the second path is omitted. Hold F to switch both bindings to linear
+filtering.
+
+```sh
+./build/sandbox/sandbox "/path/to/photo.jpg" sandbox/textures/checker.png
+```
+
 `slop::load_image()` decodes PNG or JPEG into an `Image` containing width,
 height and tightly packed RGBA8 bytes. It needs no GPU device.
-The sandbox creates the sampled texture and schedules the upload.
+The sandbox creates both sampled textures and schedules their uploads.
 The cube maps the full image to each square face, so a non-square image
 will stretch. Its vertex colors tint the texture. To see the image colors
-alone, return `checker.Sample(checker_sampler, input.uv)` from
+alone, return `base` from
 `fragment_main` and rebuild.
 
 ## Cube shaders
@@ -101,23 +115,33 @@ Keep the device alive until its resources are destroyed and the window
 alive until its swapchain is destroyed. Use resources from the same device
 when uploading, binding or drawing.
 
+The sandbox owns the pipeline, two textures and two samplers. Each
+`slop::Material` borrows the pipeline and stores an ordered list of
+`TextureBinding` pairs. The resources must outlive the materials.
+The binding count and order must match the fragment shader. The cube
+uses slot 0 for the base and slot 1 for detail. Both slots can share
+a sampler. Switching materials requires no additional uploads.
+
 ## Upload once, draw every frame
 
 1. At startup, `create_cube_pipeline()` selects a supported shader format
    and loads the matching vertex and fragment files. `Vertex::get_layout()`
-   describes position, color and UV at offsets 0, 12 and 24 in a 32-byte vertex.
+   describes position, color, UV and normal at offsets 0, 12, 24 and 32
+   in a 44-byte vertex.
 2. Each face has four vertices so it can span the entire UV range.
-   The mesh allocates buffers for 24 vertices (768 bytes) and 36 16-bit
+   The mesh allocates buffers for 24 vertices (1056 bytes) and 36 16-bit
    indices (72 bytes). Before the first draw, the sandbox records both
-   copies with `Mesh::upload()` and the texture copy with `upload_to_texture()`
-   in one command buffer. A single `submit()` queues all three copies.
+   copies with `Mesh::upload()` and both texture copies with `upload_to_texture()`
+   in one command buffer. A single `submit()` queues all four copies.
    The CPU image can be released once its bytes have been copied to the
-   transfer buffer. The mesh and texture stay alive across frames.
+   transfer buffer. The mesh and textures stay alive across frames.
 3. Each frame, the command buffer acquires the swapchain image. When the
    pixel dimensions change, the sandbox recreates the depth texture.
    A minimized window with no drawable image skips the pass.
-4. One pass clears color and depth. The sandbox binds the pipeline,
-   checkerboard and sampler, then pushes `projection * view * model`.
+4. One pass clears color and depth. `Material::bind()` binds the pipeline
+   and both texture/sampler pairs in one batch. The sandbox pushes the
+   MVP for positions, the rotation-only model matrix for normals and
+   the normal display flag.
    `cube.draw(*pass)` binds the mesh buffers and calls `draw_indexed(36)`.
    To reuse the geometry, change the transform or texture before another draw.
    The pipeline culls back faces and uses a LESS depth test. The pass

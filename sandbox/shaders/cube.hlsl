@@ -2,17 +2,22 @@ struct VertexInput {
     float3 position : TEXCOORD0;
     float3 color : TEXCOORD1;
     float2 uv : TEXCOORD2;
+    float3 normal : TEXCOORD3;
 };
 
 struct VertexOutput {
     float4 position : SV_Position;
     float3 color : COLOR0;
     float2 uv : TEXCOORD0;
+    float3 world_normal : NORMAL0;
+    nointerpolation uint show_normals : TEXCOORD1;
 };
 
 // SDL GPU reserves space1 for vertex uniform buffers.
 cbuffer TransformUniform : register(b0, space1) {
     column_major float4x4 transform;
+    column_major float4x4 model;
+    uint show_normals;
 };
 
 VertexOutput vertex_main(VertexInput input) {
@@ -20,6 +25,9 @@ VertexOutput vertex_main(VertexInput input) {
     output.position = mul(transform, float4(input.position, 1.0f));
     output.color = input.color;
     output.uv = input.uv;
+    // This model only rotates. Non-uniform scale would require the inverse transpose.
+    output.world_normal = mul((float3x3)model, input.normal);
+    output.show_normals = show_normals;
     return output;
 }
 
@@ -27,12 +35,28 @@ VertexOutput vertex_main(VertexInput input) {
 #ifdef __spirv__
 [[vk::combinedImageSampler]]
 #endif
-Texture2D<float4> checker : register(t0, space2);
+Texture2D<float4> base_texture : register(t0, space2);
 #ifdef __spirv__
 [[vk::combinedImageSampler]]
 #endif
-SamplerState checker_sampler : register(s0, space2);
+SamplerState base_sampler : register(s0, space2);
+
+#ifdef __spirv__
+[[vk::combinedImageSampler]]
+#endif
+Texture2D<float4> detail_texture : register(t1, space2);
+#ifdef __spirv__
+[[vk::combinedImageSampler]]
+#endif
+SamplerState detail_sampler : register(s1, space2);
 
 float4 fragment_main(VertexOutput input) : SV_Target0 {
-    return checker.Sample(checker_sampler, input.uv) * float4(input.color, 1.0f);
+    if (input.show_normals != 0) {
+        float3 normal = normalize(input.world_normal);
+        return float4(normal * 0.5f + 0.5f, 1.0f);
+    }
+
+    float4 base = base_texture.Sample(base_sampler, input.uv);
+    float4 detail = detail_texture.Sample(detail_sampler, input.uv);
+    return base * detail * float4(input.color, 1.0f);
 }
