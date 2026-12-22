@@ -16,11 +16,11 @@ namespace slop {
 
 SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
                              const SDL_GPUColorTargetInfo& color_target,
-                             const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active,
+                             const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
                              float aspect_ratio)
     : device_(device),
-      pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, &depth_target)),
-      pass_active_(pass_active), aspect_ratio_(aspect_ratio) {
+      pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, depth_target)),
+      pass_active_(pass_active), aspect_ratio_(aspect_ratio), has_depth_(depth_target != nullptr) {
     if (!pass_) {
         throw std::runtime_error(std::string("Render pass creation failed: ") + SDL_GetError());
     }
@@ -34,6 +34,9 @@ SDLRenderPass::~SDLRenderPass() {
 
 void SDLRenderPass::bind_graphics_pipeline(const GraphicsPipeline& resource) {
     const auto& pipeline = sdl_resource<SDLGraphicsPipeline>(resource, device_);
+    if (pipeline.has_depth() != has_depth_) {
+        throw std::invalid_argument("Pipeline and render pass depth attachments must match");
+    }
     SDL_BindGPUGraphicsPipeline(pass_, pipeline.get_native_pipeline());
     vertex_stride_ = pipeline.get_vertex_stride();
 }

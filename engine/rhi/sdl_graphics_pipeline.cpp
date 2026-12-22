@@ -17,8 +17,8 @@ namespace slop {
 SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& swapchain,
                                          const SDLShader& vertex_shader,
                                          const SDLShader& fragment_shader, VertexLayout layout,
-                                         TextureFormat depth_format)
-    : device_(device), vertex_stride_(layout.stride) {
+                                         std::optional<TextureFormat> depth_format)
+    : device_(device), vertex_stride_(layout.stride), has_depth_(depth_format.has_value()) {
     if (vertex_shader.get_stage() != ShaderStage::VERTEX ||
         fragment_shader.get_stage() != ShaderStage::FRAGMENT) {
         throw std::invalid_argument("Expected a vertex shader followed by a fragment shader");
@@ -67,14 +67,16 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& 
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
-    info.target_info.has_depth_stencil_target = true;
-    if (depth_format != TextureFormat::DEPTH16_UNORM) {
-        throw std::invalid_argument("Expected a depth format for the graphics pipeline");
+    if (depth_format) {
+        info.target_info.has_depth_stencil_target = true;
+        if (depth_format != TextureFormat::DEPTH16_UNORM) {
+            throw std::invalid_argument("Expected a depth format for the graphics pipeline");
+        }
+        info.target_info.depth_stencil_format = to_sdl_texture_format(*depth_format);
+        info.depth_stencil_state.enable_depth_test = true;
+        info.depth_stencil_state.enable_depth_write = true;
+        info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
     }
-    info.target_info.depth_stencil_format = to_sdl_texture_format(depth_format);
-    info.depth_stencil_state.enable_depth_test = true;
-    info.depth_stencil_state.enable_depth_write = true;
-    info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
 
     pipeline_ = SDL_CreateGPUGraphicsPipeline(device.get_native_device(), &info);
     if (!pipeline_) {

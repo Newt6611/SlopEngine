@@ -155,7 +155,11 @@ int main(int, char**) {
             upload->submit();
         }
 
-        constexpr slop::color clear_color{0.2f, 0.3f, 0.4f, 1.0f};
+        constexpr slop::ColorAttachment background{
+            .load_op = slop::LoadOp::CLEAR,
+            .store_op = slop::StoreOp::STORE,
+            .clear_color = {0.2f, 0.3f, 0.4f, 1.0f},
+        };
         const glm::mat4 identity{1.0f};
         const auto spin_position = glm::translate(identity, glm::vec3{-0.32f, 0.0f, -0.6f});
         const auto spin_scale = glm::scale(identity, glm::vec3{0.76f, 0.76f, 1.0f});
@@ -184,7 +188,7 @@ int main(int, char**) {
 
             auto command_buffer = device->create_command_buffer();
             const auto size = command_buffer->acquire_swapchain_texture(*swapchain);
-            if (size.width && size.height) {
+            if (size.width && size.height && pipeline) {
                 if (!depth_texture || depth_texture->get_width() != size.width ||
                     depth_texture->get_height() != size.height) {
                     depth_texture = device->create_texture(slop::TextureDesc{
@@ -195,26 +199,41 @@ int main(int, char**) {
                     });
                 }
 
-                auto pass = command_buffer->begin_render_pass(*depth_texture, clear_color);
-                if (pipeline) {
-                    pass->bind_graphics_pipeline(*pipeline);
-                    pass->bind_vertex_buffer(*vertex_buffer);
-                    pass->bind_index_buffer(*index_buffer);
+                const auto rotation = glm::rotate(identity, angle, glm::vec3{0.0f, 0.0f, 1.0f});
+                const auto draw_square = [&](slop::RenderPass& pass, const glm::mat4& model) {
+                    pass.bind_graphics_pipeline(*pipeline);
+                    pass.bind_vertex_buffer(*vertex_buffer);
+                    pass.bind_index_buffer(*index_buffer);
+                    const TransformUniform transform{camera.get_view_projection_matrix() * model};
+                    command_buffer->push_vertex_uniform_data(
+                        0, std::as_bytes(std::span{&transform, 1}));
+                    pass.draw_indexed(std::size(indices));
+                };
 
+                // Store both targets so the second pass can choose which to load.
+                {
+                    auto pass = command_buffer->begin_render_pass(
+                        background, slop::DepthAttachment{
+                                        .texture = *depth_texture,
+                                        .load_op = slop::LoadOp::CLEAR,
+                                        .store_op = slop::StoreOp::STORE,
+                                        .clear_depth = 1.0f,
+                                    });
                     camera.set_aspect_ratio(pass->get_aspect_ratio());
-                    const auto view_projection = camera.get_view_projection_matrix();
-                    const auto rotation = glm::rotate(identity, angle, glm::vec3{0.0f, 0.0f, 1.0f});
-                    const auto draw_square = [&](const glm::mat4& model) {
-                        const TransformUniform transform{view_projection * model};
-                        command_buffer->push_vertex_uniform_data(
-                            0, std::as_bytes(std::span{&transform, 1}));
-                        pass->draw_indexed(std::size(indices));
-                    };
-
-                    // Draw the nearer square first so overlap demonstrates the depth test.
-                    draw_square(rotation * orbit_offset * orbit_scale);
-                    draw_square(spin_position * rotation * spin_scale);
+                    draw_square(*pass, rotation * orbit_offset * orbit_scale);
                 }
+                {
+                    auto pass = command_buffer->begin_render_pass(
+                        {.load_op = slop::LoadOp::LOAD, .store_op = slop::StoreOp::STORE},
+                        slop::DepthAttachment{
+                            .texture = *depth_texture,
+                            .load_op = slop::LoadOp::CLEAR,
+                            .store_op = slop::StoreOp::DONT_CARE,
+                        });
+                    draw_square(*pass, spin_position * rotation * spin_scale);
+                }
+            } else if (size.width && size.height) {
+                auto pass = command_buffer->begin_render_pass(background);
             }
             command_buffer->submit();
 

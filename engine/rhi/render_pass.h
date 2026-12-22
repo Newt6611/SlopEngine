@@ -8,6 +8,31 @@ class GraphicsPipeline;
 class VertexBuffer;
 class IndexBuffer;
 
+class Texture;
+
+enum class LoadOp { LOAD, CLEAR, DONT_CARE };
+enum class StoreOp { STORE, DONT_CARE };
+
+struct Color {
+    float r;
+    float g;
+    float b;
+    float a;
+};
+
+struct ColorAttachment {
+    LoadOp load_op = LoadOp::CLEAR;
+    StoreOp store_op = StoreOp::STORE;
+    Color clear_color{0.0f, 0.0f, 0.0f, 1.0f};
+};
+
+struct DepthAttachment {
+    const Texture& texture;
+    LoadOp load_op = LoadOp::CLEAR;
+    StoreOp store_op = StoreOp::DONT_CARE;
+    float clear_depth = 1.0f;
+};
+
 class RenderPass {
 public:
     virtual ~RenderPass() = default;

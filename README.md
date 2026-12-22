@@ -3,9 +3,9 @@
 On Metal the sandbox draws two gradient squares on a blue-gray background.
 The larger square spins in place slightly left of center. The smaller one
 orbits the center and turns with its orbit. One turn takes four seconds.
-Watch the left side of the orbit. The smaller square is drawn first, yet
-it stays in front because the depth test rejects farther fragments.
-Each pass clears depth to 1.0 and keeps the smaller depth at each pixel.
+Watch the left side of the orbit. The second pass clears depth to 1.0,
+so the farther square overwrites the nearer one where they overlap.
+Change the second depth load operation to LOAD to keep the near square in front.
 Resize the window to see both squares keep their proportions.
 
 Use W/A/S/D to move the camera relative to the screen. Q turns the camera
@@ -57,12 +57,17 @@ when uploading, binding or drawing.
    buffers until the copies finish.
 3. Each frame, `CommandBuffer::acquire_swapchain_texture()` borrows
    the color texture and returns its pixel dimensions. The sandbox skips
-   drawing if the window has no drawable surface. Otherwise it creates
+   drawing if the window has no drawable surface. On Metal it creates
    its own depth texture on first use and whenever those dimensions change.
    `TextureDesc` pairs `TextureFormat::DEPTH16_UNORM` with
    `TextureUsage::DEPTH_STENCIL_TARGET`. The SDL backend translates both
-   values. `begin_render_pass()` clears the color and depth targets.
-4. The sandbox binds the pipeline, vertex buffer and index buffer once.
+   values. Without a compatible shader the sandbox runs one color-only
+   clear pass. A color-only pipeline also omits the depth format.
+4. The example uses two passes to demonstrate attachment lifetimes.
+   The first clears both targets, draws the near square and stores both.
+   The second loads color, clears depth, draws the far square and stores only the color.
+   Depth can be discarded after the last draw. Both squares would normally
+   fit in one pass. Each pass binds its own pipeline and buffers.
    Each call to `draw_square` pushes `projection * view * model`
    to vertex slot 0. Both squares share the same view matrix, the inverse
    of the camera's world transform.
@@ -72,10 +77,10 @@ when uploading, binding or drawing.
    `draw_indexed(6)` reads two triples of indices, `0, 1, 2` and `0, 2, 3`.
    Vertices 0 and 2 form the shared diagonal. Each vertex holds a position
    at byte 0 and RGB at byte 8, with a 20-byte stride.
-5. The scoped `RenderPass` ends at the closing brace of the `if`
-   statement. Only then does `submit()` queue the frame for presentation.
+5. Each scoped `RenderPass` ends at its closing brace. A single
+   `submit()` queues the frame for presentation after both passes end.
 
 The window, device, swapchain, pipeline and both buffers live outside the
-loop. The render command buffer and pass belong to one frame. If the
+loop. The render command buffer and its passes belong to one frame. If the
 command buffer leaves scope early, it submits after acquiring a texture because SDL forbids
 cancellation at that point. Otherwise it cancels unsubmitted work.

@@ -17,6 +17,31 @@
 #include <string>
 
 namespace slop {
+namespace {
+
+SDL_GPULoadOp to_sdl_load_op(LoadOp op) {
+    switch (op) {
+    case LoadOp::LOAD:
+        return SDL_GPU_LOADOP_LOAD;
+    case LoadOp::CLEAR:
+        return SDL_GPU_LOADOP_CLEAR;
+    case LoadOp::DONT_CARE:
+        return SDL_GPU_LOADOP_DONT_CARE;
+    }
+    throw std::invalid_argument("Unknown attachment load operation");
+}
+
+SDL_GPUStoreOp to_sdl_store_op(StoreOp op) {
+    switch (op) {
+    case StoreOp::STORE:
+        return SDL_GPU_STOREOP_STORE;
+    case StoreOp::DONT_CARE:
+        return SDL_GPU_STOREOP_DONT_CARE;
+    }
+    throw std::invalid_argument("Unknown attachment store operation");
+}
+
+} // namespace
 
 SDLCommandBuffer::SDLCommandBuffer(SDLDevice& device)
     : device_(device), command_buffer_(SDL_AcquireGPUCommandBuffer(device.get_native_device())) {
@@ -91,33 +116,38 @@ TextureSize SDLCommandBuffer::acquire_swapchain_texture(const Swapchain& swapcha
     return swapchain_texture_ ? size_ : TextureSize{};
 }
 
-std::unique_ptr<RenderPass> SDLCommandBuffer::begin_render_pass(const Texture& depth_texture,
-                                                                color clear_color) {
+std::unique_ptr<RenderPass>
+SDLCommandBuffer::begin_render_pass(const ColorAttachment& color,
+                                    std::optional<DepthAttachment> depth) {
     if (!command_buffer_ || pass_active_ || !swapchain_texture_) {
         throw std::logic_error("Expected an acquired swapchain texture and no active pass");
     }
-    if (depth_texture.get_usage() != TextureUsage::DEPTH_STENCIL_TARGET ||
-        depth_texture.get_width() != size_.width || depth_texture.get_height() != size_.height) {
-        throw std::invalid_argument("Expected a depth target matching the swapchain size");
-    }
-
     SDL_GPUColorTargetInfo target{};
     target.texture = swapchain_texture_;
-    target.clear_color = {clear_color.r, clear_color.g, clear_color.b, clear_color.a};
-    target.load_op = SDL_GPU_LOADOP_CLEAR;
-    target.store_op = SDL_GPU_STOREOP_STORE;
+    const auto& clear = color.clear_color;
+    target.clear_color = {clear.r, clear.g, clear.b, clear.a};
+    target.load_op = to_sdl_load_op(color.load_op);
+    target.store_op = to_sdl_store_op(color.store_op);
 
-    SDL_GPUDepthStencilTargetInfo depth{};
-    depth.texture = sdl_resource<SDLTexture>(depth_texture, device_).get_native_texture();
-    depth.clear_depth = 1.0f;
-    depth.load_op = SDL_GPU_LOADOP_CLEAR;
-    depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
-    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    // Each pass starts fresh, so SDL can use another backing texture if one is still in flight.
-    depth.cycle = true;
+    SDL_GPUDepthStencilTargetInfo depth_target{};
+    if (depth) {
+        const auto& texture = depth->texture;
+        if (texture.get_usage() != TextureUsage::DEPTH_STENCIL_TARGET ||
+            texture.get_width() != size_.width || texture.get_height() != size_.height) {
+            throw std::invalid_argument("Expected a depth target matching the swapchain size");
+        }
+        depth_target.texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
+        depth_target.clear_depth = depth->clear_depth;
+        depth_target.load_op = to_sdl_load_op(depth->load_op);
+        depth_target.store_op = to_sdl_store_op(depth->store_op);
+        depth_target.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth_target.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        // LOAD needs the backing texture written by the previous pass.
+        depth_target.cycle = depth->load_op != LoadOp::LOAD;
+    }
 
-    return std::make_unique<SDLRenderPass>(device_, command_buffer_, target, depth, pass_active_,
+    return std::make_unique<SDLRenderPass>(device_, command_buffer_, target,
+                                           depth ? &depth_target : nullptr, pass_active_,
                                            static_cast<float>(size_.width) / size_.height);
 }
 

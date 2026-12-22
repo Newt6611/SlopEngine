@@ -28,7 +28,7 @@ public:
     [[nodiscard]] std::unique_ptr<GraphicsPipeline>
     create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader,
                              const Shader& fragment_shader, VertexLayout layout,
-                             TextureFormat depth_format) override;
+                             std::optional<TextureFormat> depth_format) override;
     [[nodiscard]] std::unique_ptr<CommandBuffer> create_command_buffer() override;
 
     [[nodiscard]] SDL_GPUDevice* get_native_device() const { return device_; }

@@ -77,11 +77,10 @@ std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat
                                        uniform_buffer_count);
 }
 
-std::unique_ptr<GraphicsPipeline> SDLDevice::create_graphics_pipeline(const Swapchain& swapchain,
-                                                                      const Shader& vertex_shader,
-                                                                      const Shader& fragment_shader,
-                                                                      VertexLayout layout,
-                                                                      TextureFormat depth_format) {
+std::unique_ptr<GraphicsPipeline>
+SDLDevice::create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader,
+                                    const Shader& fragment_shader, VertexLayout layout,
+                                    std::optional<TextureFormat> depth_format) {
     return std::make_unique<SDLGraphicsPipeline>(
         *this, sdl_resource<SDLSwapchain>(swapchain, *this),
         sdl_resource<SDLShader>(vertex_shader, *this),

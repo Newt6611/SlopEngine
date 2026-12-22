@@ -10,16 +10,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace slop {
-
-struct color {
-    float r;
-    float g;
-    float b;
-    float a;
-};
 
 class CommandBuffer {
 public:
@@ -32,7 +26,8 @@ public:
     [[nodiscard]] virtual TextureSize acquire_swapchain_texture(const Swapchain& swapchain) = 0;
     // End the pass before submitting or destroying the command buffer.
     [[nodiscard]] virtual std::unique_ptr<RenderPass>
-    begin_render_pass(const Texture& depth_texture, color clear_color) = 0;
+    begin_render_pass(const ColorAttachment& color,
+                      std::optional<DepthAttachment> depth = std::nullopt) = 0;
     virtual void push_vertex_uniform_data(std::uint32_t slot, std::span<const std::byte> data) = 0;
     virtual void submit() = 0;
 };
