@@ -1,23 +1,22 @@
 cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES CXX)
 
-include(FetchContent)
+foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt stb/stb_image.h)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
+        message(FATAL_ERROR "Missing submodule/${dependency}. Run git submodule update --init --recursive")
+    endif()
+endforeach()
 
 set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
-FetchContent_Declare(
-    sdl3
-    URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.30/SDL3-3.2.30.tar.gz
-)
-FetchContent_MakeAvailable(sdl3)
+add_subdirectory(submodule/sdl EXCLUDE_FROM_ALL)
 
 set(GLM_BUILD_LIBRARY OFF)
-FetchContent_Declare(
-    glm
-    URL https://github.com/g-truc/glm/archive/refs/tags/1.0.3.tar.gz
-)
-FetchContent_MakeAvailable(glm)
+add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
+
+add_library(stb_image INTERFACE)
+target_include_directories(stb_image SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/stb")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

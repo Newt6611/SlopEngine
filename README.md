@@ -28,8 +28,17 @@ Close the window to exit.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. FetchContent downloads SDL 3.2.30
-and GLM 1.0.3 on the first configure. The camera and sandbox use GLM.
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the three library
+dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
+GLM 1.0.3 supplies math headers, and stb supplies `stb_image.h` 2.34.
+
+For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
+For an existing checkout, run the following from the project root after
+pulling changes to the pinned revisions.
+
+```sh
+git submodule update --init --recursive
+```
 
 Install [DXC](https://github.com/microsoft/DirectXShaderCompiler) with SPIR-V
 support. macOS also requires [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross).
