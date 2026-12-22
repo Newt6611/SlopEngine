@@ -5,6 +5,7 @@ add_library(engine STATIC
     input/input.h
     input/sdl_input.h
     input/sdl_input.cpp
+    renderer/light.h
     renderer/material.h
     renderer/material.cpp
     renderer/model.h

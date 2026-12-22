@@ -39,6 +39,7 @@ VertexOutput VertexMain(VertexInput input, uint instance_id : SV_InstanceID) {
 cbuffer LightingUniform : register(b0, space3) {
     float4 CameraPosition;
     float4 LightDirection;
+    float4 LightColorIntensity;
 };
 
 cbuffer MaterialUniform : register(b1, space3) {
@@ -61,7 +62,8 @@ float4 FragmentMain(VertexOutput input) : SV_Target0 {
 
     float3 base_color = input.Color * BaseColorFactor.rgb;
     float ambient = 0.2f;
-    // Leave room for white highlights on the rings.
-    float3 color = base_color * (ambient + 0.65f * diffuse) + 0.35f * specular;
+    float3 sunlight = LightColorIntensity.rgb * LightColorIntensity.w;
+    float3 direct = base_color * (0.65f * diffuse) + 0.35f * specular;
+    float3 color = base_color * ambient + sunlight * direct;
     return float4(color, 1.0f);
 }

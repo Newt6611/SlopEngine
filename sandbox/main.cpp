@@ -3,6 +3,7 @@
 #include "engine/core/timer.h"
 #include "engine/input/sdl_input.h"
 #include "engine/renderer/gltf.h"
+#include "engine/renderer/light.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
@@ -116,6 +117,7 @@ void UploadModel(slop::Device& device, const slop::Model& model, const slop::Mod
 struct LightingUniform {
     glm::vec4 CameraPosition;
     glm::vec4 LightDirection;
+    glm::vec4 LightColorIntensity;
 };
 
 struct MaterialUniform {
@@ -124,13 +126,17 @@ struct MaterialUniform {
     float Padding[3]{};
 };
 
-static_assert(sizeof(LightingUniform) == 32 && sizeof(MaterialUniform) == 32);
+static_assert(sizeof(LightingUniform) == 48 && sizeof(MaterialUniform) == 32);
 
-void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera) {
+void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
+                       const slop::DirectionalLight& light) {
     const auto view_projection = camera.GetViewProjectionMatrix();
+    const float length = glm::length(light.Direction);
+    const auto direction = length > 0.0f ? light.Direction / length : glm::vec3{0.0f};
     const LightingUniform lighting{
         .CameraPosition = glm::vec4(camera.GetPosition(), 1.0f),
-        .LightDirection = glm::vec4(glm::normalize(glm::vec3{-0.4f, 0.8f, 0.5f}), 0.0f),
+        .LightDirection = glm::vec4(direction, 0.0f),
+        .LightColorIntensity = glm::vec4(light.Color, std::max(light.Intensity, 0.0f)),
     };
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
@@ -202,6 +208,11 @@ int main(int, char**) {
         }
         slop::Camera camera;
         slop::CameraController controller(camera, input);
+        const slop::DirectionalLight sun{
+            .Direction = {-0.4f, 0.8f, 0.5f},
+            .Color = {1.0f, 0.95f, 0.8f},
+            .Intensity = 1.0f,
+        };
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
         constexpr slop::ColorAttachment background{.ClearColor = {0.2f, 0.3f, 0.4f, 1.0f}};
@@ -235,7 +246,7 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
                 camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera);
+                PushFrameUniforms(*command_buffer, camera, sun);
                 DrawModel(*command_buffer, *pass, model, world);
             }
             command_buffer->Submit();
