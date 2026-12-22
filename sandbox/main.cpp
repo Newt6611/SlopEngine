@@ -15,6 +15,7 @@
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <algorithm>
 #include <array>
@@ -54,7 +55,7 @@ std::unique_ptr<slop::Shader> load_mesh_shader(slop::Device& device, slop::Shade
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
     return device.create_shader(stage, format, code, vertex ? "vertex_main" : "fragment_main",
-                                slop::ShaderResources{.uniform_buffers = vertex ? 2u : 1u});
+                                slop::ShaderResources{.uniform_buffers = vertex ? 3u : 2u});
 }
 
 std::unique_ptr<slop::GraphicsPipeline> create_mesh_pipeline(slop::Device& device,
@@ -109,31 +110,58 @@ void upload_model(slop::Device& device, const slop::Model& model, const slop::Mo
     commands->submit();
 }
 
+struct LightingUniform {
+    glm::vec4 camera_position;
+    glm::vec4 light_direction;
+};
+
+struct MaterialUniform {
+    glm::vec4 base_color_factor;
+    float shininess;
+    float padding[3]{};
+};
+
+static_assert(sizeof(LightingUniform) == 32 && sizeof(MaterialUniform) == 32);
+
+void push_frame_uniforms(slop::CommandBuffer& commands, const slop::Camera& camera) {
+    const auto view_projection = camera.get_view_projection_matrix();
+    const LightingUniform lighting{
+        .camera_position = glm::vec4(camera.get_position(), 1.0f),
+        .light_direction = glm::vec4(glm::normalize(glm::vec3{-0.4f, 0.8f, 0.5f}), 0.0f),
+    };
+    commands.push_vertex_uniform_data(0, std::as_bytes(std::span{&view_projection, 1}));
+    commands.push_fragment_uniform_data(0, std::as_bytes(std::span{&lighting, 1}));
+}
+
 void draw_model(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
-                const glm::mat4& view_projection, const glm::mat4& world) {
+                const glm::mat4& world) {
     model.bind(pass);
     auto instances = model.get_instances();
-    std::array<glm::mat4, max_instances_per_draw> transforms;
+    std::array<glm::mat4, max_instances_per_draw> model_matrices;
     // Use float4x4 for both arrays so C++ and HLSL agree on column padding.
     std::array<glm::mat4, max_instances_per_draw> normal_matrices;
     while (!instances.empty()) {
         const auto mesh_index = instances.front().mesh_index;
         std::uint32_t count = 0;
-        while (count < instances.size() && count < transforms.size() &&
+        while (count < instances.size() && count < model_matrices.size() &&
                instances[count].mesh_index == mesh_index) {
             const auto model_to_world = world * instances[count].transform;
-            transforms[count] = view_projection * model_to_world;
+            model_matrices[count] = model_to_world;
             normal_matrices[count] = glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
             ++count;
         }
         // Each draw starts at instance 0, including the next batch of a large mesh group.
-        commands.push_vertex_uniform_data(0, std::as_bytes(std::span(transforms).first(count)));
-        commands.push_vertex_uniform_data(1, std::as_bytes(std::span(normal_matrices).first(count)));
+        commands.push_vertex_uniform_data(1, std::as_bytes(std::span(model_matrices).first(count)));
+        commands.push_vertex_uniform_data(2, std::as_bytes(std::span(normal_matrices).first(count)));
 
         const auto& mesh = model.get_mesh(mesh_index);
         for (const auto& primitive : mesh.primitives) {
-            const auto& color = model.get_material(primitive.material_index).base_color_factor;
-            commands.push_fragment_uniform_data(0, std::as_bytes(std::span{&color, 1}));
+            const auto& material = model.get_material(primitive.material_index);
+            const MaterialUniform surface{
+                .base_color_factor = material.base_color_factor,
+                .shininess = 32.0f,
+            };
+            commands.push_fragment_uniform_data(1, std::as_bytes(std::span{&surface, 1}));
             pass.draw_indexed(primitive.index_count, mesh.index_offset + primitive.first_index,
                               mesh.vertex_offset, count);
         }
@@ -197,7 +225,8 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.texture = *depth_texture});
                 pass->bind_graphics_pipeline(*pipeline);
                 camera.set_aspect_ratio(pass->get_aspect_ratio());
-                draw_model(*command_buffer, *pass, model, camera.get_view_projection_matrix(), world);
+                push_frame_uniforms(*command_buffer, camera);
+                draw_model(*command_buffer, *pass, model, world);
             }
             command_buffer->submit();
 
