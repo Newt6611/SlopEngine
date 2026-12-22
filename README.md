@@ -76,7 +76,8 @@ applies per mesh. Offsets in the following table count elements.
 
 The static model groups opaque instances by mesh index once at load time.
 Each instance of a mesh uses the same primitive materials. The sandbox
-packs up to 64 MVP matrices per batch into vertex uniform slot 0. C++ and
+packs up to 64 MVP matrices into vertex uniform slot 0 and the matching
+world-space normal matrices into slot 1. Each array uses up to 4 KiB. C++ and
 HLSL share this limit in `sandbox/shaders/mesh_limits.h`. A larger group
 continues in another batch, with instance IDs starting at zero again.
 
@@ -86,9 +87,13 @@ The two box primitives use different colors and still need separate draws.
 This grouping assumes opaque geometry and can change scene traversal order.
 
 The importer reads POSITION, NORMAL, TEXCOORD_0 and RGB from COLOR_0.
-The preview shader uses position and color and multiplies vertex RGB by
+The preview shader multiplies vertex RGB by
 the glTF material's baseColorFactor RGB. Missing colors default to white.
-The sample uses no textures or samplers. Transparency, lighting, skinning,
+The vertex shader transforms normals with the inverse transpose of the
+linear part of each instance's model-to-world matrix. The fragment shader
+normalizes the interpolated normal and applies Lambert diffuse lighting
+from a fixed world-space direction plus a constant ambient term of 0.2.
+The sample uses no textures or samplers. Transparency, skinning,
 animation, morph targets and required glTF extensions are outside this scope.
 
 ## Mesh shaders
