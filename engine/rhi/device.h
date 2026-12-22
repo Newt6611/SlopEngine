@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <span>
 
 namespace slop {
@@ -40,7 +39,7 @@ public:
     [[nodiscard]] virtual std::unique_ptr<GraphicsPipeline>
     create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader,
                              const Shader& fragment_shader, VertexLayout layout,
-                             std::optional<TextureFormat> depth_format = std::nullopt) = 0;
+                             GraphicsPipelineState state = {}) = 0;
     [[nodiscard]] virtual std::unique_ptr<CommandBuffer> create_command_buffer() = 0;
 };
 

@@ -11,7 +11,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -31,25 +31,32 @@
 namespace {
 
 struct Vertex {
-    glm::vec2 position;
+    glm::vec3 position;
     glm::vec3 color;
 };
-static_assert(sizeof(Vertex) == 20 && offsetof(Vertex, color) == 8);
+static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, color) == 12);
 
 struct alignas(16) TransformUniform {
     glm::mat4 transform;
 };
 static_assert(sizeof(TransformUniform) == 64);
 
+// The first four corners lie on +Z. Each corner on -Z has the same index plus four.
 constexpr Vertex vertices[] = {
-    {{-0.5f, 0.5f}, {1.0f, 0.0f, 0.0f}},
-    {{0.5f, 0.5f}, {1.0f, 1.0f, 0.0f}},
-    {{0.5f, -0.5f}, {0.0f, 1.0f, 1.0f}},
-    {{-0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}},
+    {{-0.5f, -0.5f, 0.5f}, {0.98f, 0.16f, 0.38f}},  {{0.5f, -0.5f, 0.5f}, {1.00f, 0.48f, 0.08f}},
+    {{0.5f, 0.5f, 0.5f}, {1.00f, 0.92f, 0.35f}},    {{-0.5f, 0.5f, 0.5f}, {0.98f, 0.40f, 0.75f}},
+    {{-0.5f, -0.5f, -0.5f}, {0.27f, 0.13f, 0.75f}}, {{0.5f, -0.5f, -0.5f}, {0.04f, 0.36f, 0.90f}},
+    {{0.5f, 0.5f, -0.5f}, {0.05f, 0.92f, 0.80f}},   {{-0.5f, 0.5f, -0.5f}, {0.38f, 0.75f, 1.00f}},
 };
 
+// Each face winds counterclockwise when viewed from outside the cube.
 constexpr std::uint16_t indices[] = {
-    0, 1, 2, 0, 2, 3,
+    0, 1, 2, 0, 2, 3, // +Z
+    5, 4, 7, 5, 7, 6, // -Z
+    1, 5, 6, 1, 6, 2, // +X
+    4, 0, 3, 4, 3, 7, // -X
+    3, 2, 6, 3, 6, 7, // +Y
+    4, 5, 1, 4, 1, 0, // -Y
 };
 static_assert(std::ranges::max(indices) < std::size(vertices));
 
@@ -92,20 +99,16 @@ void update_camera(slop::Camera& camera, float seconds, bool& projection_key_dow
 
 constexpr auto depth_format = slop::TextureFormat::DEPTH16_UNORM;
 
-std::unique_ptr<slop::GraphicsPipeline> create_triangle_pipeline(slop::Device& device,
-                                                                 const slop::Swapchain& swapchain) {
-    constexpr auto format = slop::ShaderFormat::MSL;
-    if (!device.supports_shader_format(format)) {
-        std::puts("MSL unavailable. Running the clear pass only.");
-        return nullptr;
-    }
-
+std::unique_ptr<slop::Shader> load_cube_shader(slop::Device& device, slop::ShaderStage stage,
+                                               slop::ShaderFormat format, const char* extension) {
+    const bool vertex = stage == slop::ShaderStage::VERTEX;
     const char* base_path = SDL_GetBasePath();
     if (!base_path) {
         throw std::runtime_error(std::string("Cannot locate sandbox: ") + SDL_GetError());
     }
 
-    const std::string path = std::string(base_path) + "shaders/triangle.metal";
+    const std::string path =
+        std::string(base_path) + "shaders/cube." + (vertex ? "vert." : "frag.") + extension;
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
     if (!file) {
@@ -113,17 +116,47 @@ std::unique_ptr<slop::GraphicsPipeline> create_triangle_pipeline(slop::Device& d
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    auto vertex_shader =
-        device.create_shader(slop::ShaderStage::VERTEX, format, code, "vertex_main", 1);
-    auto fragment_shader =
-        device.create_shader(slop::ShaderStage::FRAGMENT, format, code, "fragment_main");
+    return device.create_shader(stage, format, code, vertex ? "vertex_main" : "fragment_main",
+                                vertex ? 1 : 0);
+}
+
+std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& device,
+                                                             const slop::Swapchain& swapchain) {
+    slop::ShaderFormat format;
+    const char* extension;
+    if (device.supports_shader_format(slop::ShaderFormat::MSL)) {
+        format = slop::ShaderFormat::MSL;
+        extension = "msl";
+    } else if (device.supports_shader_format(slop::ShaderFormat::DXIL)) {
+        format = slop::ShaderFormat::DXIL;
+        extension = "dxil";
+    } else if (device.supports_shader_format(slop::ShaderFormat::SPIRV)) {
+        format = slop::ShaderFormat::SPIRV;
+        extension = "spv";
+    } else {
+        throw std::runtime_error("No supported shader format for the cube");
+    }
+
+    auto vertex_shader = load_cube_shader(device, slop::ShaderStage::VERTEX, format, extension);
+    auto fragment_shader = load_cube_shader(device, slop::ShaderStage::FRAGMENT, format, extension);
     constexpr slop::VertexAttribute attributes[] = {
-        {0, slop::VertexFormat::FLOAT2, offsetof(Vertex, position)},
+        {0, slop::VertexFormat::FLOAT3, offsetof(Vertex, position)},
         {1, slop::VertexFormat::FLOAT3, offsetof(Vertex, color)},
     };
     const slop::VertexLayout layout{sizeof(Vertex), attributes};
+    constexpr slop::GraphicsPipelineState state{
+        .cull_mode = slop::CullMode::BACK,
+        .fill_mode = slop::FillMode::FILL,
+        .depth =
+            slop::DepthState{
+                .format = depth_format,
+                .compare_op = slop::CompareOp::LESS,
+                .enable_test = true,
+                .enable_write = true,
+            },
+    };
     return device.create_graphics_pipeline(swapchain, *vertex_shader, *fragment_shader, layout,
-                                           depth_format);
+                                           state);
 }
 
 } // namespace
@@ -140,13 +173,11 @@ int main(int, char**) {
         std::printf("GPU backend: %s\n", device->get_driver_name());
         auto swapchain = device->create_swapchain(window);
         std::unique_ptr<slop::Texture> depth_texture;
-        const auto pipeline = create_triangle_pipeline(*device, *swapchain);
+        const auto pipeline = create_cube_pipeline(*device, *swapchain);
 
-        std::unique_ptr<slop::VertexBuffer> vertex_buffer;
-        std::unique_ptr<slop::IndexBuffer> index_buffer;
-        if (pipeline) {
-            vertex_buffer = device->create_vertex_buffer(sizeof(vertices));
-            index_buffer = device->create_index_buffer(sizeof(indices));
+        auto vertex_buffer = device->create_vertex_buffer(sizeof(vertices));
+        auto index_buffer = device->create_index_buffer(sizeof(indices));
+        {
             auto vertex_data = device->create_transfer_buffer(std::as_bytes(std::span{vertices}));
             auto index_data = device->create_transfer_buffer(std::as_bytes(std::span{indices}));
             auto upload = device->create_command_buffer();
@@ -161,13 +192,9 @@ int main(int, char**) {
             .clear_color = {0.2f, 0.3f, 0.4f, 1.0f},
         };
         const glm::mat4 identity{1.0f};
-        const auto spin_position = glm::translate(identity, glm::vec3{-0.32f, 0.0f, -0.6f});
-        const auto spin_scale = glm::scale(identity, glm::vec3{0.76f, 0.76f, 1.0f});
-        const auto orbit_offset = glm::translate(identity, glm::vec3{0.54f, 0.0f, 0.0f});
-        const auto orbit_scale = glm::scale(identity, glm::vec3{0.36f, 0.36f, 1.0f});
-
-        constexpr float angular_speed = std::numbers::pi_v<float> / 2.0f;
-        float angle = 0.0f;
+        const auto tilt = glm::rotate(identity, glm::radians(25.0f), glm::vec3{1.0f, 0.0f, 0.0f});
+        constexpr float angular_speed = std::numbers::pi_v<float> / 4.0f;
+        float angle = glm::radians(-35.0f);
         slop::Camera camera;
         camera.set_position(initial_camera_position);
         bool projection_key_down = false;
@@ -188,7 +215,7 @@ int main(int, char**) {
 
             auto command_buffer = device->create_command_buffer();
             const auto size = command_buffer->acquire_swapchain_texture(*swapchain);
-            if (size.width && size.height && pipeline) {
+            if (size.width && size.height) {
                 if (!depth_texture || depth_texture->get_width() != size.width ||
                     depth_texture->get_height() != size.height) {
                     depth_texture = device->create_texture(slop::TextureDesc{
@@ -199,41 +226,18 @@ int main(int, char**) {
                     });
                 }
 
-                const auto rotation = glm::rotate(identity, angle, glm::vec3{0.0f, 0.0f, 1.0f});
-                const auto draw_square = [&](slop::RenderPass& pass, const glm::mat4& model) {
-                    pass.bind_graphics_pipeline(*pipeline);
-                    pass.bind_vertex_buffer(*vertex_buffer);
-                    pass.bind_index_buffer(*index_buffer);
-                    const TransformUniform transform{camera.get_view_projection_matrix() * model};
-                    command_buffer->push_vertex_uniform_data(
-                        0, std::as_bytes(std::span{&transform, 1}));
-                    pass.draw_indexed(std::size(indices));
-                };
+                auto pass = command_buffer->begin_render_pass(
+                    background, slop::DepthAttachment{.texture = *depth_texture});
+                pass->bind_graphics_pipeline(*pipeline);
+                pass->bind_vertex_buffer(*vertex_buffer);
+                pass->bind_index_buffer(*index_buffer);
 
-                // Store both targets so the second pass can choose which to load.
-                {
-                    auto pass = command_buffer->begin_render_pass(
-                        background, slop::DepthAttachment{
-                                        .texture = *depth_texture,
-                                        .load_op = slop::LoadOp::CLEAR,
-                                        .store_op = slop::StoreOp::STORE,
-                                        .clear_depth = 1.0f,
-                                    });
-                    camera.set_aspect_ratio(pass->get_aspect_ratio());
-                    draw_square(*pass, rotation * orbit_offset * orbit_scale);
-                }
-                {
-                    auto pass = command_buffer->begin_render_pass(
-                        {.load_op = slop::LoadOp::LOAD, .store_op = slop::StoreOp::STORE},
-                        slop::DepthAttachment{
-                            .texture = *depth_texture,
-                            .load_op = slop::LoadOp::CLEAR,
-                            .store_op = slop::StoreOp::DONT_CARE,
-                        });
-                    draw_square(*pass, spin_position * rotation * spin_scale);
-                }
-            } else if (size.width && size.height) {
-                auto pass = command_buffer->begin_render_pass(background);
+                camera.set_aspect_ratio(pass->get_aspect_ratio());
+                const auto model = glm::rotate(tilt, angle, glm::vec3{0.0f, 1.0f, 0.0f});
+                const TransformUniform transform{camera.get_view_projection_matrix() * model};
+                command_buffer->push_vertex_uniform_data(0,
+                                                         std::as_bytes(std::span{&transform, 1}));
+                pass->draw_indexed(std::size(indices));
             }
             command_buffer->submit();
 

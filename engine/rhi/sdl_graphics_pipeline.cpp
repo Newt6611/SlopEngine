@@ -13,12 +13,59 @@
 #include <vector>
 
 namespace slop {
+namespace {
+
+SDL_GPUCompareOp to_sdl_compare_op(CompareOp value) {
+    switch (value) {
+    case CompareOp::NEVER:
+        return SDL_GPU_COMPAREOP_NEVER;
+    case CompareOp::LESS:
+        return SDL_GPU_COMPAREOP_LESS;
+    case CompareOp::EQUAL:
+        return SDL_GPU_COMPAREOP_EQUAL;
+    case CompareOp::LESS_OR_EQUAL:
+        return SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    case CompareOp::GREATER:
+        return SDL_GPU_COMPAREOP_GREATER;
+    case CompareOp::NOT_EQUAL:
+        return SDL_GPU_COMPAREOP_NOT_EQUAL;
+    case CompareOp::GREATER_OR_EQUAL:
+        return SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
+    case CompareOp::ALWAYS:
+        return SDL_GPU_COMPAREOP_ALWAYS;
+    }
+    throw std::invalid_argument("Unknown compare op");
+}
+
+SDL_GPUCullMode to_sdl_cull_mode(CullMode value) {
+    switch (value) {
+    case CullMode::NONE:
+        return SDL_GPU_CULLMODE_NONE;
+    case CullMode::FRONT:
+        return SDL_GPU_CULLMODE_FRONT;
+    case CullMode::BACK:
+        return SDL_GPU_CULLMODE_BACK;
+    }
+    throw std::invalid_argument("Unknown cull mode");
+}
+
+SDL_GPUFillMode to_sdl_fill_mode(FillMode value) {
+    switch (value) {
+    case FillMode::FILL:
+        return SDL_GPU_FILLMODE_FILL;
+    case FillMode::LINE:
+        return SDL_GPU_FILLMODE_LINE;
+    }
+    throw std::invalid_argument("Unknown fill mode");
+}
+
+} // namespace
 
 SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& swapchain,
                                          const SDLShader& vertex_shader,
                                          const SDLShader& fragment_shader, VertexLayout layout,
-                                         std::optional<TextureFormat> depth_format)
-    : device_(device), vertex_stride_(layout.stride), has_depth_(depth_format.has_value()) {
+                                         GraphicsPipelineState state)
+    : device_(device), vertex_stride_(layout.stride), has_depth_(state.depth.has_value()) {
     if (vertex_shader.get_stage() != ShaderStage::VERTEX ||
         fragment_shader.get_stage() != ShaderStage::FRAGMENT) {
         throw std::invalid_argument("Expected a vertex shader followed by a fragment shader");
@@ -67,15 +114,19 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& 
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.target_info.color_target_descriptions = &target;
     info.target_info.num_color_targets = 1;
-    if (depth_format) {
+    info.rasterizer_state.cull_mode = to_sdl_cull_mode(state.cull_mode);
+    info.rasterizer_state.fill_mode = to_sdl_fill_mode(state.fill_mode);
+    info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    if (state.depth) {
+        const auto& depth = *state.depth;
         info.target_info.has_depth_stencil_target = true;
-        if (depth_format != TextureFormat::DEPTH16_UNORM) {
+        if (depth.format != TextureFormat::DEPTH16_UNORM) {
             throw std::invalid_argument("Expected a depth format for the graphics pipeline");
         }
-        info.target_info.depth_stencil_format = to_sdl_texture_format(*depth_format);
-        info.depth_stencil_state.enable_depth_test = true;
-        info.depth_stencil_state.enable_depth_write = true;
-        info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+        info.target_info.depth_stencil_format = to_sdl_texture_format(depth.format);
+        info.depth_stencil_state.enable_depth_test = depth.enable_test;
+        info.depth_stencil_state.enable_depth_write = depth.enable_write;
+        info.depth_stencil_state.compare_op = to_sdl_compare_op(depth.compare_op);
     }
 
     pipeline_ = SDL_CreateGPUGraphicsPipeline(device.get_native_device(), &info);

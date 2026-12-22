@@ -1,9 +1,6 @@
 #pragma once
 
 #include "engine/rhi/graphics_pipeline.h"
-#include "engine/rhi/texture.h"
-
-#include <optional>
 
 struct SDL_GPUGraphicsPipeline;
 
@@ -17,7 +14,7 @@ class SDLGraphicsPipeline final : public GraphicsPipeline {
 public:
     SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& swapchain,
                         const SDLShader& vertex_shader, const SDLShader& fragment_shader,
-                        VertexLayout layout, std::optional<TextureFormat> depth_format);
+                        VertexLayout layout, GraphicsPipelineState state);
     ~SDLGraphicsPipeline() override;
 
     SDLGraphicsPipeline(const SDLGraphicsPipeline&) = delete;
