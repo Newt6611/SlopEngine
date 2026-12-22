@@ -1,6 +1,6 @@
 #include "engine/renderer/mesh.h"
 
-#include "engine/rhi/copy_pass.h"
+#include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/rhi/render_pass.h"
 
@@ -23,7 +23,7 @@ VertexLayout Vertex::get_layout() {
     return {sizeof(Vertex), attributes};
 }
 
-Mesh::Mesh(Device& device, const MeshData& data) : device_(device), primitives_(data.primitives) {
+Mesh::Mesh(Device& device, const MeshData& data) : primitives_(data.primitives) {
     const auto vertex_count = data.vertices.size();
     const auto index_count = data.indices.size();
     if (vertex_count == 0 || index_count == 0 || index_count % 3 != 0) {
@@ -50,8 +50,8 @@ Mesh::Mesh(Device& device, const MeshData& data) : device_(device), primitives_(
         device.create_index_buffer(static_cast<std::uint32_t>(index_count * sizeof(std::uint16_t)));
 }
 
-void Mesh::upload(CopyPass& pass, std::span<const Vertex> vertices,
-                  std::span<const std::uint16_t> indices) {
+void Mesh::queue_upload(UploadBatch& batch, std::span<const Vertex> vertices,
+                        std::span<const std::uint16_t> indices) {
     if (vertices.size_bytes() != vertex_buffer_->get_size() ||
         indices.size_bytes() != index_buffer_->get_size()) {
         throw std::invalid_argument("Geometry must match the allocated mesh size");
@@ -60,10 +60,8 @@ void Mesh::upload(CopyPass& pass, std::span<const Vertex> vertices,
         throw std::out_of_range("Mesh index exceeds the vertex range");
     }
 
-    auto vertex_data = device_.create_transfer_buffer(std::as_bytes(vertices));
-    auto index_data = device_.create_transfer_buffer(std::as_bytes(indices));
-    pass.upload_to_buffer(*vertex_data, *vertex_buffer_);
-    pass.upload_to_buffer(*index_data, *index_buffer_);
+    batch.add(std::as_bytes(vertices), *vertex_buffer_);
+    batch.add(std::as_bytes(indices), *index_buffer_);
 }
 
 void Mesh::bind(RenderPass& pass) const {

@@ -5,18 +5,16 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 
-#include <cstring>
 #include <stdexcept>
 #include <string>
 
 namespace slop {
 
-SDLTransferBuffer::SDLTransferBuffer(SDLDevice& device, std::span<const std::byte> data)
-    : device_(device) {
-    if (data.empty() || data.size_bytes() > UINT32_MAX) {
+SDLTransferBuffer::SDLTransferBuffer(SDLDevice& device, std::uint32_t size)
+    : device_(device), size_(size) {
+    if (size_ == 0) {
         throw std::invalid_argument("Invalid transfer buffer size");
     }
-    size_ = static_cast<std::uint32_t>(data.size_bytes());
 
     SDL_GPUTransferBufferCreateInfo info{};
     info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -26,18 +24,39 @@ SDLTransferBuffer::SDLTransferBuffer(SDLDevice& device, std::span<const std::byt
     if (!buffer_) {
         throw std::runtime_error(std::string("Transfer buffer creation failed: ") + SDL_GetError());
     }
+}
 
-    void* mapped = SDL_MapGPUTransferBuffer(gpu, buffer_, false);
-    if (!mapped) {
-        const std::string error = SDL_GetError();
-        SDL_ReleaseGPUTransferBuffer(gpu, buffer_);
-        throw std::runtime_error("Transfer buffer mapping failed: " + error);
+std::span<std::byte> SDLTransferBuffer::map() {
+    if (mapped_) {
+        throw std::logic_error("Transfer buffer is already mapped");
     }
-    std::memcpy(mapped, data.data(), size_);
-    SDL_UnmapGPUTransferBuffer(gpu, buffer_);
+    auto* data = SDL_MapGPUTransferBuffer(device_.get_native_device(), buffer_, false);
+    if (!data) {
+        throw std::runtime_error(std::string("Transfer buffer mapping failed: ") + SDL_GetError());
+    }
+    mapped_ = true;
+    return {static_cast<std::byte*>(data), size_};
+}
+
+void SDLTransferBuffer::unmap() {
+    if (!mapped_) {
+        throw std::logic_error("Transfer buffer is not mapped");
+    }
+    SDL_UnmapGPUTransferBuffer(device_.get_native_device(), buffer_);
+    mapped_ = false;
+}
+
+SDL_GPUTransferBuffer* SDLTransferBuffer::get_native_buffer() const {
+    if (mapped_) {
+        throw std::logic_error("Unmap the transfer buffer before recording copies");
+    }
+    return buffer_;
 }
 
 SDLTransferBuffer::~SDLTransferBuffer() {
+    if (mapped_) {
+        unmap();
+    }
     // SDL retains the native buffer for recorded copies, even before submission.
     SDL_ReleaseGPUTransferBuffer(device_.get_native_device(), buffer_);
 }

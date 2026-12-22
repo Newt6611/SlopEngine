@@ -22,7 +22,7 @@ public:
     [[nodiscard]] std::unique_ptr<VertexBuffer> create_vertex_buffer(std::uint32_t size) override;
     [[nodiscard]] std::unique_ptr<IndexBuffer> create_index_buffer(std::uint32_t size) override;
     [[nodiscard]] std::unique_ptr<TransferBuffer>
-    create_transfer_buffer(std::span<const std::byte> data) override;
+    create_transfer_buffer(std::uint32_t size) override;
     [[nodiscard]] std::unique_ptr<Shader> create_shader(ShaderStage stage, ShaderFormat format,
                                                         std::span<const std::uint8_t> code,
                                                         const char* entry_point,

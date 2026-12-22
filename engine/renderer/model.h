@@ -36,7 +36,7 @@ struct MeshInstance {
 class Model final {
 public:
     Model(Device& device, const ModelData& data);
-    void upload(CopyPass& pass, const ModelData& data);
+    void queue_upload(UploadBatch& batch, const ModelData& data);
 
     [[nodiscard]] std::span<const MeshInstance> get_instances() const { return instances_; }
     [[nodiscard]] const Mesh& get_mesh(std::size_t index) const { return meshes_.at(index); }

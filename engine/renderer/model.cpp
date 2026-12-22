@@ -48,13 +48,13 @@ Model::Model(Device& device, const ModelData& data) : materials_(data.materials)
     }
 }
 
-void Model::upload(CopyPass& pass, const ModelData& data) {
+void Model::queue_upload(UploadBatch& batch, const ModelData& data) {
     if (data.meshes.size() != meshes_.size()) {
         throw std::invalid_argument("Upload must match the model's mesh count");
     }
     for (std::size_t i = 0; i < meshes_.size(); ++i) {
         const auto& mesh = data.meshes[i];
-        meshes_[i].upload(pass, mesh.vertices, mesh.indices);
+        meshes_[i].queue_upload(batch, mesh.vertices, mesh.indices);
     }
 }
 

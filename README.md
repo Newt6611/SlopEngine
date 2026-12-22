@@ -81,7 +81,7 @@ one identity node per mesh.
 The assembly sample has a rotated parent with three children. The box
 uses mesh 0 and both rings use mesh 1. `Model` evaluates the static
 hierarchy once using `parent * local`. It owns two GPU meshes and keeps
-three instances. `Model::upload()` records two mesh uploads. Each frame
+three instances. `Model::queue_upload()` queues both meshes. Each frame
 the sandbox draws four times. The box has two primitives and each ring
 draws once using the same ring buffers with a different transform.
 The preview fits all instances together.
@@ -151,11 +151,15 @@ a sampler. Switching materials requires no additional uploads.
    and loads the matching vertex and fragment files. `Vertex::get_layout()`
    describes position, color, UV and normal at offsets 0, 12, 24 and 32
    in a 44-byte vertex.
-2. `Model::upload()` records one vertex buffer copy and one index buffer
-   copy per unique mesh. One `CopyPass` records all four buffer copies
-   and both texture copies for the assembly. Leaving the scope ends the
-   pass before the sandbox submits the command buffer once. The model
-   and textures stay alive across frames.
+2. `Model::queue_upload()` queues vertex and index data for each unique
+   mesh. The sandbox adds two images to the same `UploadBatch`. The batch
+   borrows CPU bytes and destination references until `record()` returns.
+   Keep them alive and leave the source vectors unchanged during that time.
+   `record()` maps one transfer buffer, writes each payload at a four-byte
+   aligned offset, unmaps it and records six copies in one `CopyPass`.
+   Each copy fills a whole destination. The sandbox ends the pass and
+   submits the command buffer once. The model and textures remain alive
+   across frames.
 3. Each frame, the command buffer acquires the swapchain image. When the
    pixel dimensions change, the sandbox recreates the depth texture.
    A minimized window with no drawable image skips the pass.

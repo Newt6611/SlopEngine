@@ -70,8 +70,8 @@ std::unique_ptr<IndexBuffer> SDLDevice::create_index_buffer(std::uint32_t size) 
     return std::make_unique<SDLIndexBuffer>(*this, size);
 }
 
-std::unique_ptr<TransferBuffer> SDLDevice::create_transfer_buffer(std::span<const std::byte> data) {
-    return std::make_unique<SDLTransferBuffer>(*this, data);
+std::unique_ptr<TransferBuffer> SDLDevice::create_transfer_buffer(std::uint32_t size) {
+    return std::make_unique<SDLTransferBuffer>(*this, size);
 }
 
 std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat format,

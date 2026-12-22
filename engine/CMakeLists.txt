@@ -6,6 +6,8 @@ add_library(engine STATIC
     renderer/mesh_data.h
     renderer/gltf.h
     renderer/gltf.cpp
+    renderer/upload_batch.h
+    renderer/upload_batch.cpp
     renderer/mesh.h
     renderer/mesh.cpp
     renderer/image.h

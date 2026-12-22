@@ -3,6 +3,7 @@
 #include "engine/renderer/image.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/model.h"
+#include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
@@ -164,17 +165,13 @@ std::unique_ptr<slop::GraphicsPipeline> create_mesh_pipeline(slop::Device& devic
                                            slop::Vertex::get_layout(), state);
 }
 
-std::unique_ptr<slop::Texture> upload_texture(slop::Device& device, slop::CopyPass& pass,
-                                              const slop::Image& image) {
-    auto texture = device.create_texture({
+std::unique_ptr<slop::Texture> create_texture(slop::Device& device, const slop::Image& image) {
+    return device.create_texture({
         .width = image.width,
         .height = image.height,
         .format = slop::TextureFormat::RGBA8_UNORM,
         .usage = slop::TextureUsage::SAMPLED,
     });
-    auto pixels = device.create_transfer_buffer(image.pixels);
-    pass.upload_to_texture(*pixels, *texture);
-    return texture;
 }
 
 void draw_mesh(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
@@ -220,12 +217,18 @@ int main(int, char**) {
             constexpr std::byte white{255};
             const slop::Image detail{1, 1, {white, white, white, white}};
 
+            base_texture = create_texture(*device, base);
+            detail_texture = create_texture(*device, detail);
+
+            slop::UploadBatch batch;
+            model.queue_upload(batch, data);
+            batch.add(base.pixels, *base_texture);
+            batch.add(detail.pixels, *detail_texture);
+
             auto commands = device->create_command_buffer();
             {
                 auto pass = commands->begin_copy_pass();
-                model.upload(*pass, data);
-                base_texture = upload_texture(*device, *pass, base);
-                detail_texture = upload_texture(*device, *pass, detail);
+                batch.record(*device, *pass);
             }
             commands->submit();
             data = {};
