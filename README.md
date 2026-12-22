@@ -76,17 +76,19 @@ when uploading, binding or drawing.
 ## Upload once, draw every frame
 
 1. At startup, `create_cube_pipeline()` selects a supported shader format
-   and loads the matching vertex and fragment files. Position, color
-   and UV start at offsets 0, 12 and 24 in a 32-byte vertex.
+   and loads the matching vertex and fragment files. `Vertex::get_layout()`
+   describes position, color and UV at offsets 0, 12 and 24 in a 32-byte vertex.
 2. Each face has four vertices so it can span the entire UV range.
-   The sandbox uploads 24 vertices (768 bytes), 36 16-bit indices
-   (72 bytes) and an RGBA8 checkerboard (256 bytes) once.
+   `slop::Mesh` in `engine/renderer/mesh.h` uploads 24 vertices (768 bytes)
+   and 36 16-bit indices (72 bytes) once and owns both GPU buffers.
+   The sandbox uploads the RGBA8 checkerboard (256 bytes) separately.
 3. Each frame, the command buffer acquires the swapchain image. When the
    pixel dimensions change, the sandbox recreates the depth texture.
    A minimized window with no drawable image skips the pass.
-4. One pass clears color and depth. The sandbox binds the pipeline and
-   buffers, binds the checkerboard and sampler at fragment slot 0,
-   pushes `projection * view * model` and calls `draw_indexed(36)`.
+4. One pass clears color and depth. The sandbox binds the pipeline,
+   checkerboard and sampler, then pushes `projection * view * model`.
+   `cube.draw(*pass)` binds the mesh buffers and calls `draw_indexed(36)`.
+   To reuse the geometry, change the transform or texture before another draw.
    The pipeline culls back faces and uses a LESS depth test. The pass
    stores color for presentation and discards depth.
 5. The pass ends at the closing brace before the command buffer is submitted.

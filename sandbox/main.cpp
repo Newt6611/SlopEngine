@@ -1,4 +1,5 @@
 #include "engine/camera/camera.h"
+#include "engine/renderer/mesh.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
@@ -11,7 +12,6 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
@@ -37,13 +37,6 @@ struct Corner {
     glm::vec3 color;
 };
 
-struct Vertex {
-    glm::vec3 position;
-    glm::vec3 color;
-    glm::vec2 uv;
-};
-static_assert(sizeof(Vertex) == 32 && offsetof(Vertex, uv) == 24);
-
 struct alignas(16) TransformUniform {
     glm::mat4 transform;
 };
@@ -58,12 +51,12 @@ constexpr Corner corners[] = {
 };
 
 // Each face needs its own UVs even where two faces share a corner.
-constexpr Vertex face_vertex(std::size_t corner, float u, float v) {
+constexpr slop::Vertex face_vertex(std::size_t corner, float u, float v) {
     return {corners[corner].position, corners[corner].color, {u, v}};
 }
 
 // Bottom left, bottom right, top right, top left as seen from outside.
-constexpr Vertex vertices[] = {
+constexpr slop::Vertex vertices[] = {
     face_vertex(0, 0, 1), face_vertex(1, 1, 1), face_vertex(2, 1, 0), face_vertex(3, 0, 0), // +Z
     face_vertex(5, 0, 1), face_vertex(4, 1, 1), face_vertex(7, 1, 0), face_vertex(6, 0, 0), // -Z
     face_vertex(1, 0, 1), face_vertex(5, 1, 1), face_vertex(6, 1, 0), face_vertex(2, 0, 0), // +X
@@ -174,12 +167,6 @@ std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& devic
 
     auto vertex_shader = load_cube_shader(device, slop::ShaderStage::VERTEX, format, extension);
     auto fragment_shader = load_cube_shader(device, slop::ShaderStage::FRAGMENT, format, extension);
-    constexpr slop::VertexAttribute attributes[] = {
-        {0, slop::VertexFormat::FLOAT3, offsetof(Vertex, position)},
-        {1, slop::VertexFormat::FLOAT3, offsetof(Vertex, color)},
-        {2, slop::VertexFormat::FLOAT2, offsetof(Vertex, uv)},
-    };
-    const slop::VertexLayout layout{sizeof(Vertex), attributes};
     constexpr slop::GraphicsPipelineState state{
         .cull_mode = slop::CullMode::BACK,
         .fill_mode = slop::FillMode::FILL,
@@ -191,8 +178,8 @@ std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& devic
                 .enable_write = true,
             },
     };
-    return device.create_graphics_pipeline(swapchain, *vertex_shader, *fragment_shader, layout,
-                                           state);
+    return device.create_graphics_pipeline(swapchain, *vertex_shader, *fragment_shader,
+                                           slop::Vertex::get_layout(), state);
 }
 
 } // namespace
@@ -221,16 +208,11 @@ int main(int, char**) {
             .filter = slop::Filter::NEAREST,
             .address_mode = slop::AddressMode::CLAMP_TO_EDGE,
         });
-        auto vertex_buffer = device->create_vertex_buffer(sizeof(vertices));
-        auto index_buffer = device->create_index_buffer(sizeof(indices));
+        const slop::Mesh cube(*device, vertices, indices);
         {
-            auto vertex_data = device->create_transfer_buffer(std::as_bytes(std::span{vertices}));
-            auto index_data = device->create_transfer_buffer(std::as_bytes(std::span{indices}));
             constexpr auto pixels = make_checkerboard();
             auto texture_data = device->create_transfer_buffer(std::as_bytes(std::span{pixels}));
             auto upload = device->create_command_buffer();
-            upload->upload_to_buffer(*vertex_data, *vertex_buffer);
-            upload->upload_to_buffer(*index_data, *index_buffer);
             upload->upload_to_texture(*texture_data, *checker);
             upload->submit();
         }
@@ -278,8 +260,6 @@ int main(int, char**) {
                 auto pass = command_buffer->begin_render_pass(
                     background, slop::DepthAttachment{.texture = *depth_texture});
                 pass->bind_graphics_pipeline(*pipeline);
-                pass->bind_vertex_buffer(*vertex_buffer);
-                pass->bind_index_buffer(*index_buffer);
                 pass->bind_fragment_sampler(0, *checker, *sampler);
 
                 camera.set_aspect_ratio(pass->get_aspect_ratio());
@@ -287,7 +267,7 @@ int main(int, char**) {
                 const TransformUniform transform{camera.get_view_projection_matrix() * model};
                 command_buffer->push_vertex_uniform_data(0,
                                                          std::as_bytes(std::span{&transform, 1}));
-                pass->draw_indexed(std::size(indices));
+                cube.draw(*pass);
             }
             command_buffer->submit();
 

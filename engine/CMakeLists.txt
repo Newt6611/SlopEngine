@@ -1,4 +1,6 @@
 add_library(engine STATIC
+    renderer/mesh.h
+    renderer/mesh.cpp
     camera/camera.h
     camera/camera.cpp
     window/window.h
