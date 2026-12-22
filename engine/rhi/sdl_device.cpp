@@ -26,72 +26,72 @@ SDLDevice::SDLDevice() {
 
     device_ = SDL_CreateGPUDevice(formats, debug_mode, nullptr);
     if (!device_) {
-        log::fatal("GPU device creation failed: {}", SDL_GetError());
+        log::Fatal("GPU device creation failed: {}", SDL_GetError());
     }
 }
 
 SDLDevice::~SDLDevice() { SDL_DestroyGPUDevice(device_); }
 
-const char* SDLDevice::get_driver_name() const {
+const char* SDLDevice::GetDriverName() const {
     const char* name = SDL_GetGPUDeviceDriver(device_);
     if (!name) {
-        log::warn("GPU driver query failed: {}", SDL_GetError());
+        log::Warn("GPU driver query failed: {}", SDL_GetError());
         return "unknown";
     }
     return name;
 }
 
-bool SDLDevice::supports_shader_format(ShaderFormat format) const {
-    return SDLShader::supports_format(*this, format);
+bool SDLDevice::SupportsShaderFormat(ShaderFormat format) const {
+    return SDLShader::SupportsFormat(*this, format);
 }
 
-std::unique_ptr<Swapchain> SDLDevice::create_swapchain(Window& window) {
+std::unique_ptr<Swapchain> SDLDevice::CreateSwapchain(Window& window) {
     auto* sdl_window = dynamic_cast<SDLWindow*>(&window);
     if (!sdl_window) {
-        log::fatal("SDL swapchain requires an SDL window");
+        log::Fatal("SDL swapchain requires an SDL window");
     }
     return std::make_unique<SDLSwapchain>(*this, *sdl_window);
 }
 
-std::unique_ptr<Sampler> SDLDevice::create_sampler(SamplerDesc desc) {
+std::unique_ptr<Sampler> SDLDevice::CreateSampler(SamplerDesc desc) {
     return std::make_unique<SDLSampler>(*this, desc);
 }
 
-std::unique_ptr<Texture> SDLDevice::create_texture(TextureDesc desc) {
+std::unique_ptr<Texture> SDLDevice::CreateTexture(TextureDesc desc) {
     return std::make_unique<SDLTexture>(*this, desc);
 }
 
-std::unique_ptr<VertexBuffer> SDLDevice::create_vertex_buffer(std::uint32_t size) {
+std::unique_ptr<VertexBuffer> SDLDevice::CreateVertexBuffer(std::uint32_t size) {
     return std::make_unique<SDLVertexBuffer>(*this, size);
 }
 
-std::unique_ptr<IndexBuffer> SDLDevice::create_index_buffer(std::uint32_t size) {
+std::unique_ptr<IndexBuffer> SDLDevice::CreateIndexBuffer(std::uint32_t size) {
     return std::make_unique<SDLIndexBuffer>(*this, size);
 }
 
-std::unique_ptr<TransferBuffer> SDLDevice::create_transfer_buffer(std::uint32_t size) {
+std::unique_ptr<TransferBuffer> SDLDevice::CreateTransferBuffer(std::uint32_t size) {
     return std::make_unique<SDLTransferBuffer>(*this, size);
 }
 
-std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat format,
-                                                 std::span<const std::uint8_t> code,
-                                                 const char* entry_point,
-                                                 ShaderResources resources) {
+std::unique_ptr<Shader> SDLDevice::CreateShader(ShaderStage stage, ShaderFormat format,
+                                                std::span<const std::uint8_t> code,
+                                                const char* entry_point,
+                                                ShaderResources resources) {
     return std::make_unique<SDLShader>(*this, stage, format, code, entry_point, resources);
 }
 
-std::unique_ptr<GraphicsPipeline> SDLDevice::create_graphics_pipeline(const Swapchain& swapchain,
-                                                                      const Shader& vertex_shader,
-                                                                      const Shader& fragment_shader,
-                                                                      VertexLayout layout,
-                                                                      GraphicsPipelineState state) {
-    return std::make_unique<SDLGraphicsPipeline>(
-        *this, sdl_resource<SDLSwapchain>(swapchain, *this),
-        sdl_resource<SDLShader>(vertex_shader, *this),
-        sdl_resource<SDLShader>(fragment_shader, *this), layout, state);
+std::unique_ptr<GraphicsPipeline> SDLDevice::CreateGraphicsPipeline(const Swapchain& swapchain,
+                                                                    const Shader& vertex_shader,
+                                                                    const Shader& fragment_shader,
+                                                                    VertexLayout layout,
+                                                                    GraphicsPipelineState state) {
+    return std::make_unique<SDLGraphicsPipeline>(*this, SDLResource<SDLSwapchain>(swapchain, *this),
+                                                 SDLResource<SDLShader>(vertex_shader, *this),
+                                                 SDLResource<SDLShader>(fragment_shader, *this),
+                                                 layout, state);
 }
 
-std::unique_ptr<CommandBuffer> SDLDevice::create_command_buffer() {
+std::unique_ptr<CommandBuffer> SDLDevice::CreateCommandBuffer() {
     return std::make_unique<SDLCommandBuffer>(*this);
 }
 

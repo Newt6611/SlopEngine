@@ -7,19 +7,19 @@
 
 namespace slop {
 
-SDLWindow::SDLWindow(const window_config& config) : width_(config.width), height_(config.height) {
+SDLWindow::SDLWindow(const WindowConfig& config) : width_(config.Width), height_(config.Height) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         const std::string error = SDL_GetError();
         SDL_Quit();
-        log::fatal("SDL video initialization failed: {}", error);
+        log::Fatal("SDL video initialization failed: {}", error);
     }
 
-    const SDL_WindowFlags flags = config.resizable ? SDL_WINDOW_RESIZABLE : 0;
-    window_ = SDL_CreateWindow(config.title.c_str(), width_, height_, flags);
+    const SDL_WindowFlags flags = config.Resizable ? SDL_WINDOW_RESIZABLE : 0;
+    window_ = SDL_CreateWindow(config.Title.c_str(), width_, height_, flags);
     if (!window_) {
         const std::string error = SDL_GetError();
         SDL_Quit();
-        log::fatal("Window creation failed: {}", error);
+        log::Fatal("Window creation failed: {}", error);
     }
 
     SDL_GetWindowSize(window_, &width_, &height_);
@@ -31,7 +31,7 @@ SDLWindow::~SDLWindow() {
     SDL_Quit();
 }
 
-void SDLWindow::poll_events() {
+void SDLWindow::PollEvents() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
@@ -47,10 +47,10 @@ void SDLWindow::poll_events() {
     }
 }
 
-bool SDLWindow::should_close() const { return should_close_; }
+bool SDLWindow::ShouldClose() const { return should_close_; }
 
-int SDLWindow::get_width() const { return width_; }
+int SDLWindow::GetWidth() const { return width_; }
 
-int SDLWindow::get_height() const { return height_; }
+int SDLWindow::GetHeight() const { return height_; }
 
 } // namespace slop

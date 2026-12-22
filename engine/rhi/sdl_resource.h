@@ -8,11 +8,11 @@ class SDLDevice;
 
 // Check both the backend and the owning device before passing handles to SDL.
 template <typename native_type, typename resource_type>
-[[nodiscard]] const native_type& sdl_resource(const resource_type& resource,
-                                              const SDLDevice& device) {
+[[nodiscard]] const native_type& SDLResource(const resource_type& resource,
+                                             const SDLDevice& device) {
     const auto* native = dynamic_cast<const native_type*>(&resource);
-    if (!native || &native->get_device() != &device) {
-        log::fatal("Resource does not belong to this SDL device");
+    if (!native || &native->GetDevice() != &device) {
+        log::Fatal("Resource does not belong to this SDL device");
     }
     return *native;
 }

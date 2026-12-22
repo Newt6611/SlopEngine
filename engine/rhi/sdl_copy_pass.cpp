@@ -15,7 +15,7 @@ namespace slop {
 SDLCopyPass::SDLCopyPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, bool& pass_active)
     : device_(device), pass_(SDL_BeginGPUCopyPass(command_buffer)), pass_active_(pass_active) {
     if (!pass_) {
-        log::fatal("Copy pass creation failed: {}", SDL_GetError());
+        log::Fatal("Copy pass creation failed: {}", SDL_GetError());
     }
     pass_active_ = true;
 }
@@ -25,29 +25,29 @@ SDLCopyPass::~SDLCopyPass() {
     pass_active_ = false;
 }
 
-void SDLCopyPass::upload(const TransferBuffer& source, std::uint32_t offset,
+void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
                          const VertexBuffer& destination) {
-    const auto& buffer = sdl_resource<SDLVertexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), offset,
-                     buffer.get_native_buffer(), buffer.get_size());
+    const auto& buffer = SDLResource<SDLVertexBuffer>(destination, device_);
+    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), offset,
+                   buffer.GetNativeBuffer(), buffer.GetSize());
 }
 
-void SDLCopyPass::upload(const TransferBuffer& source, std::uint32_t offset,
+void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
                          const IndexBuffer& destination) {
-    const auto& buffer = sdl_resource<SDLIndexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), offset,
-                     buffer.get_native_buffer(), buffer.get_size());
+    const auto& buffer = SDLResource<SDLIndexBuffer>(destination, device_);
+    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), offset,
+                   buffer.GetNativeBuffer(), buffer.GetSize());
 }
 
-void SDLCopyPass::upload_to_buffer(const SDLTransferBuffer& source, std::uint32_t offset,
-                                   SDL_GPUBuffer* destination, std::uint32_t size) {
-    if (offset % 4 != 0 || offset > source.get_size() || size > source.get_size() - offset) {
-        log::fatal("Invalid transfer buffer range");
+void SDLCopyPass::UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t offset,
+                                 SDL_GPUBuffer* destination, std::uint32_t size) {
+    if (offset % 4 != 0 || offset > source.GetSize() || size > source.GetSize() - offset) {
+        log::Fatal("Invalid transfer buffer range");
     }
 
     SDL_GPUTransferBufferLocation from{};
     from.offset = offset;
-    from.transfer_buffer = source.get_native_buffer();
+    from.transfer_buffer = source.GetNativeBuffer();
     SDL_GPUBufferRegion to{};
     to.buffer = destination;
     to.size = size;
@@ -55,25 +55,25 @@ void SDLCopyPass::upload_to_buffer(const SDLTransferBuffer& source, std::uint32_
     SDL_UploadToGPUBuffer(pass_, &from, &to, false);
 }
 
-void SDLCopyPass::upload(const TransferBuffer& source, std::uint32_t offset,
+void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
                          const Texture& destination) {
-    const auto& texture = sdl_resource<SDLTexture>(destination, device_);
-    const auto& transfer = sdl_resource<SDLTransferBuffer>(source, device_);
-    const auto pixels = std::uint64_t{texture.get_width()} * texture.get_height();
-    if (texture.get_usage() != TextureUsage::SAMPLED ||
-        texture.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
-        offset % 4 != 0 || offset > transfer.get_size() ||
-        pixels * 4 > transfer.get_size() - offset) {
-        log::fatal("Expected one tightly packed RGBA8 image for a sampled texture");
+    const auto& texture = SDLResource<SDLTexture>(destination, device_);
+    const auto& transfer = SDLResource<SDLTransferBuffer>(source, device_);
+    const auto pixels = std::uint64_t{texture.GetWidth()} * texture.GetHeight();
+    if (texture.GetUsage() != TextureUsage::SAMPLED ||
+        texture.GetFormat() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
+        offset % 4 != 0 || offset > transfer.GetSize() ||
+        pixels * 4 > transfer.GetSize() - offset) {
+        log::Fatal("Expected one tightly packed RGBA8 image for a sampled texture");
     }
 
     SDL_GPUTextureTransferInfo from{};
     from.offset = offset;
-    from.transfer_buffer = transfer.get_native_buffer();
+    from.transfer_buffer = transfer.GetNativeBuffer();
     SDL_GPUTextureRegion to{};
-    to.texture = texture.get_native_texture();
-    to.w = texture.get_width();
-    to.h = texture.get_height();
+    to.texture = texture.GetNativeTexture();
+    to.w = texture.GetWidth();
+    to.h = texture.GetHeight();
     to.d = 1;
 
     SDL_UploadToGPUTexture(pass_, &from, &to, false);

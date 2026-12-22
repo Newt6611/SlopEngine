@@ -1,8 +1,21 @@
 # Slop Engine
 
-The sandbox displays one static glTF model with a fixed camera and depth
+The sandbox displays one static glTF model with a free camera and depth
 testing. The box uses two material colors. Both rings share the same mesh.
 Resize the window to change the viewport, or close it to exit.
+
+## Camera controls
+
+| Input | Action |
+| --- | --- |
+| Hold right mouse button and move | Look around |
+| W / S | Fly forward / backward along the view direction |
+| A / D | Strafe left / right |
+| Q / E | Move down / up along world Y |
+| R | Reset position and orientation |
+
+Release the right mouse button to free the cursor. Keyboard movement works
+whenever the sandbox has focus.
 
 ## Build and run
 
@@ -42,14 +55,14 @@ The sandbox loads its model directly in `sandbox/main.cpp`. CMake copies
 `sandbox/models/assembly.glb` beside the executable under `models/`.
 
 ```cpp
-auto data = slop::load_gltf_model(asset_path("models/assembly.glb"));
+auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
 ```
 
 In Blender, select the objects and their parents, then export the selection as glTF 2.0 with normals and UVs enabled and compression off.
 For separate glTF files, keep external buffers at the relative paths
 specified in the JSON. Use trusted local files.
 
-`load_gltf_model()` returns CPU-side `ModelData` with meshes, nodes and
+`LoadGltfModel()` returns CPU-side `ModelData` with meshes, nodes and
 root indices. It selects the default scene, falling back to the first
 scene. Files without scenes use parentless nodes. Mesh-only files get
 one identity node per mesh.
@@ -102,7 +115,7 @@ animation, morph targets and required glTF extensions are outside this scope.
 ## Mesh shaders
 
 Edit `sandbox/shaders/mesh.hlsl` and rebuild the sandbox. CMake compiles
-`vertex_main` and `fragment_main` separately. Each stage produces files
+`VertexMain` and `FragmentMain` separately. Each stage produces files
 named `mesh.vert.*` or `mesh.frag.*` under `shaders/` beside the executable.
 
 | Backend | Build steps | File |
@@ -117,7 +130,7 @@ generated shader directory with the executable when moving it.
 
 ## Device and resource ownership
 
-The sandbox selects the GPU backend with `slop::create_device(slop::Backend::SDL)`.
+The sandbox selects the GPU backend with `slop::CreateDevice(slop::Backend::SDL)`.
 The device creates resources and command buffers through the public RHI
 interfaces. Each factory returns a `std::unique_ptr` owned by the caller.
 Keep the device alive until its resources are destroyed and the window
@@ -126,16 +139,16 @@ when uploading, binding or drawing.
 
 ## Upload once, draw every frame
 
-1. `Model::queue_upload()` borrows the vertex and index arrays until
-   `UploadBatch::record()` stages them in one transfer buffer. A single
+1. `Model::QueueUpload()` borrows the vertex and index arrays until
+   `UploadBatch::Record()` stages them in one transfer buffer. A single
    copy pass records two copies. The sandbox submits once and releases
    the CPU data.
 2. Each frame the sandbox acquires the swapchain image, resizing the depth
    texture when needed. A minimized window skips drawing.
 3. The render pass binds the pipeline and both geometry buffers once.
    The sandbox pushes a batch of transforms and updates color per primitive.
-   It calls `draw_indexed(count, mesh.index_offset + primitive.first_index,
-   mesh.vertex_offset, instance_count)` for each primitive in the batch.
+   It calls `DrawIndexed(count, mesh.IndexOffset + primitive.FirstIndex,
+   mesh.VertexOffset, instance_count)` for each primitive in the batch.
    Models containing a mirrored
    instance use two-sided rendering to keep a single preview pipeline.
 4. The render pass ends before the command buffer is submitted.
@@ -148,13 +161,13 @@ an argument to `"{}"`. The engine privately links the compiled
 `spdlog::spdlog` target with `SPDLOG_USE_STD_FORMAT` enabled.
 
 ```cpp
-slop::log::info("GPU backend: {}", device->get_driver_name());
-slop::log::warn("Ignoring invalid camera settings");
-slop::log::error("Cannot load shader: {}", path);
+slop::log::Info("GPU backend: {}", device->GetDriverName());
+slop::log::Warn("Ignoring invalid camera settings");
+slop::log::Error("Cannot load shader: {}", path);
 ```
 
 `info` writes to stdout. Other levels write to stderr. The three calls
 above return normally, so the caller decides whether to skip an operation
-or return an error. For failures that cannot safely continue, `log::fatal`
+or return an error. For failures that cannot safely continue, `log::Fatal`
 logs once at the `critical` level and throws `slop::log::FatalError`. The sandbox catches it
 after stack unwinding and exits with status 1. Use `error` in destructors.

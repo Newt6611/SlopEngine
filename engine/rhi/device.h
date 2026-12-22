@@ -25,26 +25,25 @@ class Device {
 public:
     virtual ~Device() = default;
 
-    [[nodiscard]] virtual const char* get_driver_name() const = 0;
-    [[nodiscard]] virtual bool supports_shader_format(ShaderFormat format) const = 0;
-    [[nodiscard]] virtual std::unique_ptr<Swapchain> create_swapchain(Window& window) = 0;
-    [[nodiscard]] virtual std::unique_ptr<Sampler> create_sampler(SamplerDesc desc) = 0;
-    [[nodiscard]] virtual std::unique_ptr<Texture> create_texture(TextureDesc desc) = 0;
-    [[nodiscard]] virtual std::unique_ptr<VertexBuffer>
-    create_vertex_buffer(std::uint32_t size) = 0;
-    [[nodiscard]] virtual std::unique_ptr<IndexBuffer> create_index_buffer(std::uint32_t size) = 0;
+    [[nodiscard]] virtual const char* GetDriverName() const = 0;
+    [[nodiscard]] virtual bool SupportsShaderFormat(ShaderFormat format) const = 0;
+    [[nodiscard]] virtual std::unique_ptr<Swapchain> CreateSwapchain(Window& window) = 0;
+    [[nodiscard]] virtual std::unique_ptr<Sampler> CreateSampler(SamplerDesc desc) = 0;
+    [[nodiscard]] virtual std::unique_ptr<Texture> CreateTexture(TextureDesc desc) = 0;
+    [[nodiscard]] virtual std::unique_ptr<VertexBuffer> CreateVertexBuffer(std::uint32_t size) = 0;
+    [[nodiscard]] virtual std::unique_ptr<IndexBuffer> CreateIndexBuffer(std::uint32_t size) = 0;
     [[nodiscard]] virtual std::unique_ptr<TransferBuffer>
-    create_transfer_buffer(std::uint32_t size) = 0;
+    CreateTransferBuffer(std::uint32_t size) = 0;
     [[nodiscard]] virtual std::unique_ptr<Shader>
-    create_shader(ShaderStage stage, ShaderFormat format, std::span<const std::uint8_t> code,
-                  const char* entry_point, ShaderResources resources = {}) = 0;
+    CreateShader(ShaderStage stage, ShaderFormat format, std::span<const std::uint8_t> code,
+                 const char* entry_point, ShaderResources resources = {}) = 0;
     [[nodiscard]] virtual std::unique_ptr<GraphicsPipeline>
-    create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader,
-                             const Shader& fragment_shader, VertexLayout layout,
-                             GraphicsPipelineState state = {}) = 0;
-    [[nodiscard]] virtual std::unique_ptr<CommandBuffer> create_command_buffer() = 0;
+    CreateGraphicsPipeline(const Swapchain& swapchain, const Shader& vertex_shader,
+                           const Shader& fragment_shader, VertexLayout layout,
+                           GraphicsPipelineState state = {}) = 0;
+    [[nodiscard]] virtual std::unique_ptr<CommandBuffer> CreateCommandBuffer() = 0;
 };
 
-[[nodiscard]] std::unique_ptr<Device> create_device(Backend backend);
+[[nodiscard]] std::unique_ptr<Device> CreateDevice(Backend backend);
 
 } // namespace slop

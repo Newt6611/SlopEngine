@@ -11,18 +11,18 @@
 namespace slop::log::detail {
 namespace {
 
-spdlog::logger make_console(spdlog::sink_ptr sink) {
+spdlog::logger MakeConsole(spdlog::sink_ptr sink) {
     spdlog::logger console("slop", std::move(sink));
     console.set_pattern("[%^%l%$] %s:%#  %v");
     return console;
 }
 
-void emit(Level level, std::source_location location, std::string_view message) noexcept {
+void Emit(Level level, std::source_location location, std::string_view message) noexcept {
     try {
         // Synchronous sinks, independent of spdlog's global registry.
-        static auto output = make_console(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
+        static auto output = MakeConsole(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
         static auto diagnostics =
-            make_console(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
+            MakeConsole(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
         const spdlog::source_loc source{location.file_name(), static_cast<int>(location.line()),
                                         location.function_name()};
         switch (level) {
@@ -48,23 +48,23 @@ void emit(Level level, std::source_location location, std::string_view message) 
 
 } // namespace
 
-void write(Level level, std::source_location location, std::string_view pattern,
+void Write(Level level, std::source_location location, std::string_view pattern,
            std::format_args values) noexcept {
     try {
-        emit(level, location, std::vformat(pattern, values));
+        Emit(level, location, std::vformat(pattern, values));
     } catch (...) {
-        emit(level, location, pattern);
+        Emit(level, location, pattern);
     }
 }
 
-void fail(std::source_location location, std::string_view pattern, std::format_args values) {
+void Fail(std::source_location location, std::string_view pattern, std::format_args values) {
     std::string message;
     try {
         message = std::vformat(pattern, values);
     } catch (const std::format_error&) {
         message = pattern;
     }
-    emit(Level::FATAL, location, message);
+    Emit(Level::FATAL, location, message);
     throw FatalError(message);
 }
 

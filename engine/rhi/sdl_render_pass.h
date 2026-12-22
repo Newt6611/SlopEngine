@@ -23,15 +23,15 @@ public:
     SDLRenderPass(const SDLRenderPass&) = delete;
     SDLRenderPass& operator=(const SDLRenderPass&) = delete;
 
-    [[nodiscard]] float get_aspect_ratio() const override { return aspect_ratio_; }
-    void bind_graphics_pipeline(const GraphicsPipeline& pipeline) override;
-    void bind_vertex_buffer(const VertexBuffer& buffer) override;
-    void bind_index_buffer(const IndexBuffer& buffer) override;
-    void bind_fragment_samplers(std::uint32_t first_slot,
-                                std::span<const TextureBinding> bindings) override;
-    void draw(std::uint32_t vertex_count) override;
-    void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0,
-                      std::uint32_t vertex_offset = 0, std::uint32_t instance_count = 1) override;
+    [[nodiscard]] float GetAspectRatio() const override { return aspect_ratio_; }
+    void BindGraphicsPipeline(const GraphicsPipeline& pipeline) override;
+    void BindVertexBuffer(const VertexBuffer& buffer) override;
+    void BindIndexBuffer(const IndexBuffer& buffer) override;
+    void BindFragmentSamplers(std::uint32_t first_slot,
+                              std::span<const TextureBinding> bindings) override;
+    void Draw(std::uint32_t vertex_count) override;
+    void DrawIndexed(std::uint32_t index_count, std::uint32_t first_index = 0,
+                     std::uint32_t vertex_offset = 0, std::uint32_t instance_count = 1) override;
 
 private:
     SDLDevice& device_;

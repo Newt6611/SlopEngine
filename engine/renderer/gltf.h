@@ -7,6 +7,6 @@
 namespace slop {
 
 // Read the default static scene, keeping shared geometry in mesh-local space.
-[[nodiscard]] ModelData load_gltf_model(const std::string& path);
+[[nodiscard]] ModelData LoadGltfModel(const std::string& path);
 
 } // namespace slop

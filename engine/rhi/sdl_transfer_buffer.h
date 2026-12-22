@@ -20,12 +20,12 @@ public:
     SDLTransferBuffer(const SDLTransferBuffer&) = delete;
     SDLTransferBuffer& operator=(const SDLTransferBuffer&) = delete;
 
-    [[nodiscard]] std::uint32_t get_size() const override { return size_; }
-    [[nodiscard]] std::span<std::byte> map() override;
-    void unmap() override;
-    [[nodiscard]] SDL_GPUTransferBuffer* get_native_buffer() const;
+    [[nodiscard]] std::uint32_t GetSize() const override { return size_; }
+    [[nodiscard]] std::span<std::byte> Map() override;
+    void Unmap() override;
+    [[nodiscard]] SDL_GPUTransferBuffer* GetNativeBuffer() const;
 
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     SDLDevice& device_;

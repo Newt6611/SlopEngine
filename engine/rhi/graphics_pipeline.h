@@ -24,27 +24,27 @@ enum class CullMode { NONE, FRONT, BACK };
 enum class FillMode { FILL, LINE };
 
 struct DepthState {
-    TextureFormat format;
-    CompareOp compare_op = CompareOp::LESS;
-    bool enable_test = true;
-    bool enable_write = true;
+    TextureFormat Format;
+    slop::CompareOp CompareOp = slop::CompareOp::LESS;
+    bool EnableTest = true;
+    bool EnableWrite = true;
 };
 
 struct GraphicsPipelineState {
-    CullMode cull_mode = CullMode::NONE;
-    FillMode fill_mode = FillMode::FILL;
-    std::optional<DepthState> depth = std::nullopt;
+    slop::CullMode CullMode = slop::CullMode::NONE;
+    slop::FillMode FillMode = slop::FillMode::FILL;
+    std::optional<DepthState> Depth = std::nullopt;
 };
 
 struct VertexAttribute {
-    std::uint32_t location;
-    VertexFormat format;
-    std::uint32_t offset;
+    std::uint32_t Location;
+    VertexFormat Format;
+    std::uint32_t Offset;
 };
 
 struct VertexLayout {
-    std::uint32_t stride;
-    std::span<const VertexAttribute> attributes;
+    std::uint32_t Stride;
+    std::span<const VertexAttribute> Attributes;
 };
 
 class GraphicsPipeline {

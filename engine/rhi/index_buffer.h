@@ -8,7 +8,7 @@ class IndexBuffer {
 public:
     virtual ~IndexBuffer() = default;
 
-    [[nodiscard]] virtual std::uint32_t get_size() const = 0;
+    [[nodiscard]] virtual std::uint32_t GetSize() const = 0;
 };
 
 } // namespace slop

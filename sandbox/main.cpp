@@ -1,10 +1,13 @@
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/core/timer.h"
+#include "engine/input/sdl_input.h"
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
+#include "sandbox/camera_controller.h"
 #include "sandbox/shaders/mesh_limits.h"
 
 #include <SDL3/SDL_error.h>
@@ -32,138 +35,138 @@ namespace {
 
 constexpr auto depth_format = slop::TextureFormat::DEPTH16_UNORM;
 
-std::string asset_path(const std::string& relative_path) {
+std::string AssetPath(const std::string& relative_path) {
     const char* base_path = SDL_GetBasePath();
     if (!base_path) {
-        slop::log::fatal("Cannot locate sandbox: {}", SDL_GetError());
+        slop::log::Fatal("Cannot locate sandbox: {}", SDL_GetError());
     }
 
     return base_path + relative_path;
 }
 
-std::unique_ptr<slop::Shader> load_mesh_shader(slop::Device& device, slop::ShaderStage stage,
-                                               slop::ShaderFormat format, const char* extension) {
+std::unique_ptr<slop::Shader> LoadMeshShader(slop::Device& device, slop::ShaderStage stage,
+                                             slop::ShaderFormat format, const char* extension) {
     const bool vertex = stage == slop::ShaderStage::VERTEX;
     const std::string path =
-        asset_path(std::string("shaders/mesh.") + (vertex ? "vert." : "frag.") + extension);
+        AssetPath(std::string("shaders/mesh.") + (vertex ? "vert." : "frag.") + extension);
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
     if (!file) {
-        slop::log::error("Cannot load {}: {}", path, SDL_GetError());
+        slop::log::Error("Cannot load {}: {}", path, SDL_GetError());
         return nullptr;
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    return device.create_shader(stage, format, code, vertex ? "vertex_main" : "fragment_main",
-                                slop::ShaderResources{.uniform_buffers = vertex ? 3u : 2u});
+    return device.CreateShader(stage, format, code, vertex ? "VertexMain" : "FragmentMain",
+                               slop::ShaderResources{.UniformBuffers = vertex ? 3u : 2u});
 }
 
-std::unique_ptr<slop::GraphicsPipeline> create_mesh_pipeline(slop::Device& device,
-                                                             const slop::Swapchain& swapchain,
-                                                             slop::CullMode cull_mode) {
+std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
+                                                           const slop::Swapchain& swapchain,
+                                                           slop::CullMode cull_mode) {
     slop::ShaderFormat format;
     const char* extension;
-    if (device.supports_shader_format(slop::ShaderFormat::MSL)) {
+    if (device.SupportsShaderFormat(slop::ShaderFormat::MSL)) {
         format = slop::ShaderFormat::MSL;
         extension = "msl";
-    } else if (device.supports_shader_format(slop::ShaderFormat::DXIL)) {
+    } else if (device.SupportsShaderFormat(slop::ShaderFormat::DXIL)) {
         format = slop::ShaderFormat::DXIL;
         extension = "dxil";
-    } else if (device.supports_shader_format(slop::ShaderFormat::SPIRV)) {
+    } else if (device.SupportsShaderFormat(slop::ShaderFormat::SPIRV)) {
         format = slop::ShaderFormat::SPIRV;
         extension = "spv";
     } else {
-        slop::log::fatal("No supported shader format for the mesh");
+        slop::log::Fatal("No supported shader format for the mesh");
     }
 
-    auto vertex_shader = load_mesh_shader(device, slop::ShaderStage::VERTEX, format, extension);
+    auto vertex_shader = LoadMeshShader(device, slop::ShaderStage::VERTEX, format, extension);
     if (!vertex_shader) {
         return nullptr;
     }
-    auto fragment_shader = load_mesh_shader(device, slop::ShaderStage::FRAGMENT, format, extension);
+    auto fragment_shader = LoadMeshShader(device, slop::ShaderStage::FRAGMENT, format, extension);
     if (!fragment_shader) {
         return nullptr;
     }
     const slop::GraphicsPipelineState state{
-        .cull_mode = cull_mode,
-        .fill_mode = slop::FillMode::FILL,
-        .depth =
+        .CullMode = cull_mode,
+        .FillMode = slop::FillMode::FILL,
+        .Depth =
             slop::DepthState{
-                .format = depth_format,
-                .compare_op = slop::CompareOp::LESS,
-                .enable_test = true,
-                .enable_write = true,
+                .Format = depth_format,
+                .CompareOp = slop::CompareOp::LESS,
+                .EnableTest = true,
+                .EnableWrite = true,
             },
     };
-    return device.create_graphics_pipeline(swapchain, *vertex_shader, *fragment_shader,
-                                           slop::Vertex::get_layout(), state);
+    return device.CreateGraphicsPipeline(swapchain, *vertex_shader, *fragment_shader,
+                                         slop::Vertex::GetLayout(), state);
 }
 
-void upload_model(slop::Device& device, const slop::Model& model, const slop::ModelData& data) {
+void UploadModel(slop::Device& device, const slop::Model& model, const slop::ModelData& data) {
     slop::UploadBatch batch;
-    model.queue_upload(batch, data);
-    auto commands = device.create_command_buffer();
+    model.QueueUpload(batch, data);
+    auto commands = device.CreateCommandBuffer();
     {
-        auto pass = commands->begin_copy_pass();
-        batch.record(device, *pass);
+        auto pass = commands->BeginCopyPass();
+        batch.Record(device, *pass);
     }
-    commands->submit();
+    commands->Submit();
 }
 
 struct LightingUniform {
-    glm::vec4 camera_position;
-    glm::vec4 light_direction;
+    glm::vec4 CameraPosition;
+    glm::vec4 LightDirection;
 };
 
 struct MaterialUniform {
-    glm::vec4 base_color_factor;
-    float shininess;
-    float padding[3]{};
+    glm::vec4 BaseColorFactor;
+    float Shininess;
+    float Padding[3]{};
 };
 
 static_assert(sizeof(LightingUniform) == 32 && sizeof(MaterialUniform) == 32);
 
-void push_frame_uniforms(slop::CommandBuffer& commands, const slop::Camera& camera) {
-    const auto view_projection = camera.get_view_projection_matrix();
+void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera) {
+    const auto view_projection = camera.GetViewProjectionMatrix();
     const LightingUniform lighting{
-        .camera_position = glm::vec4(camera.get_position(), 1.0f),
-        .light_direction = glm::vec4(glm::normalize(glm::vec3{-0.4f, 0.8f, 0.5f}), 0.0f),
+        .CameraPosition = glm::vec4(camera.GetPosition(), 1.0f),
+        .LightDirection = glm::vec4(glm::normalize(glm::vec3{-0.4f, 0.8f, 0.5f}), 0.0f),
     };
-    commands.push_vertex_uniform_data(0, std::as_bytes(std::span{&view_projection, 1}));
-    commands.push_fragment_uniform_data(0, std::as_bytes(std::span{&lighting, 1}));
+    commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
+    commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
 }
 
-void draw_model(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
-                const glm::mat4& world) {
-    model.bind(pass);
-    auto instances = model.get_instances();
+void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
+               const glm::mat4& world) {
+    model.Bind(pass);
+    auto instances = model.GetInstances();
     std::array<glm::mat4, max_instances_per_draw> model_matrices;
     // Use float4x4 for both arrays so C++ and HLSL agree on column padding.
     std::array<glm::mat4, max_instances_per_draw> normal_matrices;
     while (!instances.empty()) {
-        const auto mesh_index = instances.front().mesh_index;
+        const auto mesh_index = instances.front().MeshIndex;
         std::uint32_t count = 0;
         while (count < instances.size() && count < model_matrices.size() &&
-               instances[count].mesh_index == mesh_index) {
-            const auto model_to_world = world * instances[count].transform;
+               instances[count].MeshIndex == mesh_index) {
+            const auto model_to_world = world * instances[count].Transform;
             model_matrices[count] = model_to_world;
             normal_matrices[count] = glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
             ++count;
         }
         // Each draw starts at instance 0, including the next batch of a large mesh group.
-        commands.push_vertex_uniform_data(1, std::as_bytes(std::span(model_matrices).first(count)));
-        commands.push_vertex_uniform_data(2, std::as_bytes(std::span(normal_matrices).first(count)));
+        commands.PushVertexUniformData(1, std::as_bytes(std::span(model_matrices).first(count)));
+        commands.PushVertexUniformData(2, std::as_bytes(std::span(normal_matrices).first(count)));
 
-        const auto& mesh = model.get_mesh(mesh_index);
-        for (const auto& primitive : mesh.primitives) {
-            const auto& material = model.get_material(primitive.material_index);
+        const auto& mesh = model.GetMesh(mesh_index);
+        for (const auto& primitive : mesh.Primitives) {
+            const auto& material = model.GetMaterial(primitive.MaterialIndex);
             const MaterialUniform surface{
-                .base_color_factor = material.base_color_factor,
-                .shininess = 32.0f,
+                .BaseColorFactor = material.BaseColorFactor,
+                .Shininess = 32.0f,
             };
-            commands.push_fragment_uniform_data(1, std::as_bytes(std::span{&surface, 1}));
-            pass.draw_indexed(primitive.index_count, mesh.index_offset + primitive.first_index,
-                              mesh.vertex_offset, count);
+            commands.PushFragmentUniformData(1, std::as_bytes(std::span{&surface, 1}));
+            pass.DrawIndexed(primitive.IndexCount, mesh.IndexOffset + primitive.FirstIndex,
+                             mesh.VertexOffset, count);
         }
         instances = instances.subspan(count);
     }
@@ -174,61 +177,68 @@ void draw_model(slop::CommandBuffer& commands, slop::RenderPass& pass, const slo
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .title = "Slop Engine",
-            .width = 1280,
-            .height = 720,
-            .resizable = true,
+            .Title = "Slop Engine",
+            .Width = 1280,
+            .Height = 720,
+            .Resizable = true,
         });
-        auto device = slop::create_device(slop::Backend::SDL);
-        slop::log::info("GPU backend: {}", device->get_driver_name());
-        auto swapchain = device->create_swapchain(window);
+        slop::SDLInput input(window);
+        auto device = slop::CreateDevice(slop::Backend::SDL);
+        slop::log::Info("GPU backend: {}", device->GetDriverName());
+        auto swapchain = device->CreateSwapchain(window);
         std::unique_ptr<slop::Texture> depth_texture;
-        auto data = slop::load_gltf_model(asset_path("models/assembly.glb"));
+        auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
         slop::Model model(*device, data);
-        upload_model(*device, model, data);
+        UploadModel(*device, model, data);
         data = {};
 
         // Mirrored nodes reverse winding. Use a two-sided preview for mixed models.
         const bool mirrored =
-            std::ranges::any_of(model.get_instances(), &slop::MeshInstance::mirrored);
-        const auto pipeline = create_mesh_pipeline(
+            std::ranges::any_of(model.GetInstances(), &slop::MeshInstance::Mirrored);
+        const auto pipeline = CreateMeshPipeline(
             *device, *swapchain, mirrored ? slop::CullMode::NONE : slop::CullMode::BACK);
         if (!pipeline) {
             return 1;
         }
         slop::Camera camera;
-        camera.set_position({0.0f, 0.0f, 5.0f});
+        slop::CameraController controller(camera, input);
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
-        constexpr slop::ColorAttachment background{.clear_color = {0.2f, 0.3f, 0.4f, 1.0f}};
+        constexpr slop::ColorAttachment background{.ClearColor = {0.2f, 0.3f, 0.4f, 1.0f}};
 
+        slop::Timer timer;
         while (true) {
-            window.poll_events();
-            if (window.should_close()) {
+            window.PollEvents();
+            if (window.ShouldClose()) {
                 break;
             }
 
-            auto command_buffer = device->create_command_buffer();
-            const auto size = command_buffer->acquire_swapchain_texture(*swapchain);
-            if (size.width && size.height) {
-                if (!depth_texture || depth_texture->get_width() != size.width ||
-                    depth_texture->get_height() != size.height) {
-                    depth_texture = device->create_texture(slop::TextureDesc{
-                        .width = size.width,
-                        .height = size.height,
-                        .format = depth_format,
-                        .usage = slop::TextureUsage::DEPTH_STENCIL_TARGET,
+            timer.Tick();
+            input.Update();
+            // Limit movement after a pause or a blocking window resize.
+            controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
+
+            auto command_buffer = device->CreateCommandBuffer();
+            const auto size = command_buffer->AcquireSwapchainTexture(*swapchain);
+            if (size.Width && size.Height) {
+                if (!depth_texture || depth_texture->GetWidth() != size.Width ||
+                    depth_texture->GetHeight() != size.Height) {
+                    depth_texture = device->CreateTexture(slop::TextureDesc{
+                        .Width = size.Width,
+                        .Height = size.Height,
+                        .Format = depth_format,
+                        .Usage = slop::TextureUsage::DEPTH_STENCIL_TARGET,
                     });
                 }
 
-                auto pass = command_buffer->begin_render_pass(
-                    background, slop::DepthAttachment{.texture = *depth_texture});
-                pass->bind_graphics_pipeline(*pipeline);
-                camera.set_aspect_ratio(pass->get_aspect_ratio());
-                push_frame_uniforms(*command_buffer, camera);
-                draw_model(*command_buffer, *pass, model, world);
+                auto pass = command_buffer->BeginRenderPass(
+                    background, slop::DepthAttachment{.Texture = *depth_texture});
+                pass->BindGraphicsPipeline(*pipeline);
+                camera.SetAspectRatio(pass->GetAspectRatio());
+                PushFrameUniforms(*command_buffer, camera);
+                DrawModel(*command_buffer, *pass, model, world);
             }
-            command_buffer->submit();
+            command_buffer->Submit();
 
             // Limit polling even when a minimized window has no texture.
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -236,7 +246,7 @@ int main(int, char**) {
     } catch (const slop::log::FatalError&) {
         return 1;
     } catch (const std::exception& error) {
-        slop::log::error("{}", error.what());
+        slop::log::Error("{}", error.what());
         return 1;
     }
 

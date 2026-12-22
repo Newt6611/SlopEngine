@@ -20,11 +20,11 @@ public:
     SDLGraphicsPipeline(const SDLGraphicsPipeline&) = delete;
     SDLGraphicsPipeline& operator=(const SDLGraphicsPipeline&) = delete;
 
-    [[nodiscard]] bool has_depth() const { return has_depth_; }
-    [[nodiscard]] std::uint32_t get_vertex_stride() const { return vertex_stride_; }
-    [[nodiscard]] SDL_GPUGraphicsPipeline* get_native_pipeline() const { return pipeline_; }
+    [[nodiscard]] bool HasDepth() const { return has_depth_; }
+    [[nodiscard]] std::uint32_t GetVertexStride() const { return vertex_stride_; }
+    [[nodiscard]] SDL_GPUGraphicsPipeline* GetNativePipeline() const { return pipeline_; }
 
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     SDLDevice& device_;

@@ -1,6 +1,10 @@
 add_library(engine STATIC
     core/logger.h
     core/logger.cpp
+    core/timer.h
+    input/input.h
+    input/sdl_input.h
+    input/sdl_input.cpp
     renderer/material.h
     renderer/material.cpp
     renderer/model.h

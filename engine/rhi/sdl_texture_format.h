@@ -7,14 +7,14 @@
 
 namespace slop {
 
-[[nodiscard]] inline SDL_GPUTextureFormat to_sdl_texture_format(TextureFormat format) {
+[[nodiscard]] inline SDL_GPUTextureFormat ToSDLTextureFormat(TextureFormat format) {
     switch (format) {
     case TextureFormat::DEPTH16_UNORM:
         return SDL_GPU_TEXTUREFORMAT_D16_UNORM;
     case TextureFormat::RGBA8_UNORM:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     }
-    log::fatal("Unsupported texture format");
+    log::Fatal("Unsupported texture format");
 }
 
 } // namespace slop

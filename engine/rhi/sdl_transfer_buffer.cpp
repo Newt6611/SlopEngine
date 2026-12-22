@@ -11,52 +11,52 @@ namespace slop {
 SDLTransferBuffer::SDLTransferBuffer(SDLDevice& device, std::uint32_t size)
     : device_(device), size_(size) {
     if (size_ == 0) {
-        log::fatal("Invalid transfer buffer size");
+        log::Fatal("Invalid transfer buffer size");
     }
 
     SDL_GPUTransferBufferCreateInfo info{};
     info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     info.size = size_;
-    auto* gpu = device_.get_native_device();
+    auto* gpu = device_.GetNativeDevice();
     buffer_ = SDL_CreateGPUTransferBuffer(gpu, &info);
     if (!buffer_) {
-        log::fatal("Transfer buffer creation failed: {}", SDL_GetError());
+        log::Fatal("Transfer buffer creation failed: {}", SDL_GetError());
     }
 }
 
-std::span<std::byte> SDLTransferBuffer::map() {
+std::span<std::byte> SDLTransferBuffer::Map() {
     if (mapped_) {
-        log::fatal("Transfer buffer is already mapped");
+        log::Fatal("Transfer buffer is already mapped");
     }
-    auto* data = SDL_MapGPUTransferBuffer(device_.get_native_device(), buffer_, false);
+    auto* data = SDL_MapGPUTransferBuffer(device_.GetNativeDevice(), buffer_, false);
     if (!data) {
-        log::fatal("Transfer buffer mapping failed: {}", SDL_GetError());
+        log::Fatal("Transfer buffer mapping failed: {}", SDL_GetError());
     }
     mapped_ = true;
     return {static_cast<std::byte*>(data), size_};
 }
 
-void SDLTransferBuffer::unmap() {
+void SDLTransferBuffer::Unmap() {
     if (!mapped_) {
-        log::fatal("Transfer buffer is not mapped");
+        log::Fatal("Transfer buffer is not mapped");
     }
-    SDL_UnmapGPUTransferBuffer(device_.get_native_device(), buffer_);
+    SDL_UnmapGPUTransferBuffer(device_.GetNativeDevice(), buffer_);
     mapped_ = false;
 }
 
-SDL_GPUTransferBuffer* SDLTransferBuffer::get_native_buffer() const {
+SDL_GPUTransferBuffer* SDLTransferBuffer::GetNativeBuffer() const {
     if (mapped_) {
-        log::fatal("Unmap the transfer buffer before recording copies");
+        log::Fatal("Unmap the transfer buffer before recording copies");
     }
     return buffer_;
 }
 
 SDLTransferBuffer::~SDLTransferBuffer() {
     if (mapped_) {
-        unmap();
+        Unmap();
     }
     // SDL retains the native buffer for recorded copies, even before submission.
-    SDL_ReleaseGPUTransferBuffer(device_.get_native_device(), buffer_);
+    SDL_ReleaseGPUTransferBuffer(device_.GetNativeDevice(), buffer_);
 }
 
 } // namespace slop

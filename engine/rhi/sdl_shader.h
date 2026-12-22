@@ -21,11 +21,11 @@ public:
     SDLShader(const SDLShader&) = delete;
     SDLShader& operator=(const SDLShader&) = delete;
 
-    [[nodiscard]] ShaderStage get_stage() const override { return stage_; }
-    [[nodiscard]] SDL_GPUShader* get_native_shader() const { return shader_; }
-    [[nodiscard]] static bool supports_format(const SDLDevice& device, ShaderFormat format);
+    [[nodiscard]] ShaderStage GetStage() const override { return stage_; }
+    [[nodiscard]] SDL_GPUShader* GetNativeShader() const { return shader_; }
+    [[nodiscard]] static bool SupportsFormat(const SDLDevice& device, ShaderFormat format);
 
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     SDLDevice& device_;

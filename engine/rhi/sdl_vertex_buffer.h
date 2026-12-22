@@ -16,10 +16,10 @@ public:
     SDLVertexBuffer(const SDLVertexBuffer&) = delete;
     SDLVertexBuffer& operator=(const SDLVertexBuffer&) = delete;
 
-    [[nodiscard]] std::uint32_t get_size() const override { return size_; }
-    [[nodiscard]] SDL_GPUBuffer* get_native_buffer() const { return buffer_; }
+    [[nodiscard]] std::uint32_t GetSize() const override { return size_; }
+    [[nodiscard]] SDL_GPUBuffer* GetNativeBuffer() const { return buffer_; }
 
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     SDLDevice& device_;

@@ -14,26 +14,25 @@ public:
     SDLDevice(const SDLDevice&) = delete;
     SDLDevice& operator=(const SDLDevice&) = delete;
 
-    [[nodiscard]] const char* get_driver_name() const override;
-    [[nodiscard]] bool supports_shader_format(ShaderFormat format) const override;
-    [[nodiscard]] std::unique_ptr<Swapchain> create_swapchain(Window& window) override;
-    [[nodiscard]] std::unique_ptr<Sampler> create_sampler(SamplerDesc desc) override;
-    [[nodiscard]] std::unique_ptr<Texture> create_texture(TextureDesc desc) override;
-    [[nodiscard]] std::unique_ptr<VertexBuffer> create_vertex_buffer(std::uint32_t size) override;
-    [[nodiscard]] std::unique_ptr<IndexBuffer> create_index_buffer(std::uint32_t size) override;
-    [[nodiscard]] std::unique_ptr<TransferBuffer>
-    create_transfer_buffer(std::uint32_t size) override;
-    [[nodiscard]] std::unique_ptr<Shader> create_shader(ShaderStage stage, ShaderFormat format,
-                                                        std::span<const std::uint8_t> code,
-                                                        const char* entry_point,
-                                                        ShaderResources resources) override;
+    [[nodiscard]] const char* GetDriverName() const override;
+    [[nodiscard]] bool SupportsShaderFormat(ShaderFormat format) const override;
+    [[nodiscard]] std::unique_ptr<Swapchain> CreateSwapchain(Window& window) override;
+    [[nodiscard]] std::unique_ptr<Sampler> CreateSampler(SamplerDesc desc) override;
+    [[nodiscard]] std::unique_ptr<Texture> CreateTexture(TextureDesc desc) override;
+    [[nodiscard]] std::unique_ptr<VertexBuffer> CreateVertexBuffer(std::uint32_t size) override;
+    [[nodiscard]] std::unique_ptr<IndexBuffer> CreateIndexBuffer(std::uint32_t size) override;
+    [[nodiscard]] std::unique_ptr<TransferBuffer> CreateTransferBuffer(std::uint32_t size) override;
+    [[nodiscard]] std::unique_ptr<Shader> CreateShader(ShaderStage stage, ShaderFormat format,
+                                                       std::span<const std::uint8_t> code,
+                                                       const char* entry_point,
+                                                       ShaderResources resources) override;
     [[nodiscard]] std::unique_ptr<GraphicsPipeline>
-    create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader,
-                             const Shader& fragment_shader, VertexLayout layout,
-                             GraphicsPipelineState state) override;
-    [[nodiscard]] std::unique_ptr<CommandBuffer> create_command_buffer() override;
+    CreateGraphicsPipeline(const Swapchain& swapchain, const Shader& vertex_shader,
+                           const Shader& fragment_shader, VertexLayout layout,
+                           GraphicsPipelineState state) override;
+    [[nodiscard]] std::unique_ptr<CommandBuffer> CreateCommandBuffer() override;
 
-    [[nodiscard]] SDL_GPUDevice* get_native_device() const { return device_; }
+    [[nodiscard]] SDL_GPUDevice* GetNativeDevice() const { return device_; }
 
 private:
     SDL_GPUDevice* device_ = nullptr;

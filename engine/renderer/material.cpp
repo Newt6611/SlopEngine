@@ -2,9 +2,9 @@
 
 namespace slop {
 
-void Material::bind(RenderPass& pass) const {
-    pass.bind_graphics_pipeline(pipeline);
-    pass.bind_fragment_samplers(0, textures);
+void Material::Bind(RenderPass& pass) const {
+    pass.BindGraphicsPipeline(Pipeline);
+    pass.BindFragmentSamplers(0, Textures);
 }
 
 } // namespace slop

@@ -11,18 +11,18 @@ namespace slop {
 SDLVertexBuffer::SDLVertexBuffer(SDLDevice& device, std::uint32_t size)
     : device_(device), size_(size) {
     if (size == 0) {
-        log::fatal("Invalid vertex buffer size");
+        log::Fatal("Invalid vertex buffer size");
     }
 
     SDL_GPUBufferCreateInfo info{};
     info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
     info.size = size;
-    buffer_ = SDL_CreateGPUBuffer(device_.get_native_device(), &info);
+    buffer_ = SDL_CreateGPUBuffer(device_.GetNativeDevice(), &info);
     if (!buffer_) {
-        log::fatal("Vertex buffer creation failed: {}", SDL_GetError());
+        log::Fatal("Vertex buffer creation failed: {}", SDL_GetError());
     }
 }
 
-SDLVertexBuffer::~SDLVertexBuffer() { SDL_ReleaseGPUBuffer(device_.get_native_device(), buffer_); }
+SDLVertexBuffer::~SDLVertexBuffer() { SDL_ReleaseGPUBuffer(device_.GetNativeDevice(), buffer_); }
 
 } // namespace slop

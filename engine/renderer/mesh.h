@@ -12,27 +12,27 @@
 namespace slop {
 
 struct Vertex {
-    glm::vec3 position;
-    glm::vec3 color;
-    glm::vec2 uv;
-    glm::vec3 normal;
+    glm::vec3 Position;
+    glm::vec3 Color;
+    glm::vec2 UV;
+    glm::vec3 Normal;
 
-    [[nodiscard]] static VertexLayout get_layout();
+    [[nodiscard]] static VertexLayout GetLayout();
 };
 
 struct Primitive {
-    std::uint32_t first_index;
-    std::uint32_t index_count;
-    std::size_t material_index;
+    std::uint32_t FirstIndex;
+    std::uint32_t IndexCount;
+    std::size_t MaterialIndex;
 };
 
 // Each mesh keeps local 16-bit indices. Offsets count elements in the model's buffers.
 struct Mesh {
-    std::uint32_t vertex_offset;
-    std::uint32_t vertex_count;
-    std::uint32_t index_offset;
-    std::uint32_t index_count;
-    std::vector<Primitive> primitives;
+    std::uint32_t VertexOffset;
+    std::uint32_t VertexCount;
+    std::uint32_t IndexOffset;
+    std::uint32_t IndexCount;
+    std::vector<Primitive> Primitives;
 };
 
 } // namespace slop

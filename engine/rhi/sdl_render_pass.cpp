@@ -23,7 +23,7 @@ SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_bu
       pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, depth_target)),
       pass_active_(pass_active), aspect_ratio_(aspect_ratio), has_depth_(depth_target != nullptr) {
     if (!pass_) {
-        log::fatal("Render pass creation failed: {}", SDL_GetError());
+        log::Fatal("Render pass creation failed: {}", SDL_GetError());
     }
     pass_active_ = true;
 }
@@ -33,33 +33,33 @@ SDLRenderPass::~SDLRenderPass() {
     pass_active_ = false;
 }
 
-void SDLRenderPass::bind_graphics_pipeline(const GraphicsPipeline& resource) {
-    const auto& pipeline = sdl_resource<SDLGraphicsPipeline>(resource, device_);
-    if (pipeline.has_depth() != has_depth_) {
-        log::fatal("Pipeline and render pass depth attachments must match");
+void SDLRenderPass::BindGraphicsPipeline(const GraphicsPipeline& resource) {
+    const auto& pipeline = SDLResource<SDLGraphicsPipeline>(resource, device_);
+    if (pipeline.HasDepth() != has_depth_) {
+        log::Fatal("Pipeline and render pass depth attachments must match");
     }
-    SDL_BindGPUGraphicsPipeline(pass_, pipeline.get_native_pipeline());
-    vertex_stride_ = pipeline.get_vertex_stride();
+    SDL_BindGPUGraphicsPipeline(pass_, pipeline.GetNativePipeline());
+    vertex_stride_ = pipeline.GetVertexStride();
 }
 
-void SDLRenderPass::bind_vertex_buffer(const VertexBuffer& resource) {
-    const auto& buffer = sdl_resource<SDLVertexBuffer>(resource, device_);
+void SDLRenderPass::BindVertexBuffer(const VertexBuffer& resource) {
+    const auto& buffer = SDLResource<SDLVertexBuffer>(resource, device_);
     SDL_GPUBufferBinding binding{};
-    binding.buffer = buffer.get_native_buffer();
+    binding.buffer = buffer.GetNativeBuffer();
     SDL_BindGPUVertexBuffers(pass_, 0, &binding, 1);
-    bound_vertex_bytes_ = buffer.get_size();
+    bound_vertex_bytes_ = buffer.GetSize();
 }
 
-void SDLRenderPass::bind_index_buffer(const IndexBuffer& resource) {
-    const auto& buffer = sdl_resource<SDLIndexBuffer>(resource, device_);
+void SDLRenderPass::BindIndexBuffer(const IndexBuffer& resource) {
+    const auto& buffer = SDLResource<SDLIndexBuffer>(resource, device_);
     SDL_GPUBufferBinding binding{};
-    binding.buffer = buffer.get_native_buffer();
+    binding.buffer = buffer.GetNativeBuffer();
     SDL_BindGPUIndexBuffer(pass_, &binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    bound_index_count_ = buffer.get_size() / sizeof(std::uint16_t);
+    bound_index_count_ = buffer.GetSize() / sizeof(std::uint16_t);
 }
 
-void SDLRenderPass::bind_fragment_samplers(std::uint32_t first_slot,
-                                           std::span<const TextureBinding> bindings) {
+void SDLRenderPass::BindFragmentSamplers(std::uint32_t first_slot,
+                                         std::span<const TextureBinding> bindings) {
     if (bindings.empty()) {
         return;
     }
@@ -67,47 +67,47 @@ void SDLRenderPass::bind_fragment_samplers(std::uint32_t first_slot,
     // SDL GPU 3.2 supports 16 texture/sampler slots per shader stage.
     std::array<SDL_GPUTextureSamplerBinding, 16> native;
     if (first_slot >= native.size() || bindings.size() > native.size() - first_slot) {
-        log::fatal("Fragment sampler bindings exceed SDL GPU's slot limit");
+        log::Fatal("Fragment sampler bindings exceed SDL GPU's slot limit");
     }
     for (std::size_t i = 0; i < bindings.size(); ++i) {
         const auto& [texture, sampler] = bindings[i];
-        if (texture.get_usage() != TextureUsage::SAMPLED) {
-            log::fatal("Fragment sampling requires a sampled texture");
+        if (texture.GetUsage() != TextureUsage::SAMPLED) {
+            log::Fatal("Fragment sampling requires a sampled texture");
         }
-        native[i].texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
-        native[i].sampler = sdl_resource<SDLSampler>(sampler, device_).get_native_sampler();
+        native[i].texture = SDLResource<SDLTexture>(texture, device_).GetNativeTexture();
+        native[i].sampler = SDLResource<SDLSampler>(sampler, device_).GetNativeSampler();
     }
     SDL_BindGPUFragmentSamplers(pass_, first_slot, native.data(),
                                 static_cast<Uint32>(bindings.size()));
 }
 
-void SDLRenderPass::draw(std::uint32_t vertex_count) {
+void SDLRenderPass::Draw(std::uint32_t vertex_count) {
     if (vertex_stride_ == 0) {
-        log::error("Bind a graphics pipeline before drawing");
+        log::Error("Bind a graphics pipeline before drawing");
         return;
     }
     if (vertex_count > bound_vertex_bytes_ / vertex_stride_) {
-        log::error("Draw requires more vertices than are bound");
+        log::Error("Draw requires more vertices than are bound");
         return;
     }
     SDL_DrawGPUPrimitives(pass_, vertex_count, 1, 0, 0);
 }
 
-void SDLRenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
-                                 std::uint32_t vertex_offset, std::uint32_t instance_count) {
+void SDLRenderPass::DrawIndexed(std::uint32_t index_count, std::uint32_t first_index,
+                                std::uint32_t vertex_offset, std::uint32_t instance_count) {
     if (instance_count == 0) {
         return;
     }
     if (vertex_stride_ == 0 || bound_vertex_bytes_ < vertex_stride_ || bound_index_count_ == 0) {
-        log::error("Bind a pipeline, vertex buffer and index buffer before drawing");
+        log::Error("Bind a pipeline, vertex buffer and index buffer before drawing");
         return;
     }
     if (first_index > bound_index_count_ || index_count > bound_index_count_ - first_index) {
-        log::error("Draw requires more indices than are bound");
+        log::Error("Draw requires more indices than are bound");
         return;
     }
     if (vertex_offset > INT32_MAX || vertex_offset >= bound_vertex_bytes_ / vertex_stride_) {
-        log::error("Vertex offset exceeds the bound vertex range");
+        log::Error("Vertex offset exceeds the bound vertex range");
         return;
     }
     SDL_DrawGPUIndexedPrimitives(pass_, index_count, instance_count, first_index,

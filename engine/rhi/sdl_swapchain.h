@@ -17,9 +17,9 @@ public:
     SDLSwapchain(const SDLSwapchain&) = delete;
     SDLSwapchain& operator=(const SDLSwapchain&) = delete;
 
-    [[nodiscard]] SDL_Window* get_native_window() const;
+    [[nodiscard]] SDL_Window* GetNativeWindow() const;
 
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     // Both objects must outlive the window claim.

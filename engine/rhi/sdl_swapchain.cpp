@@ -11,15 +11,15 @@ namespace slop {
 
 SDLSwapchain::SDLSwapchain(SDLDevice& device, SDLWindow& window)
     : device_(device), window_(window) {
-    if (!SDL_ClaimWindowForGPUDevice(device_.get_native_device(), window_.get_native_window())) {
-        log::fatal("GPU window claim failed: {}", SDL_GetError());
+    if (!SDL_ClaimWindowForGPUDevice(device_.GetNativeDevice(), window_.GetNativeWindow())) {
+        log::Fatal("GPU window claim failed: {}", SDL_GetError());
     }
 }
 
 SDLSwapchain::~SDLSwapchain() {
-    SDL_ReleaseWindowFromGPUDevice(device_.get_native_device(), window_.get_native_window());
+    SDL_ReleaseWindowFromGPUDevice(device_.GetNativeDevice(), window_.GetNativeWindow());
 }
 
-SDL_Window* SDLSwapchain::get_native_window() const { return window_.get_native_window(); }
+SDL_Window* SDLSwapchain::GetNativeWindow() const { return window_.GetNativeWindow(); }
 
 } // namespace slop

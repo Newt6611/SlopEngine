@@ -16,8 +16,8 @@ public:
     SDLSampler(const SDLSampler&) = delete;
     SDLSampler& operator=(const SDLSampler&) = delete;
 
-    [[nodiscard]] SDL_GPUSampler* get_native_sampler() const { return sampler_; }
-    [[nodiscard]] const SDLDevice& get_device() const { return device_; }
+    [[nodiscard]] SDL_GPUSampler* GetNativeSampler() const { return sampler_; }
+    [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 
 private:
     SDLDevice& device_;

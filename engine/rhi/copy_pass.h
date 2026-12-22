@@ -15,11 +15,11 @@ public:
 
     // Offsets are in bytes. Each copy fills the entire destination.
     // Backends must keep recorded copies valid after the source wrapper leaves scope.
-    virtual void upload(const TransferBuffer& source, std::uint32_t offset,
+    virtual void Upload(const TransferBuffer& source, std::uint32_t offset,
                         const VertexBuffer& destination) = 0;
-    virtual void upload(const TransferBuffer& source, std::uint32_t offset,
+    virtual void Upload(const TransferBuffer& source, std::uint32_t offset,
                         const IndexBuffer& destination) = 0;
-    virtual void upload(const TransferBuffer& source, std::uint32_t offset,
+    virtual void Upload(const TransferBuffer& source, std::uint32_t offset,
                         const Texture& destination) = 0;
 };
 

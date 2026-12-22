@@ -8,54 +8,54 @@
 
 namespace slop {
 
-void UploadBatch::add(std::span<const std::byte> data, const VertexBuffer& destination) {
-    if (data.size() != destination.get_size()) {
-        log::fatal("Vertex upload must fill the destination buffer");
+void UploadBatch::Add(std::span<const std::byte> data, const VertexBuffer& destination) {
+    if (data.size() != destination.GetSize()) {
+        log::Fatal("Vertex upload must fill the destination buffer");
     }
-    append(data, &destination);
+    Append(data, &destination);
 }
 
-void UploadBatch::add(std::span<const std::byte> data, const IndexBuffer& destination) {
-    if (data.size() != destination.get_size()) {
-        log::fatal("Index upload must fill the destination buffer");
+void UploadBatch::Add(std::span<const std::byte> data, const IndexBuffer& destination) {
+    if (data.size() != destination.GetSize()) {
+        log::Fatal("Index upload must fill the destination buffer");
     }
-    append(data, &destination);
+    Append(data, &destination);
 }
 
-void UploadBatch::add(std::span<const std::byte> data, const Texture& destination) {
-    const auto pixels = std::uint64_t{destination.get_width()} * destination.get_height();
-    if (destination.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
+void UploadBatch::Add(std::span<const std::byte> data, const Texture& destination) {
+    const auto pixels = std::uint64_t{destination.GetWidth()} * destination.GetHeight();
+    if (destination.GetFormat() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
         data.size() != pixels * 4) {
-        log::fatal("Expected tightly packed RGBA8 pixels");
+        log::Fatal("Expected tightly packed RGBA8 pixels");
     }
-    append(data, &destination);
+    Append(data, &destination);
 }
 
-void UploadBatch::append(std::span<const std::byte> data, Destination destination) {
+void UploadBatch::Append(std::span<const std::byte> data, Destination destination) {
     // A triangle's three uint16 indices occupy six bytes. Align the next copy to four.
     const auto offset = (std::uint64_t{size_} + 3) / 4 * 4;
     if (data.empty() || offset > UINT32_MAX || data.size() > UINT32_MAX - offset) {
-        log::fatal("Empty upload or transfer buffer size limit exceeded");
+        log::Fatal("Empty upload or transfer buffer size limit exceeded");
     }
     copies_.push_back({data, static_cast<std::uint32_t>(offset), destination});
     size_ = static_cast<std::uint32_t>(offset + data.size());
 }
 
-void UploadBatch::record(Device& device, CopyPass& pass) {
+void UploadBatch::Record(Device& device, CopyPass& pass) {
     if (copies_.empty()) {
         return;
     }
-    auto transfer = device.create_transfer_buffer(size_);
-    auto mapped = transfer->map();
+    auto transfer = device.CreateTransferBuffer(size_);
+    auto mapped = transfer->Map();
     for (const auto& copy : copies_) {
-        std::memcpy(mapped.data() + copy.offset, copy.data.data(), copy.data.size());
+        std::memcpy(mapped.data() + copy.Offset, copy.Data.data(), copy.Data.size());
     }
-    transfer->unmap();
+    transfer->Unmap();
 
     for (const auto& copy : copies_) {
         std::visit(
-            [&](const auto* destination) { pass.upload(*transfer, copy.offset, *destination); },
-            copy.destination);
+            [&](const auto* destination) { pass.Upload(*transfer, copy.Offset, *destination); },
+            copy.Destination);
     }
     copies_.clear();
     size_ = 0;

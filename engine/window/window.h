@@ -4,21 +4,21 @@
 
 namespace slop {
 
-struct window_config {
-    std::string title;
-    int width;
-    int height;
-    bool resizable;
+struct WindowConfig {
+    std::string Title;
+    int Width;
+    int Height;
+    bool Resizable;
 };
 
 class Window {
 public:
     virtual ~Window() = default;
 
-    virtual void poll_events() = 0;
-    [[nodiscard]] virtual bool should_close() const = 0;
-    [[nodiscard]] virtual int get_width() const = 0;
-    [[nodiscard]] virtual int get_height() const = 0;
+    virtual void PollEvents() = 0;
+    [[nodiscard]] virtual bool ShouldClose() const = 0;
+    [[nodiscard]] virtual int GetWidth() const = 0;
+    [[nodiscard]] virtual int GetHeight() const = 0;
 };
 
 } // namespace slop

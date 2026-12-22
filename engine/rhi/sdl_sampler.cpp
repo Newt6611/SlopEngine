@@ -11,18 +11,18 @@ namespace slop {
 SDLSampler::SDLSampler(SDLDevice& device, SamplerDesc desc) : device_(device) {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter =
-        desc.filter == Filter::NEAREST ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
+        desc.Filter == Filter::NEAREST ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
     info.mag_filter = info.min_filter;
-    info.address_mode_u = desc.address_mode == AddressMode::REPEAT
+    info.address_mode_u = desc.AddressMode == AddressMode::REPEAT
                               ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT
                               : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = info.address_mode_u;
-    sampler_ = SDL_CreateGPUSampler(device_.get_native_device(), &info);
+    sampler_ = SDL_CreateGPUSampler(device_.GetNativeDevice(), &info);
     if (!sampler_) {
-        log::fatal("Sampler creation failed: {}", SDL_GetError());
+        log::Fatal("Sampler creation failed: {}", SDL_GetError());
     }
 }
 
-SDLSampler::~SDLSampler() { SDL_ReleaseGPUSampler(device_.get_native_device(), sampler_); }
+SDLSampler::~SDLSampler() { SDL_ReleaseGPUSampler(device_.GetNativeDevice(), sampler_); }
 
 } // namespace slop

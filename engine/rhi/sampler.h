@@ -6,8 +6,8 @@ enum class Filter { NEAREST, LINEAR };
 enum class AddressMode { CLAMP_TO_EDGE, REPEAT };
 
 struct SamplerDesc {
-    Filter filter = Filter::NEAREST;
-    AddressMode address_mode = AddressMode::CLAMP_TO_EDGE;
+    slop::Filter Filter = slop::Filter::NEAREST;
+    slop::AddressMode AddressMode = slop::AddressMode::CLAMP_TO_EDGE;
 };
 
 class Sampler {

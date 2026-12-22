@@ -1,4 +1,8 @@
-add_executable(sandbox main.cpp)
+add_executable(sandbox
+    main.cpp
+    camera_controller.h
+    camera_controller.cpp
+)
 target_link_libraries(sandbox PRIVATE engine SDL3::SDL3-static)
 
 find_program(dxc_executable NAMES dxc HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
@@ -24,7 +28,7 @@ add_custom_command(
 add_custom_target(sandbox_model DEPENDS "${model_output}")
 add_dependencies(sandbox sandbox_model)
 
-function(compile_mesh_shader stage profile entry_point)
+function(CompileMeshShader stage profile entry_point)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.hlsl")
     set(output "${shader_dir}/mesh.${stage}")
 
@@ -64,5 +68,5 @@ function(compile_mesh_shader stage profile entry_point)
     add_dependencies(sandbox mesh_${stage})
 endfunction()
 
-compile_mesh_shader(vert vs_6_0 vertex_main)
-compile_mesh_shader(frag ps_6_0 fragment_main)
+CompileMeshShader(vert vs_6_0 VertexMain)
+CompileMeshShader(frag ps_6_0 FragmentMain)

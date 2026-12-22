@@ -19,13 +19,13 @@ public:
     SDLCommandBuffer(const SDLCommandBuffer&) = delete;
     SDLCommandBuffer& operator=(const SDLCommandBuffer&) = delete;
 
-    [[nodiscard]] std::unique_ptr<CopyPass> begin_copy_pass() override;
-    [[nodiscard]] TextureSize acquire_swapchain_texture(const Swapchain& swapchain) override;
+    [[nodiscard]] std::unique_ptr<CopyPass> BeginCopyPass() override;
+    [[nodiscard]] TextureSize AcquireSwapchainTexture(const Swapchain& swapchain) override;
     [[nodiscard]] std::unique_ptr<RenderPass>
-    begin_render_pass(const ColorAttachment& color, std::optional<DepthAttachment> depth) override;
-    void push_vertex_uniform_data(std::uint32_t slot, std::span<const std::byte> data) override;
-    void push_fragment_uniform_data(std::uint32_t slot, std::span<const std::byte> data) override;
-    void submit() override;
+    BeginRenderPass(const ColorAttachment& color, std::optional<DepthAttachment> depth) override;
+    void PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) override;
+    void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) override;
+    void Submit() override;
 
 private:
     SDLDevice& device_;

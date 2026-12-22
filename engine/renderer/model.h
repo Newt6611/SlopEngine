@@ -20,41 +20,41 @@ class RenderPass;
 class UploadBatch;
 
 struct NodeData {
-    glm::mat4 local_transform{1.0f};
-    std::optional<std::size_t> mesh_index;
-    std::vector<std::size_t> children;
+    glm::mat4 LocalTransform{1.0f};
+    std::optional<std::size_t> MeshIndex;
+    std::vector<std::size_t> Children;
 };
 
 struct MaterialData {
-    glm::vec4 base_color_factor{1.0f};
+    glm::vec4 BaseColorFactor{1.0f};
 };
 
 struct ModelData {
-    std::vector<MaterialData> materials;
-    std::vector<Vertex> vertices;
-    std::vector<std::uint16_t> indices;
-    std::vector<Mesh> meshes;
-    std::vector<NodeData> nodes;
-    std::vector<std::size_t> roots;
+    std::vector<MaterialData> Materials;
+    std::vector<Vertex> Vertices;
+    std::vector<std::uint16_t> Indices;
+    std::vector<Mesh> Meshes;
+    std::vector<NodeData> Nodes;
+    std::vector<std::size_t> Roots;
 };
 
 struct MeshInstance {
-    std::size_t mesh_index;
-    glm::mat4 transform;
-    bool mirrored;
+    std::size_t MeshIndex;
+    glm::mat4 Transform;
+    bool Mirrored;
 };
 
 class Model final {
 public:
     Model(Device& device, const ModelData& data);
-    void queue_upload(UploadBatch& batch, const ModelData& data) const;
-    void bind(RenderPass& pass) const;
+    void QueueUpload(UploadBatch& batch, const ModelData& data) const;
+    void Bind(RenderPass& pass) const;
 
     // Instances are grouped by mesh index.
-    [[nodiscard]] std::span<const MeshInstance> get_instances() const { return instances_; }
-    [[nodiscard]] const Mesh& get_mesh(std::size_t index) const { return meshes_.at(index); }
+    [[nodiscard]] std::span<const MeshInstance> GetInstances() const { return instances_; }
+    [[nodiscard]] const Mesh& GetMesh(std::size_t index) const { return meshes_.at(index); }
 
-    [[nodiscard]] const MaterialData& get_material(std::size_t index) const {
+    [[nodiscard]] const MaterialData& GetMaterial(std::size_t index) const {
         return materials_.at(index);
     }
 
