@@ -108,10 +108,14 @@ linear part of each instance's model-to-world matrix. The fragment shader
 uses interpolated world positions and normals for Lambert diffuse and
 Blinn-Phong specular lighting. The highlight peaks where the world normal
 aligns with the halfway vector between the light and view directions.
-Fragment slot 0 holds the camera position and directional light per frame.
-Edit `sun` in `sandbox/main.cpp` to change the world-space direction toward
-the light, RGB color and intensity. Color and intensity affect both diffuse
-and specular lighting. Set intensity to zero to see ambient lighting alone.
+Fragment slot 0 holds the camera position and both lights per frame.
+In `sandbox/main.cpp`, `sun.Direction` points toward the directional light
+and `point.Position` locates the blue point light in world space. Each
+light's RGB color and intensity scale its diffuse and specular terms.
+Point light intensity falls with the inverse square of distance, capped
+at 0.1 world units. At exact overlap the direction is undefined, so the
+shader skips the point light. Set both intensities to zero to see ambient
+lighting alone. Ambient is added once per fragment.
 Slot 1 holds the material color and shininess per primitive.
 The sample uses ambient 0.2, diffuse 0.65 and specular 0.35 with exponent 32.
 The sample uses no textures or samplers. Transparency, skinning,

@@ -116,8 +116,10 @@ void UploadModel(slop::Device& device, const slop::Model& model, const slop::Mod
 
 struct LightingUniform {
     glm::vec4 CameraPosition;
-    glm::vec4 LightDirection;
-    glm::vec4 LightColorIntensity;
+    glm::vec4 SunDirection;
+    glm::vec4 SunColorIntensity;
+    glm::vec4 PointPosition;
+    glm::vec4 PointColorIntensity;
 };
 
 struct MaterialUniform {
@@ -126,17 +128,19 @@ struct MaterialUniform {
     float Padding[3]{};
 };
 
-static_assert(sizeof(LightingUniform) == 48 && sizeof(MaterialUniform) == 32);
+static_assert(sizeof(LightingUniform) == 80 && sizeof(MaterialUniform) == 32);
 
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
-                       const slop::DirectionalLight& light) {
+                       const slop::DirectionalLight& sun, const slop::PointLight& point) {
     const auto view_projection = camera.GetViewProjectionMatrix();
-    const float length = glm::length(light.Direction);
-    const auto direction = length > 0.0f ? light.Direction / length : glm::vec3{0.0f};
+    const float length = glm::length(sun.Direction);
+    const auto direction = length > 0.0f ? sun.Direction / length : glm::vec3{0.0f};
     const LightingUniform lighting{
         .CameraPosition = glm::vec4(camera.GetPosition(), 1.0f),
-        .LightDirection = glm::vec4(direction, 0.0f),
-        .LightColorIntensity = glm::vec4(light.Color, std::max(light.Intensity, 0.0f)),
+        .SunDirection = glm::vec4(direction, 0.0f),
+        .SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f)),
+        .PointPosition = glm::vec4(point.Position, 1.0f),
+        .PointColorIntensity = glm::vec4(point.Color, std::max(point.Intensity, 0.0f)),
     };
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
@@ -213,6 +217,11 @@ int main(int, char**) {
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
         };
+        const slop::PointLight point{
+            .Position = {1.25f, -0.55f, 1.65f},
+            .Color = {0.15f, 0.45f, 1.0f},
+            .Intensity = 1.5f,
+        };
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
         constexpr slop::ColorAttachment background{.ClearColor = {0.2f, 0.3f, 0.4f, 1.0f}};
@@ -246,7 +255,7 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
                 camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera, sun);
+                PushFrameUniforms(*command_buffer, camera, sun, point);
                 DrawModel(*command_buffer, *pass, model, world);
             }
             command_buffer->Submit();

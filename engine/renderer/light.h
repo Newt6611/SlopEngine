@@ -11,4 +11,10 @@ struct DirectionalLight {
     float Intensity = 1.0f;
 };
 
+struct PointLight {
+    glm::vec3 Position{0.0f};
+    glm::vec3 Color{1.0f};
+    float Intensity = 1.0f;
+};
+
 } // namespace slop
