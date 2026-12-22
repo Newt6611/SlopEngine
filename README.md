@@ -106,7 +106,9 @@ the glTF material's baseColorFactor RGB. Missing colors default to white.
 The vertex shader transforms normals with the inverse transpose of the
 linear part of each instance's model-to-world matrix. The fragment shader
 uses interpolated world positions and normals for Lambert diffuse and
-Phong specular lighting. Fragment slot 0 holds camera position and light
+Blinn-Phong specular lighting. The highlight peaks where the world normal
+aligns with the halfway vector between the light and view directions.
+Fragment slot 0 holds camera position and light
 direction per frame. Slot 1 holds the color and shininess per primitive.
 The sample uses ambient 0.2, diffuse 0.65 and specular 0.35 with exponent 32.
 The sample uses no textures or samplers. Transparency, skinning,

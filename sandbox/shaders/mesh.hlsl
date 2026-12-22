@@ -51,11 +51,12 @@ float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 view_direction = normalize(CameraPosition.xyz - input.WorldPosition);
     float diffuse = max(dot(normal, LightDirection.xyz), 0.0f);
 
-    // The light vector points toward the source. reflect needs the incoming ray.
-    float3 reflection = reflect(-LightDirection.xyz, normal);
+    // Opposite light and view directions have no unique halfway vector.
+    float3 direction_sum = LightDirection.xyz + view_direction;
     float specular = 0.0f;
-    if (diffuse > 0.0f) {
-        specular = pow(saturate(dot(view_direction, reflection)), Shininess);
+    if (diffuse > 0.0f && dot(direction_sum, direction_sum) > 1e-8f) {
+        float3 halfway = normalize(direction_sum);
+        specular = pow(saturate(dot(normal, halfway)), Shininess);
     }
 
     float3 base_color = input.Color * BaseColorFactor.rgb;
