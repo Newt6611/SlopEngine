@@ -50,7 +50,8 @@ public:
     virtual void bind_fragment_samplers(std::uint32_t first_slot,
                                         std::span<const TextureBinding> bindings) = 0;
     virtual void draw(std::uint32_t vertex_count) = 0;
-    virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) = 0;
+    virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0,
+                              std::uint32_t vertex_offset = 0) = 0;
 };
 
 } // namespace slop

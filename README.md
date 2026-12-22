@@ -1,32 +1,8 @@
 # Slop Engine
 
-The sandbox loads `models/assembly.glb` beside the executable by default.
-The box and two rings rotate together once every eight seconds. They
-share an 8×8 checkerboard with a red texel at the top-left corner.
-
-Hold N to display world-space normals as RGB. Compare the flat faces of
-the box with the smooth rings. Release N to restore the textures.
-
-Hold F to see neighboring texels blend with `LINEAR` filtering. Release F
-to return to `NEAREST`. To test addressing,
-multiply `input.uv` by 2 in the HLSL `Sample` call and compare
-`CLAMP_TO_EDGE` with `REPEAT` in the sampler.
-
-In `create_mesh_pipeline()`, try `FillMode::LINE` to see the triangles
-on each mesh. Then change `CullMode::BACK` to `CullMode::NONE` to
-see the far edges too. Restore `FillMode::FILL` to see how depth testing
-keeps the nearest surface visible even with culling disabled.
-
-Use W/A/S/D to move the camera relative to the screen. Q turns the camera
-counterclockwise and E turns it clockwise. The scene turns the opposite way.
-Z moves forward and X moves backward. R resets position and rotation
-while keeping the current projection and animation.
-
-Press P to switch between perspective (default) and orthographic projection.
-Move forward in each mode. Perspective makes the model appear larger.
-Orthographic projection keeps its size constant until clipping occurs.
-
-Close the window to exit.
+The sandbox displays one static glTF model with a fixed camera and depth
+testing. The box uses two material colors. Both rings share the same mesh.
+Resize the window to change the viewport, or close it to exit.
 
 ## Build and run
 
@@ -78,40 +54,30 @@ root indices. It selects the default scene, falling back to the first
 scene. Files without scenes use parentless nodes. Mesh-only files get
 one identity node per mesh.
 
-The assembly sample has a rotated parent with three children. The box
-uses mesh 0 and both rings use mesh 1. `Model` evaluates the static
-hierarchy once using `parent * local`. It owns two GPU meshes and keeps
-three instances. `Model::queue_upload()` queues both meshes. Each frame
-the sandbox draws four times. The box has two primitives and each ring
-draws once using the same ring buffers with a different transform.
-The preview fits all instances together.
+The assembly has a rotated parent with three children. The box uses mesh 0
+and the two rings reference mesh 1 with different transforms. The sandbox
+preserves the model’s scale and origin and places the camera at (0, 0, 5).
 
-Each mesh shares one vertex buffer and one index buffer across its
-primitives. Each primitive retains its material index and index range.
-The box draws 24 indices starting at 0 for the coral sides and 12 starting
-at 24 for the teal caps. Offsets count indices, not bytes.
+## Shared geometry
+
+Each model owns one vertex buffer and one index buffer. The importer packs
+geometry directly into two contiguous arrays in `ModelData`. A `Mesh` stores
+ranges into those arrays and keeps the primitive material assignments.
+Indices are local to each mesh, so the 16-bit limit of 65,536 vertices
+applies per mesh. Offsets in the following table count elements.
+
+| Draw | Index count | First index | Base vertex |
+| --- | ---: | ---: | ---: |
+| Box sides | 24 | 0 | 0 |
+| Box caps | 12 | 24 | 0 |
+| Left ring | 2304 | 36 | 24 |
+| Right ring | 2304 | 36 | 24 |
+
 The importer reads POSITION, NORMAL, TEXCOORD_0 and RGB from COLOR_0.
-Missing normals produce flat triangles. Missing UVs use (0, 0) and
-missing colors use white. The 16-bit limit of 65,536 vertices applies
-per mesh after combining or splitting triangles.
-
-The importer reads the RGB tint from glTF `baseColorFactor`, defaulting
-to white. The sandbox shares a pipeline and texture bindings across tints.
-Embedded textures, transparency, other PBR properties, skinning, animation,
-morph targets and required glTF extensions remain outside this scope.
-
-## Load textures
-
-CMake copies `sandbox/textures/checker.png` beside the executable under
-`textures/`. The fragment shader multiplies the checkerboard, a white
-1×1 detail texture, vertex tint and material tint. Hold F to switch to linear filtering.
-
-`slop::load_image()` decodes PNG or JPEG into an `Image` containing width,
-height and tightly packed RGBA8 bytes. It needs no GPU device.
-The sandbox creates both sampled textures and schedules their uploads.
-The model's UVs determine how the image wraps around each mesh. To see
-the base image without tint or detail, return `base` from
-`fragment_main` and rebuild.
+The preview shader uses position and color and multiplies vertex RGB by
+the glTF material's baseColorFactor RGB. Missing colors default to white.
+The sample uses no textures or samplers. Transparency, lighting, skinning,
+animation, morph targets and required glTF extensions are outside this scope.
 
 ## Mesh shaders
 
@@ -138,39 +104,17 @@ Keep the device alive until its resources are destroyed and the window
 alive until its swapchain is destroyed. Use resources from the same device
 when uploading, binding or drawing.
 
-The sandbox owns the pipeline, two textures and two samplers. Each
-`slop::Material` borrows the pipeline and stores an ordered list of
-`TextureBinding` pairs. The resources must outlive the materials.
-The binding count and order must match the fragment shader. The sandbox
-uses slot 0 for the base and slot 1 for detail. Both slots can share
-a sampler. Switching materials requires no additional uploads.
-
 ## Upload once, draw every frame
 
-1. At startup, `create_mesh_pipeline()` selects a supported shader format
-   and loads the matching vertex and fragment files. `Vertex::get_layout()`
-   describes position, color, UV and normal at offsets 0, 12, 24 and 32
-   in a 44-byte vertex.
-2. `Model::queue_upload()` queues vertex and index data for each unique
-   mesh. The sandbox adds two images to the same `UploadBatch`. The batch
-   borrows CPU bytes and destination references until `record()` returns.
-   Keep them alive and leave the source vectors unchanged during that time.
-   `record()` maps one transfer buffer, writes each payload at a four-byte
-   aligned offset, unmaps it and records six copies in one `CopyPass`.
-   Each copy fills a whole destination. The sandbox ends the pass and
-   submits the command buffer once. The model and textures remain alive
-   across frames.
-3. Each frame, the command buffer acquires the swapchain image. When the
-   pixel dimensions change, the sandbox recreates the depth texture.
-   A minimized window with no drawable image skips the pass.
-4. One pass clears color and depth. `Material::bind()` binds the pipeline
-   and both texture/sampler pairs in one batch. The sandbox pushes the
-   MVP for positions, the inverse transpose for normals and
-   the normal display flag.
-   `draw_mesh()` binds both mesh buffers once per instance. Each primitive
-   pushes its color to fragment uniform slot 0 before calling
-   `draw_indexed(index_count, first_index)`.
-   Mirrored instances use reversed culling. Singular transforms are skipped.
-   The pipeline uses a LESS depth test. The pass
-   stores color for presentation and discards depth.
-5. The pass ends at the closing brace before the command buffer is submitted.
+1. `Model::queue_upload()` borrows the vertex and index arrays until
+   `UploadBatch::record()` stages them in one transfer buffer. A single
+   copy pass records two copies. The sandbox submits once and releases
+   the CPU data.
+2. Each frame the sandbox acquires the swapchain image, resizing the depth
+   texture when needed. A minimized window skips drawing.
+3. The render pass binds the pipeline and both geometry buffers once.
+   The sandbox updates the transform per instance and color per primitive.
+   It calls `draw_indexed(count, mesh.index_offset + primitive.first_index,
+   mesh.vertex_offset)` for each primitive. Models containing a mirrored
+   instance use two-sided rendering to keep a single preview pipeline.
+4. The render pass ends before the command buffer is submitted.

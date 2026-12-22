@@ -1,35 +1,38 @@
 #pragma once
 
-#include "engine/renderer/mesh_data.h"
-#include "engine/rhi/index_buffer.h"
-#include "engine/rhi/vertex_buffer.h"
+#include "engine/rhi/graphics_pipeline.h"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <span>
+#include <vector>
 
 namespace slop {
 
-class UploadBatch;
-class Device;
-class RenderPass;
+struct Vertex {
+    glm::vec3 position;
+    glm::vec3 color;
+    glm::vec2 uv;
+    glm::vec3 normal;
 
-class Mesh final {
-public:
-    Mesh(Device& device, const MeshData& data);
+    [[nodiscard]] static VertexLayout get_layout();
+};
 
-    // The batch borrows vertex and index data until record().
-    void queue_upload(UploadBatch& batch, std::span<const Vertex> vertices,
-                      std::span<const std::uint16_t> indices);
+struct Primitive {
+    std::uint32_t first_index;
+    std::uint32_t index_count;
+    std::size_t material_index;
+};
 
-    void bind(RenderPass& pass) const;
-    [[nodiscard]] std::span<const Primitive> get_primitives() const { return primitives_; }
-
-private:
-    std::unique_ptr<VertexBuffer> vertex_buffer_;
-    std::unique_ptr<IndexBuffer> index_buffer_;
-    std::vector<Primitive> primitives_;
+// Each mesh keeps local 16-bit indices. Offsets count elements in the model's buffers.
+struct Mesh {
+    std::uint32_t vertex_offset;
+    std::uint32_t vertex_count;
+    std::uint32_t index_offset;
+    std::uint32_t index_count;
+    std::vector<Primitive> primitives;
 };
 
 } // namespace slop

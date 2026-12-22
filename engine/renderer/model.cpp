@@ -1,12 +1,18 @@
 #include "engine/renderer/model.h"
 
+#include "engine/renderer/upload_batch.h"
+#include "engine/rhi/device.h"
+#include "engine/rhi/render_pass.h"
+
 #include <glm/matrix.hpp>
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace slop {
 
-Model::Model(Device& device, const ModelData& data) : materials_(data.materials) {
+Model::Model(Device& device, const ModelData& data)
+    : materials_(data.materials), meshes_(data.meshes) {
     // A static hierarchy only needs to be evaluated once, including meshless parents.
     std::vector<bool> visited(data.nodes.size());
     auto visit = [&](auto& self, std::size_t index, const glm::mat4& parent) -> void {
@@ -37,25 +43,54 @@ Model::Model(Device& device, const ModelData& data) : materials_(data.materials)
         throw std::invalid_argument("Model contains no mesh instances");
     }
 
-    meshes_.reserve(data.meshes.size());
-    for (const auto& mesh : data.meshes) {
+    if (data.vertices.size() > UINT32_MAX / sizeof(Vertex) ||
+        data.indices.size() > UINT32_MAX / sizeof(std::uint16_t)) {
+        throw std::length_error("Model exceeds the RHI buffer size limit");
+    }
+    for (const auto& mesh : meshes_) {
+        if (mesh.vertex_count == 0 || mesh.vertex_count > 65536 ||
+            mesh.vertex_offset > data.vertices.size() ||
+            mesh.vertex_count > data.vertices.size() - mesh.vertex_offset ||
+            mesh.index_offset > data.indices.size() ||
+            mesh.index_count > data.indices.size() - mesh.index_offset ||
+            mesh.index_count % 3 != 0 || mesh.primitives.empty()) {
+            throw std::invalid_argument("Invalid mesh range in model");
+        }
         for (const auto& primitive : mesh.primitives) {
-            if (primitive.material_index >= materials_.size()) {
-                throw std::out_of_range("Invalid primitive material index");
+            if (primitive.index_count == 0 || primitive.index_count % 3 != 0 ||
+                primitive.first_index > mesh.index_count ||
+                primitive.index_count > mesh.index_count - primitive.first_index ||
+                primitive.material_index >= materials_.size()) {
+                throw std::invalid_argument("Invalid primitive range or material");
             }
         }
-        meshes_.emplace_back(device, mesh);
     }
+    vertex_buffer_ = device.create_vertex_buffer(
+        static_cast<std::uint32_t>(data.vertices.size() * sizeof(Vertex)));
+    index_buffer_ = device.create_index_buffer(
+        static_cast<std::uint32_t>(data.indices.size() * sizeof(std::uint16_t)));
 }
 
-void Model::queue_upload(UploadBatch& batch, const ModelData& data) {
-    if (data.meshes.size() != meshes_.size()) {
-        throw std::invalid_argument("Upload must match the model's mesh count");
+void Model::queue_upload(UploadBatch& batch, const ModelData& data) const {
+    const auto vertices = std::span(data.vertices);
+    const auto indices = std::span(data.indices);
+    if (vertices.size_bytes() != vertex_buffer_->get_size() ||
+        indices.size_bytes() != index_buffer_->get_size()) {
+        throw std::invalid_argument("Geometry must match the allocated model size");
     }
-    for (std::size_t i = 0; i < meshes_.size(); ++i) {
-        const auto& mesh = data.meshes[i];
-        meshes_[i].queue_upload(batch, mesh.vertices, mesh.indices);
+    for (const auto& mesh : meshes_) {
+        const auto local_indices = indices.subspan(mesh.index_offset, mesh.index_count);
+        if (std::ranges::max(local_indices) >= mesh.vertex_count) {
+            throw std::out_of_range("Mesh index exceeds the local vertex range");
+        }
     }
+    batch.add(std::as_bytes(vertices), *vertex_buffer_);
+    batch.add(std::as_bytes(indices), *index_buffer_);
+}
+
+void Model::bind(RenderPass& pass) const {
+    pass.bind_vertex_buffer(*vertex_buffer_);
+    pass.bind_index_buffer(*index_buffer_);
 }
 
 } // namespace slop

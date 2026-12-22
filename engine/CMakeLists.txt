@@ -3,7 +3,6 @@ add_library(engine STATIC
     renderer/material.cpp
     renderer/model.h
     renderer/model.cpp
-    renderer/mesh_data.h
     renderer/gltf.h
     renderer/gltf.cpp
     renderer/upload_batch.h

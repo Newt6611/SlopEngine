@@ -21,7 +21,7 @@ glm::vec4 read_attribute(const cgltf_accessor& accessor, std::size_t index) {
     return {value[0], value[1], value[2], value[3]};
 }
 
-void append_primitive(MeshData& data, const cgltf_primitive& primitive) {
+void append_primitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& primitive) {
     if (primitive.type != cgltf_primitive_type_triangles || primitive.has_draco_mesh_compression) {
         throw std::runtime_error("Expected an uncompressed glTF TRIANGLES primitive");
     }
@@ -42,10 +42,15 @@ void append_primitive(MeshData& data, const cgltf_primitive& primitive) {
     }
 
     // Without normals each triangle needs independent vertices for flat shading.
-    const auto base = data.vertices.size();
+    const auto first_vertex = data.vertices.size();
+    const auto base = first_vertex - mesh.vertex_offset;
     const auto vertex_count = normals ? positions->count : count;
     if (vertex_count > 65536 - base) {
         throw std::runtime_error("Mesh exceeds the 16-bit index limit of 65536 vertices");
+    }
+    if (vertex_count > UINT32_MAX / sizeof(Vertex) - first_vertex ||
+        count > UINT32_MAX / sizeof(std::uint16_t) - data.indices.size()) {
+        throw std::length_error("Model exceeds the RHI buffer size limit");
     }
     auto read_vertex = [&](std::size_t i) {
         return Vertex{
@@ -72,7 +77,7 @@ void append_primitive(MeshData& data, const cgltf_primitive& primitive) {
         data.indices.push_back(static_cast<std::uint16_t>(base + (normals ? index : i)));
     }
     if (!normals) {
-        for (auto i = base; i < data.vertices.size(); i += 3) {
+        for (auto i = first_vertex; i < data.vertices.size(); i += 3) {
             auto& a = data.vertices[i];
             auto& b = data.vertices[i + 1];
             auto& c = data.vertices[i + 2];
@@ -120,21 +125,23 @@ ModelData load_gltf_model(const std::string& path) {
         if (!index) {
             index = data.meshes.size();
             auto& mesh = data.meshes.emplace_back();
+            mesh.vertex_offset = static_cast<std::uint32_t>(data.vertices.size());
+            mesh.index_offset = static_cast<std::uint32_t>(data.indices.size());
             for (std::size_t i = 0; i < source.primitives_count; ++i) {
                 const auto& primitive = source.primitives[i];
-                const auto first = mesh.indices.size();
-                append_primitive(mesh, primitive);
-                if (mesh.indices.size() > UINT32_MAX / sizeof(std::uint16_t)) {
-                    throw std::length_error("Mesh exceeds the RHI index buffer size limit");
-                }
+                const auto first = data.indices.size();
+                append_primitive(data, mesh, primitive);
                 mesh.primitives.push_back({
-                    .first_index = static_cast<std::uint32_t>(first),
-                    .index_count = static_cast<std::uint32_t>(mesh.indices.size() - first),
+                    .first_index = static_cast<std::uint32_t>(first - mesh.index_offset),
+                    .index_count = static_cast<std::uint32_t>(data.indices.size() - first),
                     .material_index = primitive.material
                                           ? cgltf_material_index(file.get(), primitive.material)
                                           : default_material,
                 });
             }
+            mesh.vertex_count =
+                static_cast<std::uint32_t>(data.vertices.size() - mesh.vertex_offset);
+            mesh.index_count = static_cast<std::uint32_t>(data.indices.size() - mesh.index_offset);
         }
         return *index;
     };

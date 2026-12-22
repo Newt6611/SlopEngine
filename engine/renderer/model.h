@@ -2,13 +2,22 @@
 
 #include "engine/renderer/mesh.h"
 
+#include "engine/rhi/index_buffer.h"
+#include "engine/rhi/vertex_buffer.h"
+
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 
+#include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace slop {
+
+class Device;
+class RenderPass;
+class UploadBatch;
 
 struct NodeData {
     glm::mat4 local_transform{1.0f};
@@ -22,7 +31,9 @@ struct MaterialData {
 
 struct ModelData {
     std::vector<MaterialData> materials;
-    std::vector<MeshData> meshes;
+    std::vector<Vertex> vertices;
+    std::vector<std::uint16_t> indices;
+    std::vector<Mesh> meshes;
     std::vector<NodeData> nodes;
     std::vector<std::size_t> roots;
 };
@@ -36,7 +47,8 @@ struct MeshInstance {
 class Model final {
 public:
     Model(Device& device, const ModelData& data);
-    void queue_upload(UploadBatch& batch, const ModelData& data);
+    void queue_upload(UploadBatch& batch, const ModelData& data) const;
+    void bind(RenderPass& pass) const;
 
     [[nodiscard]] std::span<const MeshInstance> get_instances() const { return instances_; }
     [[nodiscard]] const Mesh& get_mesh(std::size_t index) const { return meshes_.at(index); }
@@ -46,6 +58,8 @@ public:
     }
 
 private:
+    std::unique_ptr<VertexBuffer> vertex_buffer_;
+    std::unique_ptr<IndexBuffer> index_buffer_;
     std::vector<MaterialData> materials_;
     std::vector<Mesh> meshes_;
     std::vector<MeshInstance> instances_;

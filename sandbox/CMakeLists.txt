@@ -12,22 +12,17 @@ if(CMAKE_CONFIGURATION_TYPES)
 endif()
 set(shader_dir "${output_dir}/shaders")
 
-set(asset_outputs)
-foreach(asset IN ITEMS textures/checker.png models/assembly.glb)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
-    set(output "${output_dir}/${asset}")
-    get_filename_component(directory "${asset}" DIRECTORY)
-    add_custom_command(
-        OUTPUT "${output}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/${directory}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${source}" "${output}"
-        DEPENDS "${source}"
-        VERBATIM
-    )
-    list(APPEND asset_outputs "${output}")
-endforeach()
-add_custom_target(sandbox_assets DEPENDS ${asset_outputs})
-add_dependencies(sandbox sandbox_assets)
+set(model "${CMAKE_CURRENT_SOURCE_DIR}/models/assembly.glb")
+set(model_output "${output_dir}/models/assembly.glb")
+add_custom_command(
+    OUTPUT "${model_output}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/models"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${model}" "${model_output}"
+    DEPENDS "${model}"
+    VERBATIM
+)
+add_custom_target(sandbox_model DEPENDS "${model_output}")
+add_dependencies(sandbox sandbox_model)
 
 function(compile_mesh_shader stage profile entry_point)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.hlsl")
