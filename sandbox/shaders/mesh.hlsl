@@ -1,3 +1,5 @@
+#include "mesh_limits.h"
+
 struct VertexInput {
     float3 position : TEXCOORD0;
     float3 color : TEXCOORD1;
@@ -9,12 +11,12 @@ struct VertexOutput {
 };
 
 cbuffer TransformUniform : register(b0, space1) {
-    column_major float4x4 transform;
+    column_major float4x4 transforms[max_instances_per_draw];
 };
 
-VertexOutput vertex_main(VertexInput input) {
+VertexOutput vertex_main(VertexInput input, uint instance_id : SV_InstanceID) {
     VertexOutput output;
-    output.position = mul(transform, float4(input.position, 1.0f));
+    output.position = mul(transforms[instance_id], float4(input.position, 1.0f));
     output.color = input.color;
     return output;
 }

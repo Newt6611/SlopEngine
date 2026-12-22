@@ -50,6 +50,7 @@ public:
     void queue_upload(UploadBatch& batch, const ModelData& data) const;
     void bind(RenderPass& pass) const;
 
+    // Instances are grouped by mesh index.
     [[nodiscard]] std::span<const MeshInstance> get_instances() const { return instances_; }
     [[nodiscard]] const Mesh& get_mesh(std::size_t index) const { return meshes_.at(index); }
 

@@ -43,6 +43,9 @@ Model::Model(Device& device, const ModelData& data)
         log::fatal("Model contains no mesh instances");
     }
 
+    // Static opaque instances of the same mesh share geometry and primitive materials.
+    std::ranges::stable_sort(instances_, {}, &MeshInstance::mesh_index);
+
     if (data.vertices.size() > UINT32_MAX / sizeof(Vertex) ||
         data.indices.size() > UINT32_MAX / sizeof(std::uint16_t)) {
         log::fatal("Model exceeds the RHI buffer size limit");

@@ -34,7 +34,7 @@ function(compile_mesh_shader stage profile entry_point)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
         COMMAND "${dxc_executable}" -spirv -T "${profile}" -E "${entry_point}"
                 -Fo "${output}.spv" "${source}"
-        DEPENDS "${source}"
+        DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh_limits.h"
         VERBATIM
     )
     set(outputs "${output}.spv")
@@ -54,7 +54,7 @@ function(compile_mesh_shader stage profile entry_point)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
             COMMAND "${dxc_executable}" -T "${profile}" -E "${entry_point}"
                     -Fo "${output}.dxil" "${source}"
-            DEPENDS "${source}"
+            DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh_limits.h"
             VERBATIM
         )
         list(APPEND outputs "${output}.dxil")

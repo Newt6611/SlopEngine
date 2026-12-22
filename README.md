@@ -66,12 +66,24 @@ ranges into those arrays and keeps the primitive material assignments.
 Indices are local to each mesh, so the 16-bit limit of 65,536 vertices
 applies per mesh. Offsets in the following table count elements.
 
-| Draw | Index count | First index | Base vertex |
-| --- | ---: | ---: | ---: |
-| Box sides | 24 | 0 | 0 |
-| Box caps | 12 | 24 | 0 |
-| Left ring | 2304 | 36 | 24 |
-| Right ring | 2304 | 36 | 24 |
+| Draw | Index count | First index | Base vertex | Instances |
+| --- | ---: | ---: | ---: | ---: |
+| Box sides | 24 | 0 | 0 | 1 |
+| Box caps | 12 | 24 | 0 | 1 |
+| Both rings | 2304 | 36 | 24 | 2 |
+
+## GPU instancing
+
+The static model groups opaque instances by mesh index once at load time.
+Each instance of a mesh uses the same primitive materials. The sandbox
+packs up to 64 MVP matrices per batch into vertex uniform slot 0. C++ and
+HLSL share this limit in `sandbox/shaders/mesh_limits.h`. A larger group
+continues in another batch, with instance IDs starting at zero again.
+
+The vertex shader uses `SV_InstanceID` to select a transform. Both rings
+use the same 2,304 indices, so one indexed draw renders both positions.
+The two box primitives use different colors and still need separate draws.
+This grouping assumes opaque geometry and can change scene traversal order.
 
 The importer reads POSITION, NORMAL, TEXCOORD_0 and RGB from COLOR_0.
 The preview shader uses position and color and multiplies vertex RGB by
@@ -113,9 +125,10 @@ when uploading, binding or drawing.
 2. Each frame the sandbox acquires the swapchain image, resizing the depth
    texture when needed. A minimized window skips drawing.
 3. The render pass binds the pipeline and both geometry buffers once.
-   The sandbox updates the transform per instance and color per primitive.
+   The sandbox pushes a batch of transforms and updates color per primitive.
    It calls `draw_indexed(count, mesh.index_offset + primitive.first_index,
-   mesh.vertex_offset)` for each primitive. Models containing a mirrored
+   mesh.vertex_offset, instance_count)` for each primitive in the batch.
+   Models containing a mirrored
    instance use two-sided rendering to keep a single preview pipeline.
 4. The render pass ends before the command buffer is submitted.
 

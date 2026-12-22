@@ -5,6 +5,7 @@
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
+#include "sandbox/shaders/mesh_limits.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
@@ -15,6 +16,7 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -109,17 +111,27 @@ void upload_model(slop::Device& device, const slop::Model& model, const slop::Mo
 void draw_model(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
                 const glm::mat4& transform) {
     model.bind(pass);
-    for (const auto& instance : model.get_instances()) {
-        const auto mvp = transform * instance.transform;
-        commands.push_vertex_uniform_data(0, std::as_bytes(std::span{&mvp, 1}));
+    auto instances = model.get_instances();
+    std::array<glm::mat4, max_instances_per_draw> transforms;
+    while (!instances.empty()) {
+        const auto mesh_index = instances.front().mesh_index;
+        std::uint32_t count = 0;
+        while (count < instances.size() && count < transforms.size() &&
+               instances[count].mesh_index == mesh_index) {
+            transforms[count] = transform * instances[count].transform;
+            ++count;
+        }
+        // Each draw starts at instance 0, including the next batch of a large mesh group.
+        commands.push_vertex_uniform_data(0, std::as_bytes(std::span(transforms).first(count)));
 
-        const auto& mesh = model.get_mesh(instance.mesh_index);
+        const auto& mesh = model.get_mesh(mesh_index);
         for (const auto& primitive : mesh.primitives) {
             const auto& color = model.get_material(primitive.material_index).base_color_factor;
             commands.push_fragment_uniform_data(0, std::as_bytes(std::span{&color, 1}));
             pass.draw_indexed(primitive.index_count, mesh.index_offset + primitive.first_index,
-                              mesh.vertex_offset);
+                              mesh.vertex_offset, count);
         }
+        instances = instances.subspan(count);
     }
 }
 

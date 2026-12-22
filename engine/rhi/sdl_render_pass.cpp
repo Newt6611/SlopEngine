@@ -94,7 +94,10 @@ void SDLRenderPass::draw(std::uint32_t vertex_count) {
 }
 
 void SDLRenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
-                                 std::uint32_t vertex_offset) {
+                                 std::uint32_t vertex_offset, std::uint32_t instance_count) {
+    if (instance_count == 0) {
+        return;
+    }
     if (vertex_stride_ == 0 || bound_vertex_bytes_ < vertex_stride_ || bound_index_count_ == 0) {
         log::error("Bind a pipeline, vertex buffer and index buffer before drawing");
         return;
@@ -107,7 +110,7 @@ void SDLRenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t first_
         log::error("Vertex offset exceeds the bound vertex range");
         return;
     }
-    SDL_DrawGPUIndexedPrimitives(pass_, index_count, 1, first_index,
+    SDL_DrawGPUIndexedPrimitives(pass_, index_count, instance_count, first_index,
                                  static_cast<Sint32>(vertex_offset), 0);
 }
 
