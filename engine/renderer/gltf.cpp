@@ -1,5 +1,7 @@
 #include "engine/renderer/gltf.h"
 
+#include "engine/core/logger.h"
+
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
 
@@ -8,7 +10,6 @@
 #include <glm/vec4.hpp>
 
 #include <memory>
-#include <stdexcept>
 
 namespace slop {
 namespace {
@@ -16,14 +17,14 @@ namespace {
 glm::vec4 read_attribute(const cgltf_accessor& accessor, std::size_t index) {
     float value[4]{};
     if (!cgltf_accessor_read_float(&accessor, index, value, 4)) {
-        throw std::runtime_error("Cannot read glTF vertex attribute");
+        log::fatal("Cannot read glTF vertex attribute");
     }
     return {value[0], value[1], value[2], value[3]};
 }
 
 void append_primitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& primitive) {
     if (primitive.type != cgltf_primitive_type_triangles || primitive.has_draco_mesh_compression) {
-        throw std::runtime_error("Expected an uncompressed glTF TRIANGLES primitive");
+        log::fatal("Expected an uncompressed glTF TRIANGLES primitive");
     }
     const auto* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
     const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
@@ -32,13 +33,13 @@ void append_primitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& 
     if (!positions || positions->type != cgltf_type_vec3 ||
         (normals && normals->type != cgltf_type_vec3) || (uvs && uvs->type != cgltf_type_vec2) ||
         (colors && colors->type != cgltf_type_vec3 && colors->type != cgltf_type_vec4)) {
-        throw std::runtime_error("Invalid glTF POSITION, NORMAL, TEXCOORD_0 or COLOR_0");
+        log::fatal("Invalid glTF POSITION, NORMAL, TEXCOORD_0 or COLOR_0");
     }
 
     const auto* indices = primitive.indices;
     const auto count = indices ? indices->count : positions->count;
     if (count == 0 || count % 3 != 0) {
-        throw std::runtime_error("Expected complete glTF triangles");
+        log::fatal("Expected complete glTF triangles");
     }
 
     // Without normals each triangle needs independent vertices for flat shading.
@@ -46,11 +47,11 @@ void append_primitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& 
     const auto base = first_vertex - mesh.vertex_offset;
     const auto vertex_count = normals ? positions->count : count;
     if (vertex_count > 65536 - base) {
-        throw std::runtime_error("Mesh exceeds the 16-bit index limit of 65536 vertices");
+        log::fatal("Mesh exceeds the 16-bit index limit of 65536 vertices");
     }
     if (vertex_count > UINT32_MAX / sizeof(Vertex) - first_vertex ||
         count > UINT32_MAX / sizeof(std::uint16_t) - data.indices.size()) {
-        throw std::length_error("Model exceeds the RHI buffer size limit");
+        log::fatal("Model exceeds the RHI buffer size limit");
     }
     auto read_vertex = [&](std::size_t i) {
         return Vertex{
@@ -69,7 +70,7 @@ void append_primitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& 
     for (std::size_t i = 0; i < count; ++i) {
         const auto index = indices ? cgltf_accessor_read_index(indices, i) : i;
         if (index >= positions->count) {
-            throw std::runtime_error("glTF index exceeds vertex count");
+            log::fatal("glTF index exceeds vertex count");
         }
         if (!normals) {
             data.vertices.push_back(read_vertex(index));
@@ -96,18 +97,17 @@ ModelData load_gltf_model(const std::string& path) {
     const cgltf_options options{};
     cgltf_data* raw = nullptr;
     if (cgltf_parse_file(&options, path.c_str(), &raw) != cgltf_result_success) {
-        throw std::runtime_error("Cannot open or parse glTF: " + path);
+        log::fatal("Cannot open or parse glTF: {}", path);
     }
     const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> file(raw, cgltf_free);
     if (cgltf_load_buffers(&options, file.get(), path.c_str()) != cgltf_result_success) {
-        throw std::runtime_error("Cannot load glTF buffers (check external .bin files): " + path);
+        log::fatal("Cannot load glTF buffers (check external .bin files): {}", path);
     }
     if (cgltf_validate(file.get()) != cgltf_result_success) {
-        throw std::runtime_error("Invalid glTF data: " + path);
+        log::fatal("Invalid glTF data: {}", path);
     }
     if (file->extensions_required_count != 0) {
-        throw std::runtime_error(std::string("Unsupported required glTF extension: ") +
-                                 file->extensions_required[0]);
+        log::fatal("Unsupported required glTF extension: {}", file->extensions_required[0]);
     }
 
     ModelData data;
@@ -180,7 +180,7 @@ ModelData load_gltf_model(const std::string& path) {
         }
     }
     if (data.meshes.empty()) {
-        throw std::runtime_error("No meshes in the selected glTF scene: " + path);
+        log::fatal("No meshes in the selected glTF scene: {}", path);
     }
     return data;
 }

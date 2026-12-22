@@ -1,5 +1,6 @@
 #include "engine/rhi/sdl_command_buffer.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_copy_pass.h"
 #include "engine/rhi/sdl_device.h"
 #include "engine/rhi/sdl_render_pass.h"
@@ -9,10 +10,6 @@
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
-
-#include <cstdio>
-#include <stdexcept>
-#include <string>
 
 namespace slop {
 namespace {
@@ -26,7 +23,7 @@ SDL_GPULoadOp to_sdl_load_op(LoadOp op) {
     case LoadOp::DONT_CARE:
         return SDL_GPU_LOADOP_DONT_CARE;
     }
-    throw std::invalid_argument("Unknown attachment load operation");
+    log::fatal("Unknown attachment load operation");
 }
 
 SDL_GPUStoreOp to_sdl_store_op(StoreOp op) {
@@ -36,7 +33,7 @@ SDL_GPUStoreOp to_sdl_store_op(StoreOp op) {
     case StoreOp::DONT_CARE:
         return SDL_GPU_STOREOP_DONT_CARE;
     }
-    throw std::invalid_argument("Unknown attachment store operation");
+    log::fatal("Unknown attachment store operation");
 }
 
 } // namespace
@@ -44,8 +41,7 @@ SDL_GPUStoreOp to_sdl_store_op(StoreOp op) {
 SDLCommandBuffer::SDLCommandBuffer(SDLDevice& device)
     : device_(device), command_buffer_(SDL_AcquireGPUCommandBuffer(device.get_native_device())) {
     if (!command_buffer_) {
-        throw std::runtime_error(std::string("Command buffer acquisition failed: ") +
-                                 SDL_GetError());
+        log::fatal("Command buffer acquisition failed: {}", SDL_GetError());
     }
 }
 
@@ -57,29 +53,29 @@ SDLCommandBuffer::~SDLCommandBuffer() {
     // Once a texture is acquired, SDL requires submission even during exception unwinding.
     if (swapchain_texture_) {
         if (!SDL_SubmitGPUCommandBuffer(command_buffer_)) {
-            std::fprintf(stderr, "Command buffer submission failed: %s\n", SDL_GetError());
+            log::error("Command buffer submission failed: {}", SDL_GetError());
         }
     } else if (!SDL_CancelGPUCommandBuffer(command_buffer_)) {
-        std::fprintf(stderr, "Command buffer cancellation failed: %s\n", SDL_GetError());
+        log::error("Command buffer cancellation failed: {}", SDL_GetError());
     }
 }
 
 std::unique_ptr<CopyPass> SDLCommandBuffer::begin_copy_pass() {
     if (!command_buffer_ || pass_active_) {
-        throw std::logic_error("Cannot begin a copy pass on this command buffer");
+        log::fatal("Cannot begin a copy pass on this command buffer");
     }
     return std::make_unique<SDLCopyPass>(device_, command_buffer_, pass_active_);
 }
 
 TextureSize SDLCommandBuffer::acquire_swapchain_texture(const Swapchain& swapchain) {
     if (!command_buffer_ || pass_active_ || swapchain_texture_) {
-        throw std::logic_error("Expected a fresh command buffer for swapchain acquisition");
+        log::fatal("Expected a fresh command buffer for swapchain acquisition");
     }
 
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(
             command_buffer_, sdl_resource<SDLSwapchain>(swapchain, device_).get_native_window(),
             &swapchain_texture_, &size_.width, &size_.height)) {
-        throw std::runtime_error(std::string("Swapchain acquisition failed: ") + SDL_GetError());
+        log::fatal("Swapchain acquisition failed: {}", SDL_GetError());
     }
     return swapchain_texture_ ? size_ : TextureSize{};
 }
@@ -88,7 +84,7 @@ std::unique_ptr<RenderPass>
 SDLCommandBuffer::begin_render_pass(const ColorAttachment& color,
                                     std::optional<DepthAttachment> depth) {
     if (!command_buffer_ || pass_active_ || !swapchain_texture_) {
-        throw std::logic_error("Expected an acquired swapchain texture and no active pass");
+        log::fatal("Expected an acquired swapchain texture and no active pass");
     }
     SDL_GPUColorTargetInfo target{};
     target.texture = swapchain_texture_;
@@ -102,7 +98,7 @@ SDLCommandBuffer::begin_render_pass(const ColorAttachment& color,
         const auto& texture = depth->texture;
         if (texture.get_usage() != TextureUsage::DEPTH_STENCIL_TARGET ||
             texture.get_width() != size_.width || texture.get_height() != size_.height) {
-            throw std::invalid_argument("Expected a depth target matching the swapchain size");
+            log::fatal("Expected a depth target matching the swapchain size");
         }
         depth_target.texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
         depth_target.clear_depth = depth->clear_depth;
@@ -122,10 +118,10 @@ SDLCommandBuffer::begin_render_pass(const ColorAttachment& color,
 void SDLCommandBuffer::push_vertex_uniform_data(std::uint32_t slot,
                                                 std::span<const std::byte> data) {
     if (!command_buffer_) {
-        throw std::logic_error("Command buffer already submitted");
+        log::fatal("Command buffer already submitted");
     }
     if (data.empty() || data.size_bytes() > UINT32_MAX) {
-        throw std::invalid_argument("Invalid vertex uniform data size");
+        log::fatal("Invalid vertex uniform data size");
     }
     SDL_PushGPUVertexUniformData(command_buffer_, slot, data.data(),
                                  static_cast<Uint32>(data.size_bytes()));
@@ -134,10 +130,10 @@ void SDLCommandBuffer::push_vertex_uniform_data(std::uint32_t slot,
 void SDLCommandBuffer::push_fragment_uniform_data(std::uint32_t slot,
                                                   std::span<const std::byte> data) {
     if (!command_buffer_) {
-        throw std::logic_error("Command buffer already submitted");
+        log::fatal("Command buffer already submitted");
     }
     if (data.empty() || data.size_bytes() > UINT32_MAX) {
-        throw std::invalid_argument("Invalid fragment uniform data size");
+        log::fatal("Invalid fragment uniform data size");
     }
     SDL_PushGPUFragmentUniformData(command_buffer_, slot, data.data(),
                                    static_cast<Uint32>(data.size_bytes()));
@@ -145,18 +141,17 @@ void SDLCommandBuffer::push_fragment_uniform_data(std::uint32_t slot,
 
 void SDLCommandBuffer::submit() {
     if (!command_buffer_) {
-        throw std::logic_error("Command buffer already submitted");
+        log::fatal("Command buffer already submitted");
     }
     if (pass_active_) {
-        throw std::logic_error("End the active pass before submission");
+        log::fatal("End the active pass before submission");
     }
 
     const bool submitted = SDL_SubmitGPUCommandBuffer(command_buffer_);
     // SDL invalidates the handle even when submission fails.
     command_buffer_ = nullptr;
     if (!submitted) {
-        throw std::runtime_error(std::string("Command buffer submission failed: ") +
-                                 SDL_GetError());
+        log::fatal("Command buffer submission failed: {}", SDL_GetError());
     }
 }
 

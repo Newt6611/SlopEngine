@@ -1,12 +1,10 @@
 #include "engine/rhi/sdl_sampler.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_device.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
-
-#include <stdexcept>
-#include <string>
 
 namespace slop {
 
@@ -21,7 +19,7 @@ SDLSampler::SDLSampler(SDLDevice& device, SamplerDesc desc) : device_(device) {
     info.address_mode_v = info.address_mode_u;
     sampler_ = SDL_CreateGPUSampler(device_.get_native_device(), &info);
     if (!sampler_) {
-        throw std::runtime_error(std::string("Sampler creation failed: ") + SDL_GetError());
+        log::fatal("Sampler creation failed: {}", SDL_GetError());
     }
 }
 

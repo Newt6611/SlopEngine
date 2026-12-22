@@ -1,6 +1,6 @@
 #pragma once
 
-#include <stdexcept>
+#include "engine/core/logger.h"
 
 namespace slop {
 
@@ -12,7 +12,7 @@ template <typename native_type, typename resource_type>
                                               const SDLDevice& device) {
     const auto* native = dynamic_cast<const native_type*>(&resource);
     if (!native || &native->get_device() != &device) {
-        throw std::invalid_argument("Resource does not belong to this SDL device");
+        log::fatal("Resource does not belong to this SDL device");
     }
     return *native;
 }

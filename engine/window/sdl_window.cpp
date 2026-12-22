@@ -1,8 +1,8 @@
 #include "engine/window/sdl_window.h"
 
+#include "engine/core/logger.h"
 #include <SDL3/SDL.h>
 
-#include <stdexcept>
 #include <string>
 
 namespace slop {
@@ -11,7 +11,7 @@ SDLWindow::SDLWindow(const window_config& config) : width_(config.width), height
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         const std::string error = SDL_GetError();
         SDL_Quit();
-        throw std::runtime_error("SDL video initialization failed: " + error);
+        log::fatal("SDL video initialization failed: {}", error);
     }
 
     const SDL_WindowFlags flags = config.resizable ? SDL_WINDOW_RESIZABLE : 0;
@@ -19,7 +19,7 @@ SDLWindow::SDLWindow(const window_config& config) : width_(config.width), height
     if (!window_) {
         const std::string error = SDL_GetError();
         SDL_Quit();
-        throw std::runtime_error("Window creation failed: " + error);
+        log::fatal("Window creation failed: {}", error);
     }
 
     SDL_GetWindowSize(window_, &width_, &height_);

@@ -1,10 +1,9 @@
 #pragma once
 
+#include "engine/core/logger.h"
 #include "engine/rhi/texture.h"
 
 #include <SDL3/SDL_gpu.h>
-
-#include <stdexcept>
 
 namespace slop {
 
@@ -15,7 +14,7 @@ namespace slop {
     case TextureFormat::RGBA8_UNORM:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     }
-    throw std::invalid_argument("Unsupported texture format");
+    log::fatal("Unsupported texture format");
 }
 
 } // namespace slop

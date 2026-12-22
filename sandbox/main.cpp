@@ -1,4 +1,5 @@
 #include "engine/camera/camera.h"
+#include "engine/core/logger.h"
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/upload_batch.h"
@@ -17,11 +18,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <exception>
 #include <memory>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -32,7 +31,7 @@ constexpr auto depth_format = slop::TextureFormat::DEPTH16_UNORM;
 std::string asset_path(const std::string& relative_path) {
     const char* base_path = SDL_GetBasePath();
     if (!base_path) {
-        throw std::runtime_error(std::string("Cannot locate sandbox: ") + SDL_GetError());
+        slop::log::fatal("Cannot locate sandbox: {}", SDL_GetError());
     }
 
     return base_path + relative_path;
@@ -46,7 +45,8 @@ std::unique_ptr<slop::Shader> load_mesh_shader(slop::Device& device, slop::Shade
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
     if (!file) {
-        throw std::runtime_error("Cannot load " + path + ": " + SDL_GetError());
+        slop::log::error("Cannot load {}: {}", path, SDL_GetError());
+        return nullptr;
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
@@ -69,11 +69,17 @@ std::unique_ptr<slop::GraphicsPipeline> create_mesh_pipeline(slop::Device& devic
         format = slop::ShaderFormat::SPIRV;
         extension = "spv";
     } else {
-        throw std::runtime_error("No supported shader format for the mesh");
+        slop::log::fatal("No supported shader format for the mesh");
     }
 
     auto vertex_shader = load_mesh_shader(device, slop::ShaderStage::VERTEX, format, extension);
+    if (!vertex_shader) {
+        return nullptr;
+    }
     auto fragment_shader = load_mesh_shader(device, slop::ShaderStage::FRAGMENT, format, extension);
+    if (!fragment_shader) {
+        return nullptr;
+    }
     const slop::GraphicsPipelineState state{
         .cull_mode = cull_mode,
         .fill_mode = slop::FillMode::FILL,
@@ -128,7 +134,7 @@ int main(int, char**) {
             .resizable = true,
         });
         auto device = slop::create_device(slop::Backend::SDL);
-        std::printf("GPU backend: %s\n", device->get_driver_name());
+        slop::log::info("GPU backend: {}", device->get_driver_name());
         auto swapchain = device->create_swapchain(window);
         std::unique_ptr<slop::Texture> depth_texture;
         auto data = slop::load_gltf_model(asset_path("models/assembly.glb"));
@@ -141,6 +147,9 @@ int main(int, char**) {
             std::ranges::any_of(model.get_instances(), &slop::MeshInstance::mirrored);
         const auto pipeline = create_mesh_pipeline(
             *device, *swapchain, mirrored ? slop::CullMode::NONE : slop::CullMode::BACK);
+        if (!pipeline) {
+            return 1;
+        }
         slop::Camera camera;
         camera.set_position({0.0f, 0.0f, 5.0f});
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
@@ -178,8 +187,10 @@ int main(int, char**) {
             // Limit polling even when a minimized window has no texture.
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
+    } catch (const slop::log::FatalError&) {
+        return 1;
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s\n", error.what());
+        slop::log::error("{}", error.what());
         return 1;
     }
 

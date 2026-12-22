@@ -1,5 +1,6 @@
 #include "engine/rhi/sdl_copy_pass.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_index_buffer.h"
 #include "engine/rhi/sdl_resource.h"
 #include "engine/rhi/sdl_texture.h"
@@ -9,15 +10,12 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 
-#include <stdexcept>
-#include <string>
-
 namespace slop {
 
 SDLCopyPass::SDLCopyPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, bool& pass_active)
     : device_(device), pass_(SDL_BeginGPUCopyPass(command_buffer)), pass_active_(pass_active) {
     if (!pass_) {
-        throw std::runtime_error(std::string("Copy pass creation failed: ") + SDL_GetError());
+        log::fatal("Copy pass creation failed: {}", SDL_GetError());
     }
     pass_active_ = true;
 }
@@ -44,7 +42,7 @@ void SDLCopyPass::upload(const TransferBuffer& source, std::uint32_t offset,
 void SDLCopyPass::upload_to_buffer(const SDLTransferBuffer& source, std::uint32_t offset,
                                    SDL_GPUBuffer* destination, std::uint32_t size) {
     if (offset % 4 != 0 || offset > source.get_size() || size > source.get_size() - offset) {
-        throw std::invalid_argument("Invalid transfer buffer range");
+        log::fatal("Invalid transfer buffer range");
     }
 
     SDL_GPUTransferBufferLocation from{};
@@ -66,8 +64,7 @@ void SDLCopyPass::upload(const TransferBuffer& source, std::uint32_t offset,
         texture.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
         offset % 4 != 0 || offset > transfer.get_size() ||
         pixels * 4 > transfer.get_size() - offset) {
-        throw std::invalid_argument(
-            "Expected one tightly packed RGBA8 image for a sampled texture");
+        log::fatal("Expected one tightly packed RGBA8 image for a sampled texture");
     }
 
     SDL_GPUTextureTransferInfo from{};

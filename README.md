@@ -6,10 +6,10 @@ Resize the window to change the viewport, or close it to exit.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the four library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the five library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
-GLM 1.0.3 supplies math headers, stb supplies `stb_image.h` 2.34 and
-cgltf reads glTF 2.0 geometry.
+GLM 1.0.3 supplies math headers, stb supplies `stb_image.h` 2.34, cgltf
+reads glTF 2.0 geometry, and spdlog 1.17.0 provides console logging.
 
 For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
 For an existing checkout, run the following from the project root after
@@ -118,3 +118,22 @@ when uploading, binding or drawing.
    mesh.vertex_offset)` for each primitive. Models containing a mirrored
    instance use two-sided rendering to keep a single preview pipeline.
 4. The render pass ends before the command buffer is submitted.
+
+## Logging
+
+Include `engine/core/logger.h`. Each log line includes the level and the
+caller's file and line. Use C++ format strings and pass runtime text as
+an argument to `"{}"`. The engine privately links the compiled
+`spdlog::spdlog` target with `SPDLOG_USE_STD_FORMAT` enabled.
+
+```cpp
+slop::log::info("GPU backend: {}", device->get_driver_name());
+slop::log::warn("Ignoring invalid camera settings");
+slop::log::error("Cannot load shader: {}", path);
+```
+
+`info` writes to stdout. Other levels write to stderr. The three calls
+above return normally, so the caller decides whether to skip an operation
+or return an error. For failures that cannot safely continue, `log::fatal`
+logs once at the `critical` level and throws `slop::log::FatalError`. The sandbox catches it
+after stack unwinding and exits with status 1. Use `error` in destructors.

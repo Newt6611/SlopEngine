@@ -1,5 +1,7 @@
 #include "engine/renderer/image.h"
 
+#include "engine/core/logger.h"
+
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_WINDOWS_UTF8
@@ -8,7 +10,6 @@
 
 #include <memory>
 #include <span>
-#include <stdexcept>
 
 namespace slop {
 
@@ -20,8 +21,7 @@ Image load_image(const std::string& path) {
         stbi_load(path.c_str(), &width, &height, nullptr, STBI_rgb_alpha), stbi_image_free);
     if (!pixels) {
         const char* reason = stbi_failure_reason();
-        throw std::runtime_error("Cannot load image " + path + ": " +
-                                 (reason ? reason : "unknown image error"));
+        log::fatal("Cannot load image {}: {}", path, reason ? reason : "unknown image error");
     }
 
     const auto size = static_cast<std::size_t>(width) * height * STBI_rgb_alpha;

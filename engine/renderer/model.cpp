@@ -1,5 +1,6 @@
 #include "engine/renderer/model.h"
 
+#include "engine/core/logger.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/rhi/render_pass.h"
@@ -7,7 +8,6 @@
 #include <glm/matrix.hpp>
 
 #include <algorithm>
-#include <stdexcept>
 
 namespace slop {
 
@@ -18,13 +18,13 @@ Model::Model(Device& device, const ModelData& data)
     auto visit = [&](auto& self, std::size_t index, const glm::mat4& parent) -> void {
         const auto& node = data.nodes.at(index);
         if (visited[index]) {
-            throw std::invalid_argument("Model nodes must form a tree under each root");
+            log::fatal("Model nodes must form a tree under each root");
         }
         visited[index] = true;
         const auto transform = parent * node.local_transform;
         if (node.mesh_index) {
             if (*node.mesh_index >= data.meshes.size()) {
-                throw std::out_of_range("Invalid model mesh index");
+                log::fatal("Invalid model mesh index");
             }
             // A zero scale collapses the mesh and makes the normal matrix singular.
             const float determinant = glm::determinant(glm::mat3(transform));
@@ -40,12 +40,12 @@ Model::Model(Device& device, const ModelData& data)
         visit(visit, root, glm::mat4(1.0f));
     }
     if (instances_.empty()) {
-        throw std::invalid_argument("Model contains no mesh instances");
+        log::fatal("Model contains no mesh instances");
     }
 
     if (data.vertices.size() > UINT32_MAX / sizeof(Vertex) ||
         data.indices.size() > UINT32_MAX / sizeof(std::uint16_t)) {
-        throw std::length_error("Model exceeds the RHI buffer size limit");
+        log::fatal("Model exceeds the RHI buffer size limit");
     }
     for (const auto& mesh : meshes_) {
         if (mesh.vertex_count == 0 || mesh.vertex_count > 65536 ||
@@ -54,14 +54,14 @@ Model::Model(Device& device, const ModelData& data)
             mesh.index_offset > data.indices.size() ||
             mesh.index_count > data.indices.size() - mesh.index_offset ||
             mesh.index_count % 3 != 0 || mesh.primitives.empty()) {
-            throw std::invalid_argument("Invalid mesh range in model");
+            log::fatal("Invalid mesh range in model");
         }
         for (const auto& primitive : mesh.primitives) {
             if (primitive.index_count == 0 || primitive.index_count % 3 != 0 ||
                 primitive.first_index > mesh.index_count ||
                 primitive.index_count > mesh.index_count - primitive.first_index ||
                 primitive.material_index >= materials_.size()) {
-                throw std::invalid_argument("Invalid primitive range or material");
+                log::fatal("Invalid primitive range or material");
             }
         }
     }
@@ -76,12 +76,12 @@ void Model::queue_upload(UploadBatch& batch, const ModelData& data) const {
     const auto indices = std::span(data.indices);
     if (vertices.size_bytes() != vertex_buffer_->get_size() ||
         indices.size_bytes() != index_buffer_->get_size()) {
-        throw std::invalid_argument("Geometry must match the allocated model size");
+        log::fatal("Geometry must match the allocated model size");
     }
     for (const auto& mesh : meshes_) {
         const auto local_indices = indices.subspan(mesh.index_offset, mesh.index_count);
         if (std::ranges::max(local_indices) >= mesh.vertex_count) {
-            throw std::out_of_range("Mesh index exceeds the local vertex range");
+            log::fatal("Mesh index exceeds the local vertex range");
         }
     }
     batch.add(std::as_bytes(vertices), *vertex_buffer_);

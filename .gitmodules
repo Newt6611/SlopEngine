@@ -10,3 +10,6 @@
 [submodule "submodule/cgltf"]
 	path = submodule/cgltf
 	url = https://github.com/jkuhlmann/cgltf.git
+[submodule "submodule/spdlog"]
+	path = submodule/spdlog
+	url = https://github.com/gabime/spdlog.git

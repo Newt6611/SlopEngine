@@ -1,12 +1,10 @@
 #include "engine/rhi/sdl_shader.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_device.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
-
-#include <stdexcept>
-#include <string>
 
 namespace slop {
 
@@ -21,7 +19,7 @@ SDL_GPUShaderFormat to_sdl_format(ShaderFormat format) {
     case ShaderFormat::DXIL:
         return SDL_GPU_SHADERFORMAT_DXIL;
     }
-    throw std::invalid_argument("Unknown shader format");
+    log::fatal("Unknown shader format");
 }
 
 } // namespace
@@ -35,7 +33,7 @@ SDLShader::SDLShader(SDLDevice& device, ShaderStage stage, ShaderFormat format,
                      ShaderResources resources)
     : device_(device), stage_(stage) {
     if (!supports_format(device, format)) {
-        throw std::invalid_argument("Shader format unsupported by this GPU backend");
+        log::fatal("Shader format unsupported by this GPU backend");
     }
 
     SDL_GPUShaderCreateInfo info{};
@@ -50,8 +48,7 @@ SDLShader::SDLShader(SDLDevice& device, ShaderStage stage, ShaderFormat format,
 
     shader_ = SDL_CreateGPUShader(device_.get_native_device(), &info);
     if (!shader_) {
-        throw std::runtime_error(std::string("Failed to create shader ") + entry_point + ": " +
-                                 SDL_GetError());
+        log::fatal("Failed to create shader {}: {}", entry_point, SDL_GetError());
     }
 }
 

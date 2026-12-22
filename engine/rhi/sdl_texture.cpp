@@ -1,19 +1,17 @@
 #include "engine/rhi/sdl_texture.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_device.h"
 #include "engine/rhi/sdl_texture_format.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 
-#include <stdexcept>
-#include <string>
-
 namespace slop {
 
 SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), desc_(desc) {
     if (desc.width == 0 || desc.height == 0) {
-        throw std::invalid_argument("Texture dimensions must be positive");
+        log::fatal("Texture dimensions must be positive");
     }
 
     SDL_GPUTextureCreateInfo info{};
@@ -28,7 +26,7 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
     } else if (desc.format == TextureFormat::RGBA8_UNORM && desc.usage == TextureUsage::SAMPLED) {
         info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     } else {
-        throw std::invalid_argument("Incompatible texture format and usage");
+        log::fatal("Incompatible texture format and usage");
     }
     info.width = desc.width;
     info.height = desc.height;
@@ -38,7 +36,7 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
 
     texture_ = SDL_CreateGPUTexture(device_.get_native_device(), &info);
     if (!texture_) {
-        throw std::runtime_error(std::string("Texture creation failed: ") + SDL_GetError());
+        log::fatal("Texture creation failed: {}", SDL_GetError());
     }
 }
 

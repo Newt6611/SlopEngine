@@ -1,5 +1,6 @@
 #include "engine/rhi/sdl_device.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/sdl_command_buffer.h"
 #include "engine/rhi/sdl_graphics_pipeline.h"
 #include "engine/rhi/sdl_index_buffer.h"
@@ -15,9 +16,6 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 
-#include <stdexcept>
-#include <string>
-
 namespace slop {
 
 SDLDevice::SDLDevice() {
@@ -28,7 +26,7 @@ SDLDevice::SDLDevice() {
 
     device_ = SDL_CreateGPUDevice(formats, debug_mode, nullptr);
     if (!device_) {
-        throw std::runtime_error(std::string("GPU device creation failed: ") + SDL_GetError());
+        log::fatal("GPU device creation failed: {}", SDL_GetError());
     }
 }
 
@@ -37,7 +35,8 @@ SDLDevice::~SDLDevice() { SDL_DestroyGPUDevice(device_); }
 const char* SDLDevice::get_driver_name() const {
     const char* name = SDL_GetGPUDeviceDriver(device_);
     if (!name) {
-        throw std::runtime_error(std::string("GPU driver query failed: ") + SDL_GetError());
+        log::warn("GPU driver query failed: {}", SDL_GetError());
+        return "unknown";
     }
     return name;
 }
@@ -49,7 +48,7 @@ bool SDLDevice::supports_shader_format(ShaderFormat format) const {
 std::unique_ptr<Swapchain> SDLDevice::create_swapchain(Window& window) {
     auto* sdl_window = dynamic_cast<SDLWindow*>(&window);
     if (!sdl_window) {
-        throw std::invalid_argument("SDL swapchain requires an SDL window");
+        log::fatal("SDL swapchain requires an SDL window");
     }
     return std::make_unique<SDLSwapchain>(*this, *sdl_window);
 }

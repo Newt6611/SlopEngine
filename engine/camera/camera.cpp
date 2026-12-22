@@ -1,11 +1,11 @@
 #include "engine/camera/camera.h"
 
+#include "engine/core/logger.h"
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <numbers>
-#include <stdexcept>
 
 namespace slop {
 
@@ -14,14 +14,16 @@ void Camera::set_position(const glm::vec3& position) { position_ = position; }
 void Camera::set_rotation(const glm::quat& rotation) {
     const float length = glm::length(rotation);
     if (!std::isfinite(length) || length == 0.0f) {
-        throw std::invalid_argument("Camera rotation must be a finite, nonzero quaternion");
+        log::warn("Camera rotation must be a finite, nonzero quaternion");
+        return;
     }
     rotation_ = rotation / length;
 }
 
 void Camera::set_aspect_ratio(float aspect_ratio) {
     if (!std::isfinite(aspect_ratio) || aspect_ratio <= 0.0f) {
-        throw std::invalid_argument("Camera aspect ratio must be positive and finite");
+        log::warn("Camera aspect ratio must be positive and finite");
+        return;
     }
     aspect_ratio_ = aspect_ratio;
 }
@@ -29,7 +31,8 @@ void Camera::set_aspect_ratio(float aspect_ratio) {
 void Camera::set_perspective(float vertical_fov_radians, float near_plane, float far_plane) {
     if (!(vertical_fov_radians > 0.0f && vertical_fov_radians < std::numbers::pi_v<float> &&
           near_plane > 0.0f && far_plane > near_plane && std::isfinite(far_plane))) {
-        throw std::invalid_argument("Invalid perspective field of view or clipping planes");
+        log::warn("Invalid perspective field of view or clipping planes");
+        return;
     }
     projection_type_ = ProjectionType::PERSPECTIVE;
     vertical_fov_ = vertical_fov_radians;
@@ -40,7 +43,8 @@ void Camera::set_perspective(float vertical_fov_radians, float near_plane, float
 void Camera::set_orthographic(float vertical_size, float near_plane, float far_plane) {
     if (!std::isfinite(vertical_size) || vertical_size <= 0.0f || !std::isfinite(near_plane) ||
         !std::isfinite(far_plane) || !(far_plane > near_plane)) {
-        throw std::invalid_argument("Invalid orthographic size or clipping planes");
+        log::warn("Invalid orthographic size or clipping planes");
+        return;
     }
     projection_type_ = ProjectionType::ORTHOGRAPHIC;
     vertical_size_ = vertical_size;

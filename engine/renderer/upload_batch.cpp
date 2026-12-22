@@ -1,23 +1,23 @@
 #include "engine/renderer/upload_batch.h"
 
+#include "engine/core/logger.h"
 #include "engine/rhi/copy_pass.h"
 #include "engine/rhi/device.h"
 
 #include <cstring>
-#include <stdexcept>
 
 namespace slop {
 
 void UploadBatch::add(std::span<const std::byte> data, const VertexBuffer& destination) {
     if (data.size() != destination.get_size()) {
-        throw std::invalid_argument("Vertex upload must fill the destination buffer");
+        log::fatal("Vertex upload must fill the destination buffer");
     }
     append(data, &destination);
 }
 
 void UploadBatch::add(std::span<const std::byte> data, const IndexBuffer& destination) {
     if (data.size() != destination.get_size()) {
-        throw std::invalid_argument("Index upload must fill the destination buffer");
+        log::fatal("Index upload must fill the destination buffer");
     }
     append(data, &destination);
 }
@@ -26,7 +26,7 @@ void UploadBatch::add(std::span<const std::byte> data, const Texture& destinatio
     const auto pixels = std::uint64_t{destination.get_width()} * destination.get_height();
     if (destination.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
         data.size() != pixels * 4) {
-        throw std::invalid_argument("Expected tightly packed RGBA8 pixels");
+        log::fatal("Expected tightly packed RGBA8 pixels");
     }
     append(data, &destination);
 }
@@ -35,7 +35,7 @@ void UploadBatch::append(std::span<const std::byte> data, Destination destinatio
     // A triangle's three uint16 indices occupy six bytes. Align the next copy to four.
     const auto offset = (std::uint64_t{size_} + 3) / 4 * 4;
     if (data.empty() || offset > UINT32_MAX || data.size() > UINT32_MAX - offset) {
-        throw std::length_error("Empty upload or transfer buffer size limit exceeded");
+        log::fatal("Empty upload or transfer buffer size limit exceeded");
     }
     copies_.push_back({data, static_cast<std::uint32_t>(offset), destination});
     size_ = static_cast<std::uint32_t>(offset + data.size());
