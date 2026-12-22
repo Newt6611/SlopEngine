@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES CXX)
 
-foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt stb/stb_image.h)
+foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt stb/stb_image.h cgltf/cgltf.h)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
         message(FATAL_ERROR "Missing submodule/${dependency}. Run git submodule update --init --recursive")
     endif()
@@ -17,6 +17,9 @@ add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
 
 add_library(stb_image INTERFACE)
 target_include_directories(stb_image SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/stb")
+
+add_library(cgltf INTERFACE)
+target_include_directories(cgltf SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/cgltf")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

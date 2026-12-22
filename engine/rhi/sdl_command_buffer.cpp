@@ -1,13 +1,11 @@
 #include "engine/rhi/sdl_command_buffer.h"
 
+#include "engine/rhi/sdl_copy_pass.h"
 #include "engine/rhi/sdl_device.h"
-#include "engine/rhi/sdl_index_buffer.h"
 #include "engine/rhi/sdl_render_pass.h"
 #include "engine/rhi/sdl_resource.h"
 #include "engine/rhi/sdl_swapchain.h"
 #include "engine/rhi/sdl_texture.h"
-#include "engine/rhi/sdl_transfer_buffer.h"
-#include "engine/rhi/sdl_vertex_buffer.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
@@ -66,75 +64,15 @@ SDLCommandBuffer::~SDLCommandBuffer() {
     }
 }
 
-void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source,
-                                        const VertexBuffer& destination) {
-    const auto& buffer = sdl_resource<SDLVertexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(),
-                     buffer.get_size());
-}
-
-void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source,
-                                        const IndexBuffer& destination) {
-    const auto& buffer = sdl_resource<SDLIndexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(),
-                     buffer.get_size());
-}
-
-void SDLCommandBuffer::upload_to_buffer(const SDLTransferBuffer& source, SDL_GPUBuffer* destination,
-                                        std::uint32_t size) {
+std::unique_ptr<CopyPass> SDLCommandBuffer::begin_copy_pass() {
     if (!command_buffer_ || pass_active_) {
         throw std::logic_error("Cannot begin a copy pass on this command buffer");
     }
-    if (source.get_size() != size) {
-        throw std::invalid_argument("Upload size must match the destination buffer");
-    }
-
-    SDL_GPUTransferBufferLocation from{};
-    from.transfer_buffer = source.get_native_buffer();
-    SDL_GPUBufferRegion to{};
-    to.buffer = destination;
-    to.size = source.get_size();
-
-    auto* pass = SDL_BeginGPUCopyPass(command_buffer_);
-    if (!pass) {
-        throw std::runtime_error(std::string("Copy pass creation failed: ") + SDL_GetError());
-    }
-    SDL_UploadToGPUBuffer(pass, &from, &to, false);
-    SDL_EndGPUCopyPass(pass);
-}
-
-void SDLCommandBuffer::upload_to_texture(const TransferBuffer& source, const Texture& destination) {
-    if (!command_buffer_ || pass_active_) {
-        throw std::logic_error("Cannot begin a copy pass on this command buffer");
-    }
-    const auto& texture = sdl_resource<SDLTexture>(destination, device_);
-    const auto& transfer = sdl_resource<SDLTransferBuffer>(source, device_);
-    const auto pixels = std::uint64_t{texture.get_width()} * texture.get_height();
-    if (texture.get_usage() != TextureUsage::SAMPLED ||
-        texture.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
-        transfer.get_size() != pixels * 4) {
-        throw std::invalid_argument(
-            "Expected one tightly packed RGBA8 image for a sampled texture");
-    }
-
-    SDL_GPUTextureTransferInfo from{};
-    from.transfer_buffer = transfer.get_native_buffer();
-    SDL_GPUTextureRegion to{};
-    to.texture = texture.get_native_texture();
-    to.w = texture.get_width();
-    to.h = texture.get_height();
-    to.d = 1;
-
-    auto* pass = SDL_BeginGPUCopyPass(command_buffer_);
-    if (!pass) {
-        throw std::runtime_error(std::string("Copy pass creation failed: ") + SDL_GetError());
-    }
-    SDL_UploadToGPUTexture(pass, &from, &to, false);
-    SDL_EndGPUCopyPass(pass);
+    return std::make_unique<SDLCopyPass>(device_, command_buffer_, pass_active_);
 }
 
 TextureSize SDLCommandBuffer::acquire_swapchain_texture(const Swapchain& swapchain) {
-    if (!command_buffer_ || swapchain_texture_) {
+    if (!command_buffer_ || pass_active_ || swapchain_texture_) {
         throw std::logic_error("Expected a fresh command buffer for swapchain acquisition");
     }
 
@@ -193,12 +131,24 @@ void SDLCommandBuffer::push_vertex_uniform_data(std::uint32_t slot,
                                  static_cast<Uint32>(data.size_bytes()));
 }
 
+void SDLCommandBuffer::push_fragment_uniform_data(std::uint32_t slot,
+                                                  std::span<const std::byte> data) {
+    if (!command_buffer_) {
+        throw std::logic_error("Command buffer already submitted");
+    }
+    if (data.empty() || data.size_bytes() > UINT32_MAX) {
+        throw std::invalid_argument("Invalid fragment uniform data size");
+    }
+    SDL_PushGPUFragmentUniformData(command_buffer_, slot, data.data(),
+                                   static_cast<Uint32>(data.size_bytes()));
+}
+
 void SDLCommandBuffer::submit() {
     if (!command_buffer_) {
         throw std::logic_error("Command buffer already submitted");
     }
     if (pass_active_) {
-        throw std::logic_error("End the render pass before submission");
+        throw std::logic_error("End the active pass before submission");
     }
 
     const bool submitted = SDL_SubmitGPUCommandBuffer(command_buffer_);

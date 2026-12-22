@@ -1,6 +1,11 @@
 add_library(engine STATIC
     renderer/material.h
     renderer/material.cpp
+    renderer/model.h
+    renderer/model.cpp
+    renderer/mesh_data.h
+    renderer/gltf.h
+    renderer/gltf.cpp
     renderer/mesh.h
     renderer/mesh.cpp
     renderer/image.h
@@ -26,6 +31,9 @@ add_library(engine STATIC
     rhi/sdl_texture.h
     rhi/sdl_texture.cpp
     rhi/sdl_texture_format.h
+    rhi/copy_pass.h
+    rhi/sdl_copy_pass.h
+    rhi/sdl_copy_pass.cpp
     rhi/command_buffer.h
     rhi/sdl_command_buffer.h
     rhi/sdl_command_buffer.cpp
@@ -50,5 +58,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm PRIVATE SDL3::SDL3-static stb_image)
+target_link_libraries(engine PUBLIC glm::glm PRIVATE SDL3::SDL3-static stb_image cgltf)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

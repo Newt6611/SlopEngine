@@ -16,7 +16,7 @@ struct VertexOutput {
 // SDL GPU reserves space1 for vertex uniform buffers.
 cbuffer TransformUniform : register(b0, space1) {
     column_major float4x4 transform;
-    column_major float4x4 model;
+    column_major float4x4 normal_transform;
     uint show_normals;
 };
 
@@ -25,8 +25,7 @@ VertexOutput vertex_main(VertexInput input) {
     output.position = mul(transform, float4(input.position, 1.0f));
     output.color = input.color;
     output.uv = input.uv;
-    // This model only rotates. Non-uniform scale would require the inverse transpose.
-    output.world_normal = mul((float3x3)model, input.normal);
+    output.world_normal = normalize(mul((float3x3)normal_transform, input.normal));
     output.show_normals = show_normals;
     return output;
 }
@@ -50,6 +49,10 @@ Texture2D<float4> detail_texture : register(t1, space2);
 #endif
 SamplerState detail_sampler : register(s1, space2);
 
+cbuffer MaterialUniform : register(b0, space3) {
+    float4 base_color_factor;
+};
+
 float4 fragment_main(VertexOutput input) : SV_Target0 {
     if (input.show_normals != 0) {
         float3 normal = normalize(input.world_normal);
@@ -58,5 +61,5 @@ float4 fragment_main(VertexOutput input) : SV_Target0 {
 
     float4 base = base_texture.Sample(base_sampler, input.uv);
     float4 detail = detail_texture.Sample(detail_sampler, input.uv);
-    return base * detail * float4(input.color, 1.0f);
+    return float4(base.rgb * detail.rgb * input.color * base_color_factor.rgb, 1.0f);
 }

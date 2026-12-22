@@ -30,7 +30,7 @@ public:
     void bind_fragment_samplers(std::uint32_t first_slot,
                                 std::span<const TextureBinding> bindings) override;
     void draw(std::uint32_t vertex_count) override;
-    void draw_indexed(std::uint32_t index_count) override;
+    void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) override;
 
 private:
     SDLDevice& device_;

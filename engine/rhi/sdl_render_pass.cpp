@@ -92,14 +92,14 @@ void SDLRenderPass::draw(std::uint32_t vertex_count) {
     SDL_DrawGPUPrimitives(pass_, vertex_count, 1, 0, 0);
 }
 
-void SDLRenderPass::draw_indexed(std::uint32_t index_count) {
+void SDLRenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t first_index) {
     if (vertex_stride_ == 0 || bound_vertex_bytes_ < vertex_stride_ || bound_index_count_ == 0) {
         throw std::logic_error("Bind a pipeline, vertex buffer and index buffer before drawing");
     }
-    if (index_count > bound_index_count_) {
+    if (first_index > bound_index_count_ || index_count > bound_index_count_ - first_index) {
         throw std::logic_error("Draw requires more indices than are bound");
     }
-    SDL_DrawGPUIndexedPrimitives(pass_, index_count, 1, 0, 0, 0);
+    SDL_DrawGPUIndexedPrimitives(pass_, index_count, 1, first_index, 0, 0);
 }
 
 } // namespace slop

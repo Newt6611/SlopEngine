@@ -1,11 +1,8 @@
 #pragma once
 
-#include "engine/rhi/graphics_pipeline.h"
+#include "engine/renderer/mesh_data.h"
 #include "engine/rhi/index_buffer.h"
 #include "engine/rhi/vertex_buffer.h"
-
-#include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -14,34 +11,26 @@
 
 namespace slop {
 
-class CommandBuffer;
+class CopyPass;
 class Device;
 class RenderPass;
 
-struct Vertex {
-    glm::vec3 position;
-    glm::vec3 color;
-    glm::vec2 uv;
-    glm::vec3 normal;
-
-    [[nodiscard]] static VertexLayout get_layout();
-};
-
 class Mesh final {
 public:
-    Mesh(Device& device, std::size_t vertex_count, std::size_t index_count);
+    Mesh(Device& device, const MeshData& data);
 
-    // Record the initial geometry copy before drawing. The caller submits the commands.
-    void upload(CommandBuffer& commands, std::span<const Vertex> vertices,
+    // Record the initial geometry copy before drawing. The caller submits the command buffer.
+    void upload(CopyPass& pass, std::span<const Vertex> vertices,
                 std::span<const std::uint16_t> indices);
 
-    void draw(RenderPass& pass) const;
+    void bind(RenderPass& pass) const;
+    [[nodiscard]] std::span<const Primitive> get_primitives() const { return primitives_; }
 
 private:
     Device& device_;
     std::unique_ptr<VertexBuffer> vertex_buffer_;
     std::unique_ptr<IndexBuffer> index_buffer_;
-    std::uint32_t index_count_;
+    std::vector<Primitive> primitives_;
 };
 
 } // namespace slop

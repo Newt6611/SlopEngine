@@ -12,20 +12,26 @@ if(CMAKE_CONFIGURATION_TYPES)
 endif()
 set(shader_dir "${output_dir}/shaders")
 
-set(checker "${CMAKE_CURRENT_SOURCE_DIR}/textures/checker.png")
-add_custom_command(
-    OUTPUT "${output_dir}/textures/checker.png"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/textures"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${checker}" "${output_dir}/textures/checker.png"
-    DEPENDS "${checker}"
-    VERBATIM
-)
-add_custom_target(cube_texture DEPENDS "${output_dir}/textures/checker.png")
-add_dependencies(sandbox cube_texture)
+set(asset_outputs)
+foreach(asset IN ITEMS textures/checker.png models/assembly.glb)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+    set(output "${output_dir}/${asset}")
+    get_filename_component(directory "${asset}" DIRECTORY)
+    add_custom_command(
+        OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/${directory}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${source}" "${output}"
+        DEPENDS "${source}"
+        VERBATIM
+    )
+    list(APPEND asset_outputs "${output}")
+endforeach()
+add_custom_target(sandbox_assets DEPENDS ${asset_outputs})
+add_dependencies(sandbox sandbox_assets)
 
-function(compile_cube_shader stage profile entry_point)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cube.hlsl")
-    set(output "${shader_dir}/cube.${stage}")
+function(compile_mesh_shader stage profile entry_point)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.hlsl")
+    set(output "${shader_dir}/mesh.${stage}")
 
     # Vulkan consumes SPIR-V directly. On Metal it is the input to SPIRV-Cross.
     add_custom_command(
@@ -59,9 +65,9 @@ function(compile_cube_shader stage profile entry_point)
         list(APPEND outputs "${output}.dxil")
     endif()
 
-    add_custom_target(cube_${stage} DEPENDS ${outputs})
-    add_dependencies(sandbox cube_${stage})
+    add_custom_target(mesh_${stage} DEPENDS ${outputs})
+    add_dependencies(sandbox mesh_${stage})
 endfunction()
 
-compile_cube_shader(vert vs_6_0 vertex_main)
-compile_cube_shader(frag ps_6_0 fragment_main)
+compile_mesh_shader(vert vs_6_0 vertex_main)
+compile_mesh_shader(frag ps_6_0 fragment_main)
