@@ -6,10 +6,22 @@ if(APPLE)
     find_program(spirv_cross_executable NAMES spirv-cross HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
 endif()
 
-set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
-    set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/shaders")
+    set(output_dir "${output_dir}/$<CONFIG>")
 endif()
+set(shader_dir "${output_dir}/shaders")
+
+set(checker "${CMAKE_CURRENT_SOURCE_DIR}/textures/checker.png")
+add_custom_command(
+    OUTPUT "${output_dir}/textures/checker.png"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/textures"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${checker}" "${output_dir}/textures/checker.png"
+    DEPENDS "${checker}"
+    VERBATIM
+)
+add_custom_target(cube_texture DEPENDS "${output_dir}/textures/checker.png")
+add_dependencies(sandbox cube_texture)
 
 function(compile_cube_shader stage profile entry_point)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cube.hlsl")

@@ -1,4 +1,5 @@
 #include "engine/camera/camera.h"
+#include "engine/renderer/image.h"
 #include "engine/renderer/mesh.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
@@ -15,7 +16,6 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -71,22 +71,6 @@ constexpr std::uint16_t indices[] = {
 };
 static_assert(std::ranges::max(indices) < std::size(vertices));
 
-constexpr std::uint32_t checker_size = 8;
-
-constexpr auto make_checkerboard() {
-    using Texel = std::array<std::uint8_t, 4>;
-    constexpr Texel light{255, 255, 255, 255};
-    constexpr Texel dark{55, 55, 55, 255};
-    std::array<Texel, checker_size * checker_size> pixels{};
-    for (std::uint32_t y = 0; y < checker_size; ++y) {
-        for (std::uint32_t x = 0; x < checker_size; ++x) {
-            pixels[y * checker_size + x] = (x + y) % 2 == 0 ? light : dark;
-        }
-    }
-    pixels[0] = {255, 0, 0, 255}; // Mark the UV origin.
-    return pixels;
-}
-
 constexpr glm::vec3 initial_camera_position{0.0f, 0.0f, 2.0f};
 
 void update_camera(slop::Camera& camera, float seconds, bool& projection_key_down) {
@@ -126,16 +110,20 @@ void update_camera(slop::Camera& camera, float seconds, bool& projection_key_dow
 
 constexpr auto depth_format = slop::TextureFormat::DEPTH16_UNORM;
 
-std::unique_ptr<slop::Shader> load_cube_shader(slop::Device& device, slop::ShaderStage stage,
-                                               slop::ShaderFormat format, const char* extension) {
-    const bool vertex = stage == slop::ShaderStage::VERTEX;
+std::string asset_path(const std::string& relative_path) {
     const char* base_path = SDL_GetBasePath();
     if (!base_path) {
         throw std::runtime_error(std::string("Cannot locate sandbox: ") + SDL_GetError());
     }
 
+    return base_path + relative_path;
+}
+
+std::unique_ptr<slop::Shader> load_cube_shader(slop::Device& device, slop::ShaderStage stage,
+                                               slop::ShaderFormat format, const char* extension) {
+    const bool vertex = stage == slop::ShaderStage::VERTEX;
     const std::string path =
-        std::string(base_path) + "shaders/cube." + (vertex ? "vert." : "frag.") + extension;
+        asset_path(std::string("shaders/cube.") + (vertex ? "vert." : "frag.") + extension);
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
     if (!file) {
@@ -184,7 +172,7 @@ std::unique_ptr<slop::GraphicsPipeline> create_cube_pipeline(slop::Device& devic
 
 } // namespace
 
-int main(int, char**) {
+int main(int argc, char** argv) {
     try {
         slop::SDLWindow window({
             .title = "Slop Engine",
@@ -198,24 +186,29 @@ int main(int, char**) {
         std::unique_ptr<slop::Texture> depth_texture;
         const auto pipeline = create_cube_pipeline(*device, *swapchain);
 
-        auto checker = device->create_texture({
-            .width = checker_size,
-            .height = checker_size,
-            .format = slop::TextureFormat::RGBA8_UNORM,
-            .usage = slop::TextureUsage::SAMPLED,
-        });
+        slop::Mesh cube(*device, std::size(vertices), std::size(indices));
+        std::unique_ptr<slop::Texture> cube_texture;
+        {
+            const std::string path = argc > 1 ? argv[1] : asset_path("textures/checker.png");
+            const auto image = slop::load_image(path);
+            cube_texture = device->create_texture({
+                .width = image.width,
+                .height = image.height,
+                .format = slop::TextureFormat::RGBA8_UNORM,
+                .usage = slop::TextureUsage::SAMPLED,
+            });
+
+            auto pixel_data = device->create_transfer_buffer(image.pixels);
+            auto upload = device->create_command_buffer();
+            cube.upload(*upload, vertices, indices);
+            upload->upload_to_texture(*pixel_data, *cube_texture);
+            upload->submit();
+        }
+
         auto sampler = device->create_sampler({
             .filter = slop::Filter::NEAREST,
             .address_mode = slop::AddressMode::CLAMP_TO_EDGE,
         });
-        const slop::Mesh cube(*device, vertices, indices);
-        {
-            constexpr auto pixels = make_checkerboard();
-            auto texture_data = device->create_transfer_buffer(std::as_bytes(std::span{pixels}));
-            auto upload = device->create_command_buffer();
-            upload->upload_to_texture(*texture_data, *checker);
-            upload->submit();
-        }
 
         constexpr slop::ColorAttachment background{
             .load_op = slop::LoadOp::CLEAR,
@@ -260,7 +253,7 @@ int main(int, char**) {
                 auto pass = command_buffer->begin_render_pass(
                     background, slop::DepthAttachment{.texture = *depth_texture});
                 pass->bind_graphics_pipeline(*pipeline);
-                pass->bind_fragment_sampler(0, *checker, *sampler);
+                pass->bind_fragment_sampler(0, *cube_texture, *sampler);
 
                 camera.set_aspect_ratio(pass->get_aspect_ratio());
                 const auto model = glm::rotate(tilt, angle, glm::vec3{0.0f, 1.0f, 0.0f});

@@ -38,7 +38,7 @@ SDLTransferBuffer::SDLTransferBuffer(SDLDevice& device, std::span<const std::byt
 }
 
 SDLTransferBuffer::~SDLTransferBuffer() {
-    // SDL defers destruction until the submitted copy no longer uses this buffer.
+    // SDL retains the native buffer for recorded copies, even before submission.
     SDL_ReleaseGPUTransferBuffer(device_.get_native_device(), buffer_);
 }
 

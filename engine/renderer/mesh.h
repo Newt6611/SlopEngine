@@ -7,12 +7,14 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 
 namespace slop {
 
+class CommandBuffer;
 class Device;
 class RenderPass;
 
@@ -26,11 +28,16 @@ struct Vertex {
 
 class Mesh final {
 public:
-    Mesh(Device& device, std::span<const Vertex> vertices, std::span<const std::uint16_t> indices);
+    Mesh(Device& device, std::size_t vertex_count, std::size_t index_count);
+
+    // Record the initial geometry copy before drawing. The caller submits the commands.
+    void upload(CommandBuffer& commands, std::span<const Vertex> vertices,
+                std::span<const std::uint16_t> indices);
 
     void draw(RenderPass& pass) const;
 
 private:
+    Device& device_;
     std::unique_ptr<VertexBuffer> vertex_buffer_;
     std::unique_ptr<IndexBuffer> index_buffer_;
     std::uint32_t index_count_;

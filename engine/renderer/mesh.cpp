@@ -21,28 +21,35 @@ VertexLayout Vertex::get_layout() {
     return {sizeof(Vertex), attributes};
 }
 
-Mesh::Mesh(Device& device, std::span<const Vertex> vertices,
-           std::span<const std::uint16_t> indices) {
-    if (vertices.empty() || indices.empty() || indices.size() % 3 != 0) {
+Mesh::Mesh(Device& device, std::size_t vertex_count, std::size_t index_count) : device_(device) {
+    if (vertex_count == 0 || index_count == 0 || index_count % 3 != 0) {
         throw std::invalid_argument("Mesh requires vertices and complete indexed triangles");
     }
-    if (vertices.size_bytes() > UINT32_MAX || indices.size_bytes() > UINT32_MAX) {
+    if (vertex_count > UINT32_MAX / sizeof(Vertex) ||
+        index_count > UINT32_MAX / sizeof(std::uint16_t)) {
         throw std::length_error("Mesh exceeds the RHI buffer size limit");
+    }
+
+    index_count_ = static_cast<std::uint32_t>(index_count);
+    vertex_buffer_ =
+        device.create_vertex_buffer(static_cast<std::uint32_t>(vertex_count * sizeof(Vertex)));
+    index_buffer_ =
+        device.create_index_buffer(static_cast<std::uint32_t>(index_count * sizeof(std::uint16_t)));
+}
+
+void Mesh::upload(CommandBuffer& commands, std::span<const Vertex> vertices,
+                  std::span<const std::uint16_t> indices) {
+    if (vertices.size_bytes() != vertex_buffer_->get_size() || indices.size() != index_count_) {
+        throw std::invalid_argument("Geometry must match the allocated mesh size");
     }
     if (std::ranges::max(indices) >= vertices.size()) {
         throw std::out_of_range("Mesh index exceeds the vertex range");
     }
 
-    index_count_ = static_cast<std::uint32_t>(indices.size());
-    vertex_buffer_ = device.create_vertex_buffer(static_cast<std::uint32_t>(vertices.size_bytes()));
-    index_buffer_ = device.create_index_buffer(static_cast<std::uint32_t>(indices.size_bytes()));
-
-    auto vertex_data = device.create_transfer_buffer(std::as_bytes(vertices));
-    auto index_data = device.create_transfer_buffer(std::as_bytes(indices));
-    auto upload = device.create_command_buffer();
-    upload->upload_to_buffer(*vertex_data, *vertex_buffer_);
-    upload->upload_to_buffer(*index_data, *index_buffer_);
-    upload->submit();
+    auto vertex_data = device_.create_transfer_buffer(std::as_bytes(vertices));
+    auto index_data = device_.create_transfer_buffer(std::as_bytes(indices));
+    commands.upload_to_buffer(*vertex_data, *vertex_buffer_);
+    commands.upload_to_buffer(*index_data, *index_buffer_);
 }
 
 void Mesh::draw(RenderPass& pass) const {

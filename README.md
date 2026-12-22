@@ -57,6 +57,25 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
+## Load a texture
+
+By default, CMake copies `sandbox/textures/checker.png` into the
+`textures/` directory beside the executable. To try a different PNG or
+JPEG without rebuilding, pass a path relative to your working directory
+or an absolute path.
+
+```sh
+./build/sandbox/sandbox "/path/to/photo.jpg"
+```
+
+`slop::load_image()` decodes PNG or JPEG into an `Image` containing width,
+height and tightly packed RGBA8 bytes. It needs no GPU device.
+The sandbox creates the sampled texture and schedules the upload.
+The cube maps the full image to each square face, so a non-square image
+will stretch. Its vertex colors tint the texture. To see the image colors
+alone, return `checker.Sample(checker_sampler, input.uv)` from
+`fragment_main` and rebuild.
+
 ## Cube shaders
 
 Edit `sandbox/shaders/cube.hlsl` and rebuild the sandbox. CMake compiles
@@ -88,9 +107,12 @@ when uploading, binding or drawing.
    and loads the matching vertex and fragment files. `Vertex::get_layout()`
    describes position, color and UV at offsets 0, 12 and 24 in a 32-byte vertex.
 2. Each face has four vertices so it can span the entire UV range.
-   `slop::Mesh` in `engine/renderer/mesh.h` uploads 24 vertices (768 bytes)
-   and 36 16-bit indices (72 bytes) once and owns both GPU buffers.
-   The sandbox uploads the RGBA8 checkerboard (256 bytes) separately.
+   The mesh allocates buffers for 24 vertices (768 bytes) and 36 16-bit
+   indices (72 bytes). Before the first draw, the sandbox records both
+   copies with `Mesh::upload()` and the texture copy with `upload_to_texture()`
+   in one command buffer. A single `submit()` queues all three copies.
+   The CPU image can be released once its bytes have been copied to the
+   transfer buffer. The mesh and texture stay alive across frames.
 3. Each frame, the command buffer acquires the swapchain image. When the
    pixel dimensions change, the sandbox recreates the depth texture.
    A minimized window with no drawable image skips the pass.

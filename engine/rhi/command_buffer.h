@@ -19,6 +19,7 @@ class CommandBuffer {
 public:
     virtual ~CommandBuffer() = default;
 
+    // Backends must keep recorded copies valid after the source wrapper leaves scope.
     virtual void upload_to_buffer(const TransferBuffer& source,
                                   const VertexBuffer& destination) = 0;
     virtual void upload_to_buffer(const TransferBuffer& source, const IndexBuffer& destination) = 0;
