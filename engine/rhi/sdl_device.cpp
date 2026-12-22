@@ -42,43 +42,54 @@ const char* SDLDevice::get_driver_name() const {
 }
 
 bool SDLDevice::supports_shader_format(ShaderFormat format) const {
-return SDLShader::supports_format(*this, format);
+    return SDLShader::supports_format(*this, format);
 }
 
 std::unique_ptr<Swapchain> SDLDevice::create_swapchain(Window& window) {
-auto* sdl_window = dynamic_cast<SDLWindow*>(&window);
- if (!sdl_window) {
- throw std::invalid_argument("SDL swapchain requires an SDL window");
- }
- return std::make_unique<SDLSwapchain>(*this, *sdl_window);
+    auto* sdl_window = dynamic_cast<SDLWindow*>(&window);
+    if (!sdl_window) {
+        throw std::invalid_argument("SDL swapchain requires an SDL window");
+    }
+    return std::make_unique<SDLSwapchain>(*this, *sdl_window);
 }
 
 std::unique_ptr<Texture> SDLDevice::create_texture(TextureDesc desc) {
-return std::make_unique<SDLTexture>(*this, desc);
+    return std::make_unique<SDLTexture>(*this, desc);
 }
 
 std::unique_ptr<VertexBuffer> SDLDevice::create_vertex_buffer(std::uint32_t size) {
-return std::make_unique<SDLVertexBuffer>(*this, size);
+    return std::make_unique<SDLVertexBuffer>(*this, size);
 }
 
 std::unique_ptr<IndexBuffer> SDLDevice::create_index_buffer(std::uint32_t size) {
-return std::make_unique<SDLIndexBuffer>(*this, size);
+    return std::make_unique<SDLIndexBuffer>(*this, size);
 }
 
 std::unique_ptr<TransferBuffer> SDLDevice::create_transfer_buffer(std::span<const std::byte> data) {
-return std::make_unique<SDLTransferBuffer>(*this, data);
+    return std::make_unique<SDLTransferBuffer>(*this, data);
 }
 
-std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat format, std::span<const std::uint8_t> code, const char* entry_point, std::uint32_t uniform_buffer_count) {
-return std::make_unique<SDLShader>(*this, stage, format, code, entry_point, uniform_buffer_count);
+std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat format,
+                                                 std::span<const std::uint8_t> code,
+                                                 const char* entry_point,
+                                                 std::uint32_t uniform_buffer_count) {
+    return std::make_unique<SDLShader>(*this, stage, format, code, entry_point,
+                                       uniform_buffer_count);
 }
 
-std::unique_ptr<GraphicsPipeline> SDLDevice::create_graphics_pipeline(const Swapchain& swapchain, const Shader& vertex_shader, const Shader& fragment_shader, VertexLayout layout, TextureFormat depth_format) {
-return std::make_unique<SDLGraphicsPipeline>(*this, sdl_resource<SDLSwapchain>(swapchain, *this), sdl_resource<SDLShader>(vertex_shader, *this), sdl_resource<SDLShader>(fragment_shader, *this), layout, depth_format);
+std::unique_ptr<GraphicsPipeline> SDLDevice::create_graphics_pipeline(const Swapchain& swapchain,
+                                                                      const Shader& vertex_shader,
+                                                                      const Shader& fragment_shader,
+                                                                      VertexLayout layout,
+                                                                      TextureFormat depth_format) {
+    return std::make_unique<SDLGraphicsPipeline>(
+        *this, sdl_resource<SDLSwapchain>(swapchain, *this),
+        sdl_resource<SDLShader>(vertex_shader, *this),
+        sdl_resource<SDLShader>(fragment_shader, *this), layout, depth_format);
 }
 
 std::unique_ptr<CommandBuffer> SDLDevice::create_command_buffer() {
-return std::make_unique<SDLCommandBuffer>(*this);
+    return std::make_unique<SDLCommandBuffer>(*this);
 }
 
 } // namespace slop

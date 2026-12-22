@@ -14,8 +14,13 @@
 
 namespace slop {
 
-SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, const SDL_GPUColorTargetInfo& color_target, const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active, float aspect_ratio)
-    : device_(device), pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, &depth_target)), pass_active_(pass_active), aspect_ratio_(aspect_ratio) {
+SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
+                             const SDL_GPUColorTargetInfo& color_target,
+                             const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active,
+                             float aspect_ratio)
+    : device_(device),
+      pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, &depth_target)),
+      pass_active_(pass_active), aspect_ratio_(aspect_ratio) {
     if (!pass_) {
         throw std::runtime_error(std::string("Render pass creation failed: ") + SDL_GetError());
     }

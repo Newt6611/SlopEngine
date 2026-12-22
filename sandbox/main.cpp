@@ -1,13 +1,5 @@
 #include "engine/camera/camera.h"
-#include "engine/rhi/sdl_command_buffer.h"
-#include "engine/rhi/sdl_device.h"
-#include "engine/rhi/sdl_graphics_pipeline.h"
-#include "engine/rhi/sdl_index_buffer.h"
-#include "engine/rhi/sdl_shader.h"
-#include "engine/rhi/sdl_swapchain.h"
-#include "engine/rhi/sdl_texture.h"
-#include "engine/rhi/sdl_transfer_buffer.h"
-#include "engine/rhi/sdl_vertex_buffer.h"
+#include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_error.h>
@@ -31,7 +23,6 @@
 #include <iterator>
 #include <memory>
 #include <numbers>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -101,12 +92,12 @@ void update_camera(slop::Camera& camera, float seconds, bool& projection_key_dow
 
 constexpr auto depth_format = slop::TextureFormat::DEPTH16_UNORM;
 
-std::optional<slop::SDLGraphicsPipeline>
-create_triangle_pipeline(slop::SDLDevice& device, const slop::SDLSwapchain& swapchain) {
+std::unique_ptr<slop::GraphicsPipeline> create_triangle_pipeline(slop::Device& device,
+                                                                 const slop::Swapchain& swapchain) {
     constexpr auto format = slop::ShaderFormat::MSL;
-    if (!slop::SDLShader::supports_format(device, format)) {
+    if (!device.supports_shader_format(format)) {
         std::puts("MSL unavailable. Running the clear pass only.");
-        return std::nullopt;
+        return nullptr;
     }
 
     const char* base_path = SDL_GetBasePath();
@@ -122,17 +113,17 @@ create_triangle_pipeline(slop::SDLDevice& device, const slop::SDLSwapchain& swap
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    slop::SDLShader vertex_shader(device, slop::ShaderStage::VERTEX, format, code, "vertex_main",
-                                  1);
-    slop::SDLShader fragment_shader(device, slop::ShaderStage::FRAGMENT, format, code,
-                                    "fragment_main");
+    auto vertex_shader =
+        device.create_shader(slop::ShaderStage::VERTEX, format, code, "vertex_main", 1);
+    auto fragment_shader =
+        device.create_shader(slop::ShaderStage::FRAGMENT, format, code, "fragment_main");
     constexpr slop::VertexAttribute attributes[] = {
         {0, slop::VertexFormat::FLOAT2, offsetof(Vertex, position)},
         {1, slop::VertexFormat::FLOAT3, offsetof(Vertex, color)},
     };
     const slop::VertexLayout layout{sizeof(Vertex), attributes};
-    return std::optional<slop::SDLGraphicsPipeline>(std::in_place, device, swapchain, vertex_shader,
-                                                    fragment_shader, layout, depth_format);
+    return device.create_graphics_pipeline(swapchain, *vertex_shader, *fragment_shader, layout,
+                                           depth_format);
 }
 
 } // namespace
@@ -145,23 +136,23 @@ int main(int, char**) {
             .height = 720,
             .resizable = true,
         });
-        slop::SDLDevice device;
-        std::printf("GPU backend: %s\n", device.get_driver_name());
-        slop::SDLSwapchain swapchain(device, window);
-        std::optional<slop::SDLTexture> depth_texture;
-        const auto pipeline = create_triangle_pipeline(device, swapchain);
+        auto device = slop::create_device(slop::Backend::SDL);
+        std::printf("GPU backend: %s\n", device->get_driver_name());
+        auto swapchain = device->create_swapchain(window);
+        std::unique_ptr<slop::Texture> depth_texture;
+        const auto pipeline = create_triangle_pipeline(*device, *swapchain);
 
-        std::optional<slop::SDLVertexBuffer> vertex_buffer;
-        std::optional<slop::SDLIndexBuffer> index_buffer;
+        std::unique_ptr<slop::VertexBuffer> vertex_buffer;
+        std::unique_ptr<slop::IndexBuffer> index_buffer;
         if (pipeline) {
-            vertex_buffer.emplace(device, sizeof(vertices));
-            index_buffer.emplace(device, sizeof(indices));
-            slop::SDLTransferBuffer vertex_data(device, std::as_bytes(std::span{vertices}));
-            slop::SDLTransferBuffer index_data(device, std::as_bytes(std::span{indices}));
-            slop::SDLCommandBuffer upload(device);
-            upload.upload_to_buffer(vertex_data, *vertex_buffer);
-            upload.upload_to_buffer(index_data, *index_buffer);
-            upload.submit();
+            vertex_buffer = device->create_vertex_buffer(sizeof(vertices));
+            index_buffer = device->create_index_buffer(sizeof(indices));
+            auto vertex_data = device->create_transfer_buffer(std::as_bytes(std::span{vertices}));
+            auto index_data = device->create_transfer_buffer(std::as_bytes(std::span{indices}));
+            auto upload = device->create_command_buffer();
+            upload->upload_to_buffer(*vertex_data, *vertex_buffer);
+            upload->upload_to_buffer(*index_data, *index_buffer);
+            upload->submit();
         }
 
         constexpr slop::color clear_color{0.2f, 0.3f, 0.4f, 1.0f};
@@ -191,34 +182,33 @@ int main(int, char**) {
             angle = std::fmod(angle + angular_speed * delta_time.count(),
                               2.0f * std::numbers::pi_v<float>);
 
-            slop::SDLCommandBuffer command_buffer(device);
-            const auto size = command_buffer.acquire_swapchain_texture(swapchain);
+            auto command_buffer = device->create_command_buffer();
+            const auto size = command_buffer->acquire_swapchain_texture(*swapchain);
             if (size.width && size.height) {
                 if (!depth_texture || depth_texture->get_width() != size.width ||
                     depth_texture->get_height() != size.height) {
-                    depth_texture.emplace(device,
-                                          slop::TextureDesc{
-                                              .width = size.width,
-                                              .height = size.height,
-                                              .format = depth_format,
-                                              .usage = slop::TextureUsage::DEPTH_STENCIL_TARGET,
-                                          });
+                    depth_texture = device->create_texture(slop::TextureDesc{
+                        .width = size.width,
+                        .height = size.height,
+                        .format = depth_format,
+                        .usage = slop::TextureUsage::DEPTH_STENCIL_TARGET,
+                    });
                 }
 
-                auto pass = command_buffer.begin_render_pass(*depth_texture, clear_color);
+                auto pass = command_buffer->begin_render_pass(*depth_texture, clear_color);
                 if (pipeline) {
-                    pass.bind_graphics_pipeline(*pipeline);
-                    pass.bind_vertex_buffer(*vertex_buffer);
-                    pass.bind_index_buffer(*index_buffer);
+                    pass->bind_graphics_pipeline(*pipeline);
+                    pass->bind_vertex_buffer(*vertex_buffer);
+                    pass->bind_index_buffer(*index_buffer);
 
-                    camera.set_aspect_ratio(pass.get_aspect_ratio());
+                    camera.set_aspect_ratio(pass->get_aspect_ratio());
                     const auto view_projection = camera.get_view_projection_matrix();
                     const auto rotation = glm::rotate(identity, angle, glm::vec3{0.0f, 0.0f, 1.0f});
                     const auto draw_square = [&](const glm::mat4& model) {
                         const TransformUniform transform{view_projection * model};
-                        command_buffer.push_vertex_uniform_data(
+                        command_buffer->push_vertex_uniform_data(
                             0, std::as_bytes(std::span{&transform, 1}));
-                        pass.draw_indexed(std::size(indices));
+                        pass->draw_indexed(std::size(indices));
                     };
 
                     // Draw the nearer square first so overlap demonstrates the depth test.
@@ -226,7 +216,7 @@ int main(int, char**) {
                     draw_square(spin_position * rotation * spin_scale);
                 }
             }
-            command_buffer.submit();
+            command_buffer->submit();
 
             // Limit polling even when a minimized window has no texture.
             std::this_thread::sleep_for(std::chrono::milliseconds(16));

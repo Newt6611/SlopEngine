@@ -24,7 +24,8 @@ public:
     void upload_to_buffer(const TransferBuffer& source, const VertexBuffer& destination) override;
     void upload_to_buffer(const TransferBuffer& source, const IndexBuffer& destination) override;
     [[nodiscard]] TextureSize acquire_swapchain_texture(const Swapchain& swapchain) override;
-    [[nodiscard]] std::unique_ptr<RenderPass> begin_render_pass(const Texture& depth_texture, color clear_color) override;
+    [[nodiscard]] std::unique_ptr<RenderPass> begin_render_pass(const Texture& depth_texture,
+                                                                color clear_color) override;
     void push_vertex_uniform_data(std::uint32_t slot, std::span<const std::byte> data) override;
     void submit() override;
 

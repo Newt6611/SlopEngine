@@ -41,14 +41,18 @@ SDLCommandBuffer::~SDLCommandBuffer() {
     }
 }
 
-void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source, const VertexBuffer& destination) {
+void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source,
+                                        const VertexBuffer& destination) {
     const auto& buffer = sdl_resource<SDLVertexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(), buffer.get_size());
+    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(),
+                     buffer.get_size());
 }
 
-void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source, const IndexBuffer& destination) {
+void SDLCommandBuffer::upload_to_buffer(const TransferBuffer& source,
+                                        const IndexBuffer& destination) {
     const auto& buffer = sdl_resource<SDLIndexBuffer>(destination, device_);
-    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(), buffer.get_size());
+    upload_to_buffer(sdl_resource<SDLTransferBuffer>(source, device_), buffer.get_native_buffer(),
+                     buffer.get_size());
 }
 
 void SDLCommandBuffer::upload_to_buffer(const SDLTransferBuffer& source, SDL_GPUBuffer* destination,
@@ -79,15 +83,16 @@ TextureSize SDLCommandBuffer::acquire_swapchain_texture(const Swapchain& swapcha
         throw std::logic_error("Expected a fresh command buffer for swapchain acquisition");
     }
 
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(command_buffer_, sdl_resource<SDLSwapchain>(swapchain, device_).get_native_window(),
-                                               &swapchain_texture_, &size_.width, &size_.height)) {
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(
+            command_buffer_, sdl_resource<SDLSwapchain>(swapchain, device_).get_native_window(),
+            &swapchain_texture_, &size_.width, &size_.height)) {
         throw std::runtime_error(std::string("Swapchain acquisition failed: ") + SDL_GetError());
     }
     return swapchain_texture_ ? size_ : TextureSize{};
 }
 
 std::unique_ptr<RenderPass> SDLCommandBuffer::begin_render_pass(const Texture& depth_texture,
-                                                  color clear_color) {
+                                                                color clear_color) {
     if (!command_buffer_ || pass_active_ || !swapchain_texture_) {
         throw std::logic_error("Expected an acquired swapchain texture and no active pass");
     }
@@ -112,7 +117,8 @@ std::unique_ptr<RenderPass> SDLCommandBuffer::begin_render_pass(const Texture& d
     // Each pass starts fresh, so SDL can use another backing texture if one is still in flight.
     depth.cycle = true;
 
-    return std::make_unique<SDLRenderPass>(device_, command_buffer_, target, depth, pass_active_, static_cast<float>(size_.width) / size_.height);
+    return std::make_unique<SDLRenderPass>(device_, command_buffer_, target, depth, pass_active_,
+                                           static_cast<float>(size_.width) / size_.height);
 }
 
 void SDLCommandBuffer::push_vertex_uniform_data(std::uint32_t slot,

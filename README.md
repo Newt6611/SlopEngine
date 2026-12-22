@@ -36,6 +36,15 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
+## Device and resource ownership
+
+The sandbox selects the GPU backend with `slop::create_device(slop::Backend::SDL)`.
+The device creates resources and command buffers through the public RHI
+interfaces. Each factory returns a `std::unique_ptr` owned by the caller.
+Keep the device alive until its resources are destroyed and the window
+alive until its swapchain is destroyed. Use resources from the same device
+when uploading, binding or drawing.
+
 ## Upload once, draw every frame
 
 1. At startup, `create_triangle_pipeline()` in `sandbox/main.cpp` loads
@@ -46,7 +55,7 @@ With Visual Studio's default multi-configuration generator, run
    The sandbox uploads both buffers once using two transfer buffers and
    a single command buffer submission. SDL defers freeing the transfer
    buffers until the copies finish.
-3. Each frame, `SDLCommandBuffer::acquire_swapchain_texture()` borrows
+3. Each frame, `CommandBuffer::acquire_swapchain_texture()` borrows
    the color texture and returns its pixel dimensions. The sandbox skips
    drawing if the window has no drawable surface. Otherwise it creates
    its own depth texture on first use and whenever those dimensions change.
@@ -63,7 +72,7 @@ With Visual Studio's default multi-configuration generator, run
    `draw_indexed(6)` reads two triples of indices, `0, 1, 2` and `0, 2, 3`.
    Vertices 0 and 2 form the shared diagonal. Each vertex holds a position
    at byte 0 and RGB at byte 8, with a 20-byte stride.
-5. The scoped `SDLRenderPass` ends at the closing brace of the `if`
+5. The scoped `RenderPass` ends at the closing brace of the `if`
    statement. Only then does `submit()` queue the frame for presentation.
 
 The window, device, swapchain, pipeline and both buffers live outside the

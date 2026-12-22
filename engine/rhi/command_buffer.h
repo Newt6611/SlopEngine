@@ -7,9 +7,9 @@
 #include "engine/rhi/transfer_buffer.h"
 #include "engine/rhi/vertex_buffer.h"
 
-#include <memory>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 namespace slop {
@@ -25,12 +25,14 @@ class CommandBuffer {
 public:
     virtual ~CommandBuffer() = default;
 
-    virtual void upload_to_buffer(const TransferBuffer& source, const VertexBuffer& destination) = 0;
+    virtual void upload_to_buffer(const TransferBuffer& source,
+                                  const VertexBuffer& destination) = 0;
     virtual void upload_to_buffer(const TransferBuffer& source, const IndexBuffer& destination) = 0;
     // A minimized window can return a zero-sized frame.
     [[nodiscard]] virtual TextureSize acquire_swapchain_texture(const Swapchain& swapchain) = 0;
     // End the pass before submitting or destroying the command buffer.
-    [[nodiscard]] virtual std::unique_ptr<RenderPass> begin_render_pass(const Texture& depth_texture, color clear_color) = 0;
+    [[nodiscard]] virtual std::unique_ptr<RenderPass>
+    begin_render_pass(const Texture& depth_texture, color clear_color) = 0;
     virtual void push_vertex_uniform_data(std::uint32_t slot, std::span<const std::byte> data) = 0;
     virtual void submit() = 0;
 };

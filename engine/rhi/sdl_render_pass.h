@@ -13,7 +13,10 @@ class SDLDevice;
 
 class SDLRenderPass final : public RenderPass {
 public:
-    SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, const SDL_GPUColorTargetInfo& color_target, const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active, float aspect_ratio);
+    SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
+                  const SDL_GPUColorTargetInfo& color_target,
+                  const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active,
+                  float aspect_ratio);
 
     ~SDLRenderPass() override;
 
