@@ -13,6 +13,9 @@ add_library(engine STATIC
     rhi/swapchain.h
     rhi/sdl_swapchain.h
     rhi/sdl_swapchain.cpp
+    rhi/sampler.h
+    rhi/sdl_sampler.h
+    rhi/sdl_sampler.cpp
     rhi/texture.h
     rhi/sdl_texture.h
     rhi/sdl_texture.cpp

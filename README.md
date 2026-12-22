@@ -2,7 +2,13 @@
 
 The sandbox draws a rotating cube with a warm front face and a
 cool back face. It spins around its local Y axis once every eight seconds.
-A fixed tilt makes the top visible.
+A fixed tilt makes the top visible. Each face samples the same 8×8
+checkerboard. A red texel marks the top-left corner in UV space.
+
+In `sandbox/main.cpp`, switch the sampler filter from `NEAREST` to
+`LINEAR` and rebuild to see neighboring texels blend. To test addressing,
+multiply `input.uv` by 2 in the HLSL `Sample` call and compare
+`CLAMP_TO_EDGE` with `REPEAT` in the sampler.
 
 In `create_cube_pipeline()`, try `FillMode::LINE` to see the two triangles
 on each visible face. Then change `CullMode::BACK` to `CullMode::NONE` to
@@ -70,16 +76,17 @@ when uploading, binding or drawing.
 ## Upload once, draw every frame
 
 1. At startup, `create_cube_pipeline()` selects a supported shader format
-   and loads the matching vertex and fragment files. Position and
-   color each occupy three floats, at offsets 0 and 12 in a 24-byte vertex.
-2. The sandbox uploads eight corners (192 bytes) and 36 16-bit indices
-   (72 bytes) once. Each group of six indices describes one face with
-   counterclockwise winding as seen from outside.
+   and loads the matching vertex and fragment files. Position, color
+   and UV start at offsets 0, 12 and 24 in a 32-byte vertex.
+2. Each face has four vertices so it can span the entire UV range.
+   The sandbox uploads 24 vertices (768 bytes), 36 16-bit indices
+   (72 bytes) and an RGBA8 checkerboard (256 bytes) once.
 3. Each frame, the command buffer acquires the swapchain image. When the
    pixel dimensions change, the sandbox recreates the depth texture.
    A minimized window with no drawable image skips the pass.
 4. One pass clears color and depth. The sandbox binds the pipeline and
-   buffers, pushes `projection * view * model` and calls `draw_indexed(36)`.
+   buffers, binds the checkerboard and sampler at fragment slot 0,
+   pushes `projection * view * model` and calls `draw_indexed(36)`.
    The pipeline culls back faces and uses a LESS depth test. The pass
    stores color for presentation and discards depth.
 5. The pass ends at the closing brace before the command buffer is submitted.

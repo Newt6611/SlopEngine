@@ -103,6 +103,36 @@ void SDLCommandBuffer::upload_to_buffer(const SDLTransferBuffer& source, SDL_GPU
     SDL_EndGPUCopyPass(pass);
 }
 
+void SDLCommandBuffer::upload_to_texture(const TransferBuffer& source, const Texture& destination) {
+    if (!command_buffer_ || pass_active_) {
+        throw std::logic_error("Cannot begin a copy pass on this command buffer");
+    }
+    const auto& texture = sdl_resource<SDLTexture>(destination, device_);
+    const auto& transfer = sdl_resource<SDLTransferBuffer>(source, device_);
+    const auto pixels = std::uint64_t{texture.get_width()} * texture.get_height();
+    if (texture.get_usage() != TextureUsage::SAMPLED ||
+        texture.get_format() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
+        transfer.get_size() != pixels * 4) {
+        throw std::invalid_argument(
+            "Expected one tightly packed RGBA8 image for a sampled texture");
+    }
+
+    SDL_GPUTextureTransferInfo from{};
+    from.transfer_buffer = transfer.get_native_buffer();
+    SDL_GPUTextureRegion to{};
+    to.texture = texture.get_native_texture();
+    to.w = texture.get_width();
+    to.h = texture.get_height();
+    to.d = 1;
+
+    auto* pass = SDL_BeginGPUCopyPass(command_buffer_);
+    if (!pass) {
+        throw std::runtime_error(std::string("Copy pass creation failed: ") + SDL_GetError());
+    }
+    SDL_UploadToGPUTexture(pass, &from, &to, false);
+    SDL_EndGPUCopyPass(pass);
+}
+
 TextureSize SDLCommandBuffer::acquire_swapchain_texture(const Swapchain& swapchain) {
     if (!command_buffer_ || swapchain_texture_) {
         throw std::logic_error("Expected a fresh command buffer for swapchain acquisition");

@@ -5,7 +5,7 @@
 namespace slop {
 
 enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM };
-enum class TextureUsage { DEPTH_STENCIL_TARGET, COLOR_TARGET };
+enum class TextureUsage { DEPTH_STENCIL_TARGET, COLOR_TARGET, SAMPLED };
 
 struct TextureSize {
     std::uint32_t width;

@@ -7,7 +7,7 @@ namespace slop {
 class GraphicsPipeline;
 class VertexBuffer;
 class IndexBuffer;
-
+class Sampler;
 class Texture;
 
 enum class LoadOp { LOAD, CLEAR, DONT_CARE };
@@ -41,6 +41,8 @@ public:
     virtual void bind_graphics_pipeline(const GraphicsPipeline& pipeline) = 0;
     virtual void bind_vertex_buffer(const VertexBuffer& buffer) = 0;
     virtual void bind_index_buffer(const IndexBuffer& buffer) = 0;
+    virtual void bind_fragment_sampler(std::uint32_t slot, const Texture& texture,
+                                       const Sampler& sampler) = 0;
     virtual void draw(std::uint32_t vertex_count) = 0;
     virtual void draw_indexed(std::uint32_t index_count) = 0;
 };

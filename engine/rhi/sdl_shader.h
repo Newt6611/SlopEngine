@@ -15,7 +15,7 @@ class SDLShader final : public Shader {
 public:
     SDLShader(SDLDevice& device, ShaderStage stage, ShaderFormat format,
               std::span<const std::uint8_t> code, const char* entry_point,
-              std::uint32_t uniform_buffer_count = 0);
+              ShaderResources resources = {});
     ~SDLShader() override;
 
     SDLShader(const SDLShader&) = delete;

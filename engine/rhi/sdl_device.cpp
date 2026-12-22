@@ -4,6 +4,7 @@
 #include "engine/rhi/sdl_graphics_pipeline.h"
 #include "engine/rhi/sdl_index_buffer.h"
 #include "engine/rhi/sdl_resource.h"
+#include "engine/rhi/sdl_sampler.h"
 #include "engine/rhi/sdl_shader.h"
 #include "engine/rhi/sdl_swapchain.h"
 #include "engine/rhi/sdl_texture.h"
@@ -53,6 +54,10 @@ std::unique_ptr<Swapchain> SDLDevice::create_swapchain(Window& window) {
     return std::make_unique<SDLSwapchain>(*this, *sdl_window);
 }
 
+std::unique_ptr<Sampler> SDLDevice::create_sampler(SamplerDesc desc) {
+    return std::make_unique<SDLSampler>(*this, desc);
+}
+
 std::unique_ptr<Texture> SDLDevice::create_texture(TextureDesc desc) {
     return std::make_unique<SDLTexture>(*this, desc);
 }
@@ -72,9 +77,8 @@ std::unique_ptr<TransferBuffer> SDLDevice::create_transfer_buffer(std::span<cons
 std::unique_ptr<Shader> SDLDevice::create_shader(ShaderStage stage, ShaderFormat format,
                                                  std::span<const std::uint8_t> code,
                                                  const char* entry_point,
-                                                 std::uint32_t uniform_buffer_count) {
-    return std::make_unique<SDLShader>(*this, stage, format, code, entry_point,
-                                       uniform_buffer_count);
+                                                 ShaderResources resources) {
+    return std::make_unique<SDLShader>(*this, stage, format, code, entry_point, resources);
 }
 
 std::unique_ptr<GraphicsPipeline> SDLDevice::create_graphics_pipeline(const Swapchain& swapchain,

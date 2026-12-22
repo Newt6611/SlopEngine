@@ -22,6 +22,7 @@ public:
     virtual void upload_to_buffer(const TransferBuffer& source,
                                   const VertexBuffer& destination) = 0;
     virtual void upload_to_buffer(const TransferBuffer& source, const IndexBuffer& destination) = 0;
+    virtual void upload_to_texture(const TransferBuffer& source, const Texture& destination) = 0;
     // A minimized window can return a zero-sized frame.
     [[nodiscard]] virtual TextureSize acquire_swapchain_texture(const Swapchain& swapchain) = 0;
     // End the pass before submitting or destroying the command buffer.

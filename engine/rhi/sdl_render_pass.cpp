@@ -5,6 +5,8 @@
 #include "engine/rhi/sdl_vertex_buffer.h"
 
 #include "engine/rhi/sdl_resource.h"
+#include "engine/rhi/sdl_sampler.h"
+#include "engine/rhi/sdl_texture.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
@@ -55,6 +57,17 @@ void SDLRenderPass::bind_index_buffer(const IndexBuffer& resource) {
     binding.buffer = buffer.get_native_buffer();
     SDL_BindGPUIndexBuffer(pass_, &binding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
     bound_index_count_ = buffer.get_size() / sizeof(std::uint16_t);
+}
+
+void SDLRenderPass::bind_fragment_sampler(std::uint32_t slot, const Texture& texture,
+                                          const Sampler& sampler) {
+    if (texture.get_usage() != TextureUsage::SAMPLED) {
+        throw std::invalid_argument("Fragment sampling requires a sampled texture");
+    }
+    SDL_GPUTextureSamplerBinding binding{};
+    binding.texture = sdl_resource<SDLTexture>(texture, device_).get_native_texture();
+    binding.sampler = sdl_resource<SDLSampler>(sampler, device_).get_native_sampler();
+    SDL_BindGPUFragmentSamplers(pass_, slot, &binding, 1);
 }
 
 void SDLRenderPass::draw(std::uint32_t vertex_count) {

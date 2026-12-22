@@ -32,7 +32,7 @@ bool SDLShader::supports_format(const SDLDevice& device, ShaderFormat format) {
 
 SDLShader::SDLShader(SDLDevice& device, ShaderStage stage, ShaderFormat format,
                      std::span<const std::uint8_t> code, const char* entry_point,
-                     std::uint32_t uniform_buffer_count)
+                     ShaderResources resources)
     : device_(device), stage_(stage) {
     if (!supports_format(device, format)) {
         throw std::invalid_argument("Shader format unsupported by this GPU backend");
@@ -43,7 +43,8 @@ SDLShader::SDLShader(SDLDevice& device, ShaderStage stage, ShaderFormat format,
     info.code_size = code.size_bytes();
     info.entrypoint = entry_point;
     info.format = to_sdl_format(format);
-    info.num_uniform_buffers = uniform_buffer_count;
+    info.num_uniform_buffers = resources.uniform_buffers;
+    info.num_samplers = resources.samplers;
     info.stage =
         stage == ShaderStage::VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
 

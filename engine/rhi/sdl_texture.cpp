@@ -25,6 +25,8 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
     } else if (desc.format == TextureFormat::RGBA8_UNORM &&
                desc.usage == TextureUsage::COLOR_TARGET) {
         info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    } else if (desc.format == TextureFormat::RGBA8_UNORM && desc.usage == TextureUsage::SAMPLED) {
+        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     } else {
         throw std::invalid_argument("Incompatible texture format and usage");
     }
