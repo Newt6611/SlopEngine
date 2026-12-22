@@ -1,0 +1,40 @@
+#pragma once
+
+#include "engine/rhi/render_pass.h"
+
+struct SDL_GPURenderPass;
+struct SDL_GPUCommandBuffer;
+struct SDL_GPUColorTargetInfo;
+struct SDL_GPUDepthStencilTargetInfo;
+
+namespace slop {
+
+class SDLDevice;
+
+class SDLRenderPass final : public RenderPass {
+public:
+    SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, const SDL_GPUColorTargetInfo& color_target, const SDL_GPUDepthStencilTargetInfo& depth_target, bool& pass_active, float aspect_ratio);
+
+    ~SDLRenderPass() override;
+
+    SDLRenderPass(const SDLRenderPass&) = delete;
+    SDLRenderPass& operator=(const SDLRenderPass&) = delete;
+
+    [[nodiscard]] float get_aspect_ratio() const override { return aspect_ratio_; }
+    void bind_graphics_pipeline(const GraphicsPipeline& pipeline) override;
+    void bind_vertex_buffer(const VertexBuffer& buffer) override;
+    void bind_index_buffer(const IndexBuffer& buffer) override;
+    void draw(std::uint32_t vertex_count) override;
+    void draw_indexed(std::uint32_t index_count) override;
+
+private:
+    SDLDevice& device_;
+    SDL_GPURenderPass* pass_;
+    bool& pass_active_;
+    float aspect_ratio_;
+    std::uint32_t vertex_stride_ = 0;
+    std::uint32_t bound_vertex_bytes_ = 0;
+    std::uint32_t bound_index_count_ = 0;
+};
+
+} // namespace slop
