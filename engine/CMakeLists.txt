@@ -8,15 +8,15 @@ add_library(engine STATIC
     ecs/system.cpp
     ecs/world.h
     ecs/world.cpp
-    scene/transform.h
-    scene/transform.cpp
+    components/transform.h
+    components/transform.cpp
+    components/light.h
+    components/mesh_renderer.h
+    systems/render_system.h
+    systems/render_system.cpp
     input/input.h
     input/sdl_input.h
     input/sdl_input.cpp
-    renderer/light.h
-    renderer/mesh_renderer.h
-    renderer/render_system.h
-    renderer/render_system.cpp
     renderer/material.h
     renderer/material.cpp
     renderer/model.h

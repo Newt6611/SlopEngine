@@ -1,8 +1,8 @@
-#include "engine/renderer/render_system.h"
+#include "engine/systems/render_system.h"
 
+#include "engine/components/mesh_renderer.h"
+#include "engine/components/transform.h"
 #include "engine/ecs/world.h"
-#include "engine/renderer/mesh_renderer.h"
-#include "engine/scene/transform.h"
 
 namespace slop {
 

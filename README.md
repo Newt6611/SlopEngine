@@ -86,7 +86,7 @@ accessing optional components. Never use a handle after its world is destroyed.
 
 ### Update components with a system
 
-Include `engine/scene/transform.h` for `slop::Transform`. A single component
+Include `engine/components/transform.h` for `slop::Transform`. A single component
 selects every entity with it. Listing more components narrows the selection
 to entities with all of them.
 
@@ -131,9 +131,10 @@ changes such as removing components or destroying entities after the loop.
 ### Render a world
 
 `engine/ecs/` contains the registry-facing API and system lifecycle.
-Components and systems live with the features that use them. The shared
-`Transform` belongs to `engine/scene/`. `MeshRenderer`, lights and
-`RenderSystem` belong to `engine/renderer/`.
+The engine's components live in `engine/components/`, including `Transform`,
+`MeshRenderer` and the light types. Concrete systems such as `RenderSystem`
+live in `engine/systems/`. Models, materials and GPU upload code remain in
+`engine/renderer/`.
 
 ```cpp
 // The uploaded model must outlive this world.

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "engine/components/light.h"
 #include "engine/ecs/system.h"
-#include "engine/renderer/light.h"
 
 #include <glm/mat4x4.hpp>
 
