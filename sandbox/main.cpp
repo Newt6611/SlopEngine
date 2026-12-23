@@ -31,6 +31,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -58,8 +59,9 @@ std::unique_ptr<slop::Shader> LoadMeshShader(slop::Device& device, slop::ShaderS
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    return device.CreateShader(stage, format, code, vertex ? "VertexMain" : "FragmentMain",
-                               slop::ShaderResources{.UniformBuffers = vertex ? 3u : 2u});
+    return device.CreateShader(
+        stage, format, code, vertex ? "VertexMain" : "FragmentMain",
+        slop::ShaderResources{.UniformBuffers = vertex ? 3u : 2u, .Samplers = vertex ? 0u : 1u});
 }
 
 std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
@@ -103,9 +105,12 @@ std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
                                          slop::Vertex::GetLayout(), state);
 }
 
-void UploadModel(slop::Device& device, const slop::Model& model, const slop::ModelData& data) {
+void UploadModel(slop::Device& device, const slop::Model& model, const slop::ModelData& data,
+                 const slop::Texture& white_texture) {
     slop::UploadBatch batch;
     model.QueueUpload(batch, data);
+    constexpr std::array<std::uint8_t, 4> white_pixel{255, 255, 255, 255};
+    batch.Add(std::as_bytes(std::span{white_pixel}), white_texture);
     auto commands = device.CreateCommandBuffer();
     {
         auto pass = commands->BeginCopyPass();
@@ -114,16 +119,27 @@ void UploadModel(slop::Device& device, const slop::Model& model, const slop::Mod
     commands->Submit();
 }
 
+struct PointLightUniform {
+    glm::vec4 Position;
+    glm::vec4 ColorIntensity;
+};
+
+struct SpotLightUniform {
+    glm::vec4 Position;
+    glm::vec4 ColorIntensity;
+    glm::vec4 Forward;
+    glm::vec4 CutoffCos;
+};
+
 struct LightingUniform {
     glm::vec4 CameraPosition;
     glm::vec4 SurfaceToSun;
     glm::vec4 SunColorIntensity;
-    glm::vec4 PointPosition;
-    glm::vec4 PointColorIntensity;
-    glm::vec4 SpotPosition;
-    glm::vec4 SpotForward;
-    glm::vec4 SpotColorIntensity;
-    glm::vec4 SpotCutoffCos;
+    std::uint32_t PointLightCount;
+    std::uint32_t SpotLightCount;
+    std::uint32_t Padding[2];
+    std::array<PointLightUniform, max_point_lights> PointLights;
+    std::array<SpotLightUniform, max_spot_lights> SpotLights;
 };
 
 struct MaterialUniform {
@@ -132,34 +148,57 @@ struct MaterialUniform {
     float Padding[3]{};
 };
 
-static_assert(sizeof(LightingUniform) == 144 && sizeof(MaterialUniform) == 32);
+static_assert(sizeof(PointLightUniform) == 32 && sizeof(SpotLightUniform) == 64);
+static_assert(offsetof(LightingUniform, PointLights) == 64);
+static_assert(offsetof(LightingUniform, SpotLights) == 64 + 32 * max_point_lights);
+static_assert(sizeof(MaterialUniform) == 32);
 
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
-                       const slop::DirectionalLight& sun, const slop::PointLight& point,
-                       const slop::SpotLight& spot) {
+                       const slop::DirectionalLight& sun,
+                       std::span<const slop::PointLight> point_lights,
+                       std::span<const slop::SpotLight> spot_lights) {
+    if (point_lights.size() > max_point_lights || spot_lights.size() > max_spot_lights) {
+        slop::log::Fatal("Lighting uniform supports at most {} point lights and {} spot lights",
+                         max_point_lights, max_spot_lights);
+    }
+
     const auto view_projection = camera.GetViewProjectionMatrix();
     const float length = glm::length(sun.SurfaceToLight);
     const auto surface_to_sun = length > 0.0f ? sun.SurfaceToLight / length : glm::vec3{0.0f};
-    const float outer = std::clamp(spot.OuterCutoffDegrees, 0.0f, 90.0f);
-    const float inner = std::clamp(spot.InnerCutoffDegrees, 0.0f, outer);
-    const LightingUniform lighting{
-        .CameraPosition = glm::vec4(camera.GetPosition(), 1.0f),
-        .SurfaceToSun = glm::vec4(surface_to_sun, 0.0f),
-        .SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f)),
-        .PointPosition = glm::vec4(point.Position, 1.0f),
-        .PointColorIntensity = glm::vec4(point.Color, std::max(point.Intensity, 0.0f)),
-        .SpotPosition = glm::vec4(spot.Position, 1.0f),
-        .SpotForward = glm::vec4(spot.Forward, 0.0f),
-        .SpotColorIntensity = glm::vec4(spot.Color, std::max(spot.Intensity, 0.0f)),
-        .SpotCutoffCos =
-            glm::vec4(glm::cos(glm::radians(inner)), glm::cos(glm::radians(outer)), 0.0f, 0.0f),
-    };
+    LightingUniform lighting{};
+    lighting.CameraPosition = glm::vec4(camera.GetPosition(), 1.0f);
+    lighting.SurfaceToSun = glm::vec4(surface_to_sun, 0.0f);
+    lighting.SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f));
+    lighting.PointLightCount = static_cast<std::uint32_t>(point_lights.size());
+    lighting.SpotLightCount = static_cast<std::uint32_t>(spot_lights.size());
+
+    for (std::size_t i = 0; i < point_lights.size(); ++i) {
+        const auto& light = point_lights[i];
+        lighting.PointLights[i] = {
+            .Position = glm::vec4(light.Position, 1.0f),
+            .ColorIntensity = glm::vec4(light.Color, std::max(light.Intensity, 0.0f)),
+        };
+    }
+
+    for (std::size_t i = 0; i < spot_lights.size(); ++i) {
+        const auto& light = spot_lights[i];
+        const float outer = std::clamp(light.OuterCutoffDegrees, 0.0f, 90.0f);
+        const float inner = std::clamp(light.InnerCutoffDegrees, 0.0f, outer);
+        lighting.SpotLights[i] = {
+            .Position = glm::vec4(light.Position, 1.0f),
+            .ColorIntensity = glm::vec4(light.Color, std::max(light.Intensity, 0.0f)),
+            .Forward = glm::vec4(light.Forward, 0.0f),
+            .CutoffCos =
+                glm::vec4(glm::cos(glm::radians(inner)), glm::cos(glm::radians(outer)), 0.0f, 0.0f),
+        };
+    }
+
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
 }
 
 void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
-               const glm::mat4& world) {
+               const glm::mat4& world, slop::TextureBinding fallback) {
     model.Bind(pass);
     auto instances = model.GetInstances();
     std::array<glm::mat4, max_instances_per_draw> model_matrices;
@@ -182,6 +221,11 @@ void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop
         const auto& mesh = model.GetMesh(mesh_index);
         for (const auto& primitive : mesh.Primitives) {
             const auto& material = model.GetMaterial(primitive.MaterialIndex);
+            const auto& texture = material.BaseColorImage
+                                      ? model.GetTexture(*material.BaseColorImage)
+                                      : fallback.Texture;
+            const slop::TextureBinding binding{texture, fallback.Sampler};
+            pass.BindFragmentSamplers(0, std::span{&binding, 1});
             const MaterialUniform surface{
                 .BaseColorFactor = material.BaseColorFactor,
                 .Shininess = 32.0f,
@@ -211,7 +255,17 @@ int main(int, char**) {
         std::unique_ptr<slop::Texture> depth_texture;
         auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
         slop::Model model(*device, data);
-        UploadModel(*device, model, data);
+        auto white_texture = device->CreateTexture({
+            .Width = 1,
+            .Height = 1,
+            .Format = slop::TextureFormat::RGBA8_SRGB,
+            .Usage = slop::TextureUsage::SAMPLED,
+        });
+        auto sampler = device->CreateSampler({
+            .Filter = slop::Filter::LINEAR,
+            .AddressMode = slop::AddressMode::REPEAT,
+        });
+        UploadModel(*device, model, data, *white_texture);
         data = {};
 
         // Mirrored nodes reverse winding. Use a two-sided preview for mixed models.
@@ -229,13 +283,12 @@ int main(int, char**) {
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
         };
-        const slop::PointLight point{
-            .Position = {1.25f, -0.55f, 1.65f},
-            .Color = {0.15f, 0.45f, 1.0f},
-            .Intensity = 1.5f,
+        std::vector<slop::PointLight> point_lights{
+            {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f},
+            {.Position = {-1.6f, 0.65f, 0.8f}, .Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f},
         };
-        slop::SpotLight flashlight{
-            .Intensity = 8.0f,
+        std::vector<slop::SpotLight> spot_lights{
+            {.Intensity = 8.0f},
         };
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
@@ -253,8 +306,11 @@ int main(int, char**) {
             // Limit movement after a pause or a blocking window resize.
             controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
 
-            flashlight.Position = camera.GetPosition();
-            flashlight.Forward = camera.GetForward();
+            // The first spotlight in this sample is the camera flashlight.
+            if (!spot_lights.empty()) {
+                spot_lights.front().Position = camera.GetPosition();
+                spot_lights.front().Forward = camera.GetForward();
+            }
 
             auto command_buffer = device->CreateCommandBuffer();
             const auto size = command_buffer->AcquireSwapchainTexture(*swapchain);
@@ -273,8 +329,8 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
                 camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera, sun, point, flashlight);
-                DrawModel(*command_buffer, *pass, model, world);
+                PushFrameUniforms(*command_buffer, camera, sun, point_lights, spot_lights);
+                DrawModel(*command_buffer, *pass, model, world, {*white_texture, *sampler});
             }
             command_buffer->Submit();
 

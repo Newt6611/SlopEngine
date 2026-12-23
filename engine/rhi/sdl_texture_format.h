@@ -13,6 +13,8 @@ namespace slop {
         return SDL_GPU_TEXTUREFORMAT_D16_UNORM;
     case TextureFormat::RGBA8_UNORM:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    case TextureFormat::RGBA8_SRGB:
+        return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
     }
     log::Fatal("Unsupported texture format");
 }

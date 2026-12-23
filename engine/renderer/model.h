@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/renderer/image.h"
 #include "engine/renderer/mesh.h"
 
 #include "engine/rhi/index_buffer.h"
+#include "engine/rhi/texture.h"
 #include "engine/rhi/vertex_buffer.h"
 
 #include <glm/mat4x4.hpp>
@@ -27,9 +29,11 @@ struct NodeData {
 
 struct MaterialData {
     glm::vec4 BaseColorFactor{1.0f};
+    std::optional<std::size_t> BaseColorImage;
 };
 
 struct ModelData {
+    std::vector<Image> Images;
     std::vector<MaterialData> Materials;
     std::vector<Vertex> Vertices;
     std::vector<std::uint16_t> Indices;
@@ -54,6 +58,9 @@ public:
     [[nodiscard]] std::span<const MeshInstance> GetInstances() const { return instances_; }
     [[nodiscard]] const Mesh& GetMesh(std::size_t index) const { return meshes_.at(index); }
 
+    [[nodiscard]] const Texture& GetTexture(std::size_t index) const {
+        return *textures_.at(index);
+    }
     [[nodiscard]] const MaterialData& GetMaterial(std::size_t index) const {
         return materials_.at(index);
     }
@@ -61,6 +68,7 @@ public:
 private:
     std::unique_ptr<VertexBuffer> vertex_buffer_;
     std::unique_ptr<IndexBuffer> index_buffer_;
+    std::vector<std::unique_ptr<Texture>> textures_;
     std::vector<MaterialData> materials_;
     std::vector<Mesh> meshes_;
     std::vector<MeshInstance> instances_;

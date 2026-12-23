@@ -1,7 +1,7 @@
 # Slop Engine
 
 The sandbox displays one static glTF model with a free camera and depth
-testing. The box uses two material colors. Both rings share the same mesh.
+testing. The box pairs a checkerboard with solid red sides. Both rings share the same mesh.
 Resize the window to change the viewport, or close it to exit.
 
 ## Camera controls
@@ -59,7 +59,7 @@ auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
 ```
 
 In Blender, select the objects and their parents, then export the selection as glTF 2.0 with normals and UVs enabled and compression off.
-For separate glTF files, keep external buffers at the relative paths
+For separate glTF files, keep external buffers and images at the relative paths
 specified in the JSON. Use trusted local files.
 
 `LoadGltfModel()` returns CPU-side `ModelData` with meshes, nodes and
@@ -101,27 +101,42 @@ The two box primitives use different colors and still need separate draws.
 This grouping assumes opaque geometry and can change scene traversal order.
 
 The importer reads POSITION, NORMAL, TEXCOORD_0 and RGB from COLOR_0.
-The preview shader multiplies vertex RGB by
-the glTF material's baseColorFactor RGB. Missing colors default to white.
+For each primitive the shader multiplies vertex RGB, the material's
+`baseColorFactor` and a `baseColorTexture` sample. The box caps use an
+embedded checkerboard. The sides and both rings share one white 1×1
+fallback texture. Missing vertex colors and factors default to white.
+
+Base color images can be PNG or JPEG in a buffer view or a relative file.
+The importer decodes each referenced image once per model. The model queues
+the sRGB textures alongside geometry in the same upload batch. Sampling
+converts RGB to linear values before lighting. This example uses TEXCOORD_0
+and one linear repeat sampler for every material. Data URIs, custom glTF
+samplers, UV transforms and mipmaps are outside this lesson.
+
 The vertex shader transforms normals with the inverse transpose of the
 linear part of each instance's model-to-world matrix. The fragment shader
 uses interpolated world positions and normals for Lambert diffuse and
 Blinn-Phong specular lighting. The highlight peaks where the world normal
 aligns with the halfway vector between the light and view directions.
-Fragment slot 0 holds the camera position and three lights per frame.
-In `sandbox/main.cpp`, `sun.SurfaceToLight` points toward the directional
-light and `point.Position` locates the blue point light in world space.
-The white flashlight follows the camera. Hold the right mouse button
-and turn to sweep its beam across the model. The beam has full angular
-weight within 15° of its axis and fades to zero at 25°. Adjust the
-`SpotLight` cutoff angles in degrees to change the edge width.
+Fragment slot 0 holds the camera position, one directional light and two
+arrays of local lights. Edit `point_lights` and `spot_lights` in
+`sandbox/main.cpp` to change the scene. The sample starts with a blue
+and an orange point light and a white spotlight. The first spotlight
+follows the camera. Hold the right mouse button and turn to sweep its
+beam across the model. Additional spotlights use their own positions,
+unit forward vectors and cutoff angles in degrees.
 
-The point light and flashlight both use inverse-square falloff capped
-at 0.1 world units. At exact overlap the shader skips that light.
-Set all three intensities to zero to see ambient lighting alone.
+Either list can be empty. Each holds up to 8 lights, as defined in
+`sandbox/shaders/mesh_limits.h`. The sandbox reports an error and exits
+if a list exceeds its limit. Each frame the CPU uploads both counts and
+the fixed-size arrays together. Each fragment starts with ambient and
+directional lighting, then adds the contribution of each active light.
+Both types use inverse-square falloff capped at 0.1 world units and
+skip exact overlap. Only spotlights apply angular falloff.
+
 Slot 1 holds the material color and shininess per primitive.
 The sample uses ambient 0.2, diffuse 0.65 and specular 0.35 with exponent 32.
-The sample uses no textures or samplers. Transparency, skinning,
+Transparency, skinning,
 animation, morph targets and required glTF extensions are outside this scope.
 
 ## Mesh shaders

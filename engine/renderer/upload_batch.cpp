@@ -24,8 +24,7 @@ void UploadBatch::Add(std::span<const std::byte> data, const IndexBuffer& destin
 
 void UploadBatch::Add(std::span<const std::byte> data, const Texture& destination) {
     const auto pixels = std::uint64_t{destination.GetWidth()} * destination.GetHeight();
-    if (destination.GetFormat() != TextureFormat::RGBA8_UNORM || pixels > UINT32_MAX / 4 ||
-        data.size() != pixels * 4) {
+    if (!IsRGBA8(destination.GetFormat()) || pixels > UINT32_MAX / 4 || data.size() != pixels * 4) {
         log::Fatal("Expected tightly packed RGBA8 pixels");
     }
     Append(data, &destination);

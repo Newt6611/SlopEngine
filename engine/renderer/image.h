@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,5 +15,7 @@ struct Image {
 };
 
 [[nodiscard]] Image LoadImage(const std::string& path);
+
+[[nodiscard]] Image LoadImage(std::span<const std::byte> encoded);
 
 } // namespace slop

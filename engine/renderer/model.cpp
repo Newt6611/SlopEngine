@@ -68,6 +68,19 @@ Model::Model(Device& device, const ModelData& data)
             }
         }
     }
+    for (const auto& material : materials_) {
+        if (material.BaseColorImage && *material.BaseColorImage >= data.Images.size()) {
+            log::Fatal("Invalid base color image index");
+        }
+    }
+    for (const auto& image : data.Images) {
+        textures_.push_back(device.CreateTexture({
+            .Width = image.Width,
+            .Height = image.Height,
+            .Format = TextureFormat::RGBA8_SRGB,
+            .Usage = TextureUsage::SAMPLED,
+        }));
+    }
     vertex_buffer_ = device.CreateVertexBuffer(
         static_cast<std::uint32_t>(data.Vertices.size() * sizeof(Vertex)));
     index_buffer_ = device.CreateIndexBuffer(
@@ -89,6 +102,17 @@ void Model::QueueUpload(UploadBatch& batch, const ModelData& data) const {
     }
     batch.Add(std::as_bytes(vertices), *vertex_buffer_);
     batch.Add(std::as_bytes(indices), *index_buffer_);
+    if (data.Images.size() != textures_.size()) {
+        log::Fatal("Image count must match the allocated model textures");
+    }
+    for (std::size_t i = 0; i < textures_.size(); ++i) {
+        const auto& image = data.Images[i];
+        const auto& texture = *textures_[i];
+        if (image.Width != texture.GetWidth() || image.Height != texture.GetHeight()) {
+            log::Fatal("Image dimensions must match the allocated model texture");
+        }
+        batch.Add(image.Pixels, texture);
+    }
 }
 
 void Model::Bind(RenderPass& pass) const {

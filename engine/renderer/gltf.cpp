@@ -9,10 +9,31 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/vec4.hpp>
 
+#include <filesystem>
 #include <memory>
 
 namespace slop {
 namespace {
+
+Image LoadBaseColorImage(const cgltf_image& image, const std::string& path) {
+    if (const auto* view = image.buffer_view) {
+        const auto* bytes = cgltf_buffer_view_data(view);
+        if (!bytes) {
+            log::Fatal("Missing glTF image buffer");
+        }
+        return LoadImage(std::as_bytes(std::span{bytes, view->size}));
+    }
+    std::string uri = image.uri ? image.uri : "";
+    if (uri.empty() || uri.starts_with("data:") || uri.contains("://")) {
+        log::Fatal("Expected a local PNG/JPEG file or an embedded glTF image buffer");
+    }
+    uri.resize(cgltf_decode_uri(uri.data()));
+    const auto relative = std::filesystem::path(uri);
+    if (relative.has_root_path() || uri.contains('\0')) {
+        log::Fatal("Expected a relative glTF image path");
+    }
+    return LoadImage((std::filesystem::path(path).parent_path() / relative).string());
+}
 
 glm::vec4 ReadAttribute(const cgltf_accessor& accessor, std::size_t index) {
     float value[4]{};
@@ -34,6 +55,11 @@ void AppendPrimitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& p
         (normals && normals->type != cgltf_type_vec3) || (uvs && uvs->type != cgltf_type_vec2) ||
         (colors && colors->type != cgltf_type_vec3 && colors->type != cgltf_type_vec4)) {
         log::Fatal("Invalid glTF POSITION, NORMAL, TEXCOORD_0 or COLOR_0");
+    }
+
+    if (!uvs && primitive.material &&
+        primitive.material->pbr_metallic_roughness.base_color_texture.texture) {
+        log::Fatal("Textured glTF primitive requires TEXCOORD_0");
     }
 
     const auto* indices = primitive.indices;
@@ -111,9 +137,25 @@ ModelData LoadGltfModel(const std::string& path) {
     }
 
     ModelData data;
+    // Materials referencing the same glTF image share its decoded pixels and GPU texture.
+    std::vector<std::optional<std::size_t>> image_indices(file->images_count);
     for (std::size_t i = 0; i < file->materials_count; ++i) {
         const auto& pbr = file->materials[i].pbr_metallic_roughness;
-        data.Materials.push_back({glm::make_vec4(pbr.base_color_factor)});
+        auto& material = data.Materials.emplace_back();
+        material.BaseColorFactor = glm::make_vec4(pbr.base_color_factor);
+        const auto& base_color = pbr.base_color_texture;
+        if (base_color.texture) {
+            const auto* image = base_color.texture->image;
+            if (!image || base_color.texcoord != 0) {
+                log::Fatal("Expected a glTF base color image using TEXCOORD_0");
+            }
+            auto& index = image_indices[cgltf_image_index(file.get(), image)];
+            if (!index) {
+                index = data.Images.size();
+                data.Images.push_back(LoadBaseColorImage(*image, path));
+            }
+            material.BaseColorImage = index;
+        }
     }
     // Preserve glTF material indices and use the last slot for unassigned primitives.
     const auto default_material = data.Materials.size();

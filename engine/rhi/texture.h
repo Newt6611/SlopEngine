@@ -4,7 +4,11 @@
 
 namespace slop {
 
-enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM };
+enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM, RGBA8_SRGB };
+
+[[nodiscard]] constexpr bool IsRGBA8(TextureFormat format) {
+    return format == TextureFormat::RGBA8_UNORM || format == TextureFormat::RGBA8_SRGB;
+}
 enum class TextureUsage { DEPTH_STENCIL_TARGET, COLOR_TARGET, SAMPLED };
 
 struct TextureSize {
