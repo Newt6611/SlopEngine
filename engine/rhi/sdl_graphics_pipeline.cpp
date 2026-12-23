@@ -94,16 +94,29 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
     std::vector<SDL_GPUVertexAttribute> attributes;
     attributes.reserve(layout.Attributes.size());
     for (const auto& attribute : layout.Attributes) {
-        const bool is_float2 = attribute.Format == VertexFormat::FLOAT2;
-        const auto width = (is_float2 ? 2 : 3) * sizeof(float);
+        SDL_GPUVertexAttribute input{};
+        std::size_t width;
+        switch (attribute.Format) {
+        case VertexFormat::FLOAT2:
+            input.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+            width = 2 * sizeof(float);
+            break;
+        case VertexFormat::FLOAT3:
+            input.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+            width = 3 * sizeof(float);
+            break;
+        case VertexFormat::FLOAT4:
+            input.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+            width = 4 * sizeof(float);
+            break;
+        default:
+            log::Fatal("Unknown vertex format");
+        }
         if (attribute.Offset > layout.Stride || width > layout.Stride - attribute.Offset) {
             log::Fatal("Vertex attribute exceeds the stride");
         }
-        SDL_GPUVertexAttribute input{};
         input.location = attribute.Location;
         input.buffer_slot = binding.slot;
-        input.format =
-            is_float2 ? SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2 : SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
         input.offset = attribute.Offset;
         attributes.push_back(input);
     }

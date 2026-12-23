@@ -5,6 +5,7 @@ struct VertexInput {
     float3 Color : TEXCOORD1;
     float2 UV : TEXCOORD2;
     float3 Normal : TEXCOORD3;
+    float4 Tangent : TEXCOORD4;
 };
 
 struct VertexOutput {
@@ -13,6 +14,7 @@ struct VertexOutput {
     float3 WorldNormal : TEXCOORD0;
     float3 WorldPosition : TEXCOORD1;
     float2 UV : TEXCOORD2;
+    float4 WorldTangent : TEXCOORD3;
 };
 
 cbuffer CameraUniform : register(b0, space1) {
@@ -35,6 +37,10 @@ VertexOutput VertexMain(VertexInput input, uint instance_id : SV_InstanceID) {
     output.Color = input.Color;
     output.UV = input.UV;
     output.WorldNormal = normalize(mul((float3x3)NormalMatrices[instance_id], input.Normal));
+    // A mirrored instance reverses the tangent frame's handedness.
+    float3x3 linear_model = (float3x3)ModelMatrices[instance_id];
+    float3 tangent = mul(linear_model, input.Tangent.xyz);
+    output.WorldTangent = float4(tangent, input.Tangent.w * sign(determinant(linear_model)));
     return output;
 }
 
@@ -67,10 +73,13 @@ Texture2D<float4> BaseColorTexture : register(t0, space2);
 SamplerState BaseColorSampler : register(s0, space2);
 Texture2D<float> ShadowMap : register(t1, space2);
 SamplerState ShadowSampler : register(s1, space2);
+Texture2D<float4> NormalTexture : register(t2, space2);
+SamplerState NormalSampler : register(s2, space2);
 
 cbuffer MaterialUniform : register(b1, space3) {
     float4 BaseColorFactor;
     float Shininess;
+    float NormalScale;
 };
 
 float3 BlinnPhong(float3 base_color, float3 normal, float3 surface_to_camera, float3 surface_to_light) {
@@ -155,8 +164,28 @@ float LinearToSRGB(float value) {
     return 1.055f * pow(value, 1.0f / 2.4f) - 0.055f;
 }
 
+float3 SurfaceNormal(VertexOutput input, float3 normal) {
+    if (NormalScale == 0.0f) {
+        return normal;
+    }
+
+    float3 mapped = NormalTexture.Sample(NormalSampler, input.UV).rgb * 2.0f - 1.0f;
+    mapped.xy *= NormalScale;
+
+    // Restore perpendicular axes after interpolation.
+    float3 tangent = input.WorldTangent.xyz;
+    tangent -= normal * dot(normal, tangent);
+    if (dot(tangent, tangent) < 1e-12f || input.WorldTangent.w == 0.0f) {
+        return normal;
+    }
+    tangent = normalize(tangent);
+    float3 bitangent = cross(normal, tangent) * sign(input.WorldTangent.w);
+    return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
+}
+
 float4 FragmentMain(VertexOutput input) : SV_Target0 {
-    float3 normal = normalize(input.WorldNormal);
+    float3 geometric_normal = normalize(input.WorldNormal);
+    float3 normal = SurfaceNormal(input, geometric_normal);
     float3 surface_to_camera = normalize(CameraPosition.xyz - input.WorldPosition);
     float3 texel = BaseColorTexture.Sample(BaseColorSampler, input.UV).rgb;
     float3 base_color = input.Color * BaseColorFactor.rgb * texel;
@@ -165,7 +194,7 @@ float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 sunlight = SunColorIntensity.rgb * SunColorIntensity.w;
     float3 directional = sunlight * BlinnPhong(base_color, normal, surface_to_camera, SurfaceToSun.xyz);
 
-    float3 color = ambient + directional * SunVisibility(input.WorldPosition, normal);
+    float3 color = ambient + directional * SunVisibility(input.WorldPosition, geometric_normal);
     for (uint i = 0; i < PointLightCount; ++i) {
         PointLightUniform light = PointLights[i];
         color += LocalLight(light.Position.xyz - input.WorldPosition, light.ColorIntensity,

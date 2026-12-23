@@ -12,9 +12,9 @@ CameraController::CameraController(Camera& camera, Input& input) : camera_(camer
 
 void CameraController::Reset() {
     yaw_ = 0.0f;
-    pitch_ = 0.0f;
-    camera_.SetPosition({0.0f, 0.0f, 5.0f});
-    camera_.SetRotation({1.0f, 0.0f, 0.0f, 0.0f});
+    pitch_ = glm::radians(-16.0f);
+    camera_.SetPosition({0.0f, 0.8f, 3.15f});
+    camera_.SetRotation(glm::angleAxis(pitch_, glm::vec3{1, 0, 0}));
 }
 
 void CameraController::Update(float delta_seconds) {

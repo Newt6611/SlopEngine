@@ -4,18 +4,20 @@
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+#include <mikktspace.h>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 
 namespace slop {
 namespace {
 
-Image LoadBaseColorImage(const cgltf_image& image, const std::string& path) {
+Image LoadGltfImage(const cgltf_image& image, const std::string& path) {
     if (const auto* view = image.buffer_view) {
         const auto* bytes = cgltf_buffer_view_data(view);
         if (!bytes) {
@@ -43,22 +45,103 @@ glm::vec4 ReadAttribute(const cgltf_accessor& accessor, std::size_t index) {
     return {value[0], value[1], value[2], value[3]};
 }
 
+// MikkTSpace addresses corners, while our mesh uses local 16-bit indices.
+struct TangentInput {
+    std::span<const Vertex> Vertices;
+    std::span<const std::uint16_t> Indices;
+    std::span<glm::vec4> Tangents;
+
+    static TangentInput& Get(const SMikkTSpaceContext* context) {
+        return *static_cast<TangentInput*>(context->m_pUserData);
+    }
+
+    const Vertex& At(int face, int corner) const { return Vertices[Indices[face * 3 + corner]]; }
+};
+
+void GenerateTangents(ModelData& data, const Mesh& mesh, std::size_t first_vertex,
+                      std::span<std::uint16_t> indices) {
+    std::vector<glm::vec4> tangents(indices.size());
+    TangentInput input{std::span(data.Vertices).subspan(mesh.VertexOffset), indices, tangents};
+    SMikkTSpaceInterface callbacks{};
+    callbacks.m_getNumFaces = [](const SMikkTSpaceContext* context) {
+        return static_cast<int>(TangentInput::Get(context).Indices.size() / 3);
+    };
+    callbacks.m_getNumVerticesOfFace = [](const SMikkTSpaceContext*, int) { return 3; };
+    callbacks.m_getPosition = [](const SMikkTSpaceContext* context, float* out, int face,
+                                 int corner) {
+        std::copy_n(glm::value_ptr(TangentInput::Get(context).At(face, corner).Position), 3, out);
+    };
+    callbacks.m_getNormal = [](const SMikkTSpaceContext* context, float* out, int face,
+                               int corner) {
+        std::copy_n(glm::value_ptr(TangentInput::Get(context).At(face, corner).Normal), 3, out);
+    };
+    callbacks.m_getTexCoord = [](const SMikkTSpaceContext* context, float* out, int face,
+                                 int corner) {
+        std::copy_n(glm::value_ptr(TangentInput::Get(context).At(face, corner).UV), 2, out);
+    };
+    callbacks.m_setTSpaceBasic = [](const SMikkTSpaceContext* context, const float* tangent,
+                                    float sign, int face, int corner) {
+        TangentInput::Get(context).Tangents[face * 3 + corner] =
+            glm::vec4(glm::make_vec3(tangent), sign);
+    };
+    const SMikkTSpaceContext context{&callbacks, &input};
+    if (!genTangSpaceDefault(&context)) {
+        log::Fatal("Cannot generate glTF tangents with MikkTSpace");
+    }
+
+    // A mirrored UV seam can give one source vertex multiple tangent frames.
+    std::vector<std::vector<std::uint16_t>> variants(data.Vertices.size() - first_vertex);
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        auto& index = indices[i];
+        const auto original = mesh.VertexOffset + index;
+        auto& vertex = data.Vertices[original];
+        if (vertex.Tangent.w == 0.0f) {
+            vertex.Tangent = tangents[i];
+            continue;
+        }
+        if (vertex.Tangent == tangents[i]) {
+            continue;
+        }
+
+        auto& matches = variants[original - first_vertex];
+        const auto match = std::ranges::find_if(matches, [&](auto candidate) {
+            return data.Vertices[mesh.VertexOffset + candidate].Tangent == tangents[i];
+        });
+        if (match != matches.end()) {
+            index = *match;
+            continue;
+        }
+        const auto next = data.Vertices.size() - mesh.VertexOffset;
+        if (next >= 65536 || data.Vertices.size() >= UINT32_MAX / sizeof(Vertex)) {
+            log::Fatal("Splitting glTF tangent seams exceeds the mesh or buffer limit");
+        }
+        auto split = vertex;
+        split.Tangent = tangents[i];
+        data.Vertices.push_back(split);
+        index = static_cast<std::uint16_t>(next);
+        matches.push_back(index);
+    }
+}
+
 void AppendPrimitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& primitive) {
     if (primitive.type != cgltf_primitive_type_triangles || primitive.has_draco_mesh_compression) {
         log::Fatal("Expected an uncompressed glTF TRIANGLES primitive");
     }
     const auto* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
     const auto* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
+    const auto* tangents = cgltf_find_accessor(&primitive, cgltf_attribute_type_tangent, 0);
     const auto* uvs = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 0);
     const auto* colors = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 0);
     if (!positions || positions->type != cgltf_type_vec3 ||
         (normals && normals->type != cgltf_type_vec3) || (uvs && uvs->type != cgltf_type_vec2) ||
+        (tangents && tangents->type != cgltf_type_vec4) ||
         (colors && colors->type != cgltf_type_vec3 && colors->type != cgltf_type_vec4)) {
-        log::Fatal("Invalid glTF POSITION, NORMAL, TEXCOORD_0 or COLOR_0");
+        log::Fatal("Invalid glTF POSITION, NORMAL, TANGENT, TEXCOORD_0 or COLOR_0");
     }
 
+    const bool normal_map = primitive.material && primitive.material->normal_texture.texture;
     if (!uvs && primitive.material &&
-        primitive.material->pbr_metallic_roughness.base_color_texture.texture) {
+        (normal_map || primitive.material->pbr_metallic_roughness.base_color_texture.texture)) {
         log::Fatal("Textured glTF primitive requires TEXCOORD_0");
     }
 
@@ -85,6 +168,8 @@ void AppendPrimitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& p
             .Color = colors ? glm::vec3(ReadAttribute(*colors, i)) : glm::vec3(1.0f),
             .UV = uvs ? glm::vec2(ReadAttribute(*uvs, i)) : glm::vec2(0.0f),
             .Normal = normals ? glm::vec3(ReadAttribute(*normals, i)) : glm::vec3(0.0f),
+            // Authored tangents belong to the authored normals, not generated flat normals.
+            .Tangent = normals && tangents ? ReadAttribute(*tangents, i) : glm::vec4(0.0f),
         };
     };
 
@@ -115,6 +200,9 @@ void AppendPrimitive(ModelData& data, const Mesh& mesh, const cgltf_primitive& p
             }
         }
     }
+    if (normal_map && (!normals || !tangents)) {
+        GenerateTangents(data, mesh, first_vertex, std::span(data.Indices).last(count));
+    }
 }
 
 } // namespace
@@ -137,24 +225,34 @@ ModelData LoadGltfModel(const std::string& path) {
     }
 
     ModelData data;
-    // Materials referencing the same glTF image share its decoded pixels and GPU texture.
-    std::vector<std::optional<std::size_t>> image_indices(file->images_count);
+    // The same source may need both an sRGB color texture and a linear normal texture.
+    std::vector<std::optional<std::size_t>> color_images(file->images_count);
+    std::vector<std::optional<std::size_t>> normal_images(file->images_count);
+    auto ImportImage = [&](const cgltf_texture_view& view,
+                           auto& cache) -> std::optional<std::size_t> {
+        if (!view.texture) {
+            return std::nullopt;
+        }
+        const auto* image = view.texture->image;
+        if (!image || view.texcoord != 0) {
+            log::Fatal("Expected a glTF image using TEXCOORD_0");
+        }
+        auto& index = cache[cgltf_image_index(file.get(), image)];
+        if (!index) {
+            index = data.Images.size();
+            data.Images.push_back(LoadGltfImage(*image, path));
+        }
+        return index;
+    };
     for (std::size_t i = 0; i < file->materials_count; ++i) {
-        const auto& pbr = file->materials[i].pbr_metallic_roughness;
+        const auto& source = file->materials[i];
+        const auto& pbr = source.pbr_metallic_roughness;
         auto& material = data.Materials.emplace_back();
         material.BaseColorFactor = glm::make_vec4(pbr.base_color_factor);
-        const auto& base_color = pbr.base_color_texture;
-        if (base_color.texture) {
-            const auto* image = base_color.texture->image;
-            if (!image || base_color.texcoord != 0) {
-                log::Fatal("Expected a glTF base color image using TEXCOORD_0");
-            }
-            auto& index = image_indices[cgltf_image_index(file.get(), image)];
-            if (!index) {
-                index = data.Images.size();
-                data.Images.push_back(LoadBaseColorImage(*image, path));
-            }
-            material.BaseColorImage = index;
+        material.BaseColorImage = ImportImage(pbr.base_color_texture, color_images);
+        material.NormalImage = ImportImage(source.normal_texture, normal_images);
+        if (material.NormalImage) {
+            material.NormalScale = source.normal_texture.scale;
         }
     }
     // Preserve glTF material indices and use the last slot for unassigned primitives.

@@ -30,6 +30,8 @@ struct NodeData {
 struct MaterialData {
     glm::vec4 BaseColorFactor{1.0f};
     std::optional<std::size_t> BaseColorImage;
+    std::optional<std::size_t> NormalImage;
+    float NormalScale = 1.0f;
 };
 
 struct ModelData {

@@ -96,7 +96,7 @@ std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
     auto fragment_shader =
         LoadShader(device, name, slop::ShaderStage::FRAGMENT,
                    depth_only ? slop::ShaderResources{}
-                              : slop::ShaderResources{.UniformBuffers = 2, .Samplers = 2},
+                              : slop::ShaderResources{.UniformBuffers = 2, .Samplers = 3},
                    format, extension);
     if (!fragment_shader) {
         return nullptr;
@@ -177,7 +177,8 @@ struct LightingUniform {
 struct MaterialUniform {
     glm::vec4 BaseColorFactor;
     float Shininess;
-    float Padding[3]{};
+    float NormalScale;
+    float Padding[2]{};
 };
 
 static_assert(sizeof(PointLightUniform) == 32 && sizeof(SpotLightUniform) == 64);
@@ -185,7 +186,7 @@ static_assert(offsetof(LightingUniform, PointLights) == 64);
 static_assert(offsetof(LightingUniform, SpotLights) == 64 + 32 * max_point_lights);
 static_assert(offsetof(LightingUniform, LightViewProjection) ==
               64 + 32 * max_point_lights + 64 * max_spot_lights);
-static_assert(sizeof(MaterialUniform) == 32);
+static_assert(sizeof(MaterialUniform) == 32 && offsetof(MaterialUniform, NormalScale) == 20);
 
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
                        const glm::mat4& light_view_projection, const slop::DirectionalLight& sun,
@@ -272,9 +273,15 @@ void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop
                                       : fallback->Texture;
             const slop::TextureBinding binding{texture, fallback->Sampler};
             pass.BindFragmentSamplers(0, std::span{&binding, 1});
+            // Slot 2 must be bound even when NormalScale disables normal mapping.
+            const auto& normal_texture =
+                material.NormalImage ? model.GetTexture(*material.NormalImage) : fallback->Texture;
+            const slop::TextureBinding normal_binding{normal_texture, fallback->Sampler};
+            pass.BindFragmentSamplers(2, std::span{&normal_binding, 1});
             const MaterialUniform surface{
                 .BaseColorFactor = material.BaseColorFactor,
                 .Shininess = 32.0f,
+                .NormalScale = material.NormalImage ? material.NormalScale : 0.0f,
             };
             commands.PushFragmentUniformData(1, std::as_bytes(std::span{&surface, 1}));
             pass.DrawIndexed(primitive.IndexCount, mesh.IndexOffset + primitive.FirstIndex,
@@ -298,7 +305,7 @@ int main(int, char**) {
         slop::log::Info("GPU backend: {}", device->GetDriverName());
         auto swapchain = device->CreateSwapchain(window);
         std::unique_ptr<slop::Texture> depth_texture;
-        auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
+        auto data = slop::LoadGltfModel(AssetPath("models/shader_ball.glb"));
         slop::Model model(*device, data);
         auto ground_data = slop::LoadGltfModel(AssetPath("models/ground.glb"));
         slop::Model ground(*device, ground_data);
@@ -358,16 +365,17 @@ int main(int, char**) {
             .StoreOp = slop::StoreOp::STORE,
             .ClearDepth = 1.0f,
         };
-        const auto ground_world = glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -1.2f, 0.0f});
+        const auto ground_world =
+            glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -1.2f, 0.0f}),
+                       glm::vec3{5.0f, 1.0f, 3.5f});
         std::vector<slop::PointLight> point_lights{
             {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f},
             {.Position = {-1.6f, 0.65f, 0.8f}, .Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f},
         };
         std::vector<slop::SpotLight> spot_lights{
-            {.Intensity = 8.0f},
+            {.Intensity = 2.0f},
         };
-        const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
-        const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
+        const glm::mat4 world{1.0f};
         const bool encode_in_shader = !swapchain->EncodesSRGB();
         slop::log::Info("sRGB output encoding: {}",
                         encode_in_shader ? "fragment shader" : "swapchain");

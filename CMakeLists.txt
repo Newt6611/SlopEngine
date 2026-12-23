@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
-project(slop_engine LANGUAGES CXX)
+project(slop_engine LANGUAGES C CXX)
 
-foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt stb/stb_image.h cgltf/cgltf.h spdlog/CMakeLists.txt)
+foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt stb/stb_image.h cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
         message(FATAL_ERROR "Missing submodule/${dependency}. Run git submodule update --init --recursive")
     endif()
@@ -23,6 +23,9 @@ target_include_directories(stb_image SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DI
 
 add_library(cgltf INTERFACE)
 target_include_directories(cgltf SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/cgltf")
+
+add_library(mikktspace STATIC submodule/mikktspace/mikktspace.c)
+target_include_directories(mikktspace SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/submodule/mikktspace")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

@@ -13,3 +13,6 @@
 [submodule "submodule/spdlog"]
 	path = submodule/spdlog
 	url = https://github.com/gabime/spdlog.git
+[submodule "submodule/mikktspace"]
+	path = submodule/mikktspace
+	url = https://github.com/mmikk/MikkTSpace.git

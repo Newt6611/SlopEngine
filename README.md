@@ -1,7 +1,8 @@
 # Slop Engine
 
-The sandbox displays a glTF assembly above a ground plane with a free camera and depth
-testing. The box pairs a checkerboard with solid red sides. Both rings share the same mesh.
+The sandbox displays a shader ball on a pedestal. Compare the highlights on the
+smooth cap with the dimples on the teal band. The dimples come from an embedded
+normal map. The recessed rings and pedestal are geometry.
 Resize the window to change the viewport, or close it to exit.
 
 ## Camera controls
@@ -25,10 +26,11 @@ whenever the sandbox has focus.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the five library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the six library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 GLM 1.0.3 supplies math headers, stb supplies `stb_image.h` 2.34, cgltf
-reads glTF 2.0 geometry, and spdlog 1.17.0 provides console logging.
+reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
+spdlog 1.17.0 provides console logging.
 
 For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
 For an existing checkout, run the following from the project root after
@@ -58,10 +60,11 @@ With Visual Studio's default multi-configuration generator, run
 ## Import a static model
 
 The sandbox loads both models directly in `sandbox/main.cpp`. CMake copies
-`assembly.glb` and `ground.glb` beside the executable under `models/`.
+`shader_ball.glb`, `ground.glb` and the earlier `assembly.glb` example
+beside the executable under `models/`.
 
 ```cpp
-auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
+auto data = slop::LoadGltfModel(AssetPath("models/shader_ball.glb"));
 ```
 
 In Blender, select the objects and their parents, then export the selection as glTF 2.0 with normals and UVs enabled and compression off.
@@ -73,9 +76,9 @@ root indices. It selects the default scene, falling back to the first
 scene. Files without scenes use parentless nodes. Mesh-only files get
 one identity node per mesh.
 
-The assembly has a rotated parent with three children. The box uses mesh 0
-and the two rings reference mesh 1 with different transforms. The sandbox
-preserves the model’s scale and origin and places the camera at (0, 0, 5).
+The shader ball uses five materials. Its dimpled band provides UVs and normals
+but omits tangents so that loading the scene exercises MikkTSpace. Press R to
+return to the initial view at (0, 0.8, 3.15), looking down 16 degrees.
 
 ## Shared geometry
 
@@ -83,7 +86,8 @@ Each model owns one vertex buffer and one index buffer. The importer packs
 geometry directly into two contiguous arrays in `ModelData`. A `Mesh` stores
 ranges into those arrays and keeps the primitive material assignments.
 Indices are local to each mesh, so the 16-bit limit of 65,536 vertices
-applies per mesh. Offsets in the following table count elements.
+applies per mesh. The earlier `assembly.glb` illustrates instancing with a box
+and two rings. Its offsets below count elements.
 
 | Draw | Index count | First index | Base vertex | Instances |
 | --- | ---: | ---: | ---: | ---: |
@@ -112,12 +116,27 @@ For each primitive the shader multiplies vertex RGB, the material's
 embedded checkerboard. The sides and both rings share one white 1×1
 fallback texture. Missing vertex colors and factors default to white.
 
-Base color images can be PNG or JPEG in a buffer view or a relative file.
-The importer decodes each referenced image once per model. The model queues
-the sRGB textures alongside geometry in the same upload batch. Sampling
-converts RGB to linear values before lighting. This example uses TEXCOORD_0
-and one linear repeat sampler for every material. Data URIs, custom glTF
-samplers, UV transforms and mipmaps are outside this lesson.
+Base color and normal images can be PNG or JPEG in a buffer view or a
+relative file. The importer shares images within each role. The same upload
+batch carries geometry, sRGB base colors and linear RGBA8_UNORM normal
+maps. The importer preserves normalTexture.scale and authored TANGENT
+vectors. When a normal map needs tangents, MikkTSpace generates them from
+positions, normals and TEXCOORD_0. Corners with different tangent frames
+get separate vertices.
+
+The main pass binds the normal map at fragment sampler slot 2. The vertex
+shader transforms the tangent with the model matrix and flips its handedness
+for mirrored instances. After interpolation, the fragment shader makes the
+tangent perpendicular to the normal and reconstructs the bitangent. It
+decodes RGB to [-1, 1], scales XY by `normalTexture.scale` and uses the
+three axes to transform the sampled normal into world space for lighting.
+Shadow bias still uses the original surface normal.
+
+Materials without a normal map use a scale of zero and skip sampling.
+The smooth cap, pedestal and ground exercise this path.
+
+This example uses TEXCOORD_0 and one linear repeat sampler for every material.
+Data URIs, custom glTF samplers, UV transforms and mipmaps are outside this lesson.
 
 The vertex shader transforms normals with the inverse transpose of the
 linear part of each instance's model-to-world matrix. The fragment shader
@@ -147,7 +166,7 @@ animation, morph targets and required glTF extensions are outside this scope.
 
 ## Directional shadow map
 
-Each visible frame begins with a depth-only pass. It renders the assembly
+Each visible frame begins with a depth-only pass. It renders the shader ball
 and ground from the sun into a 1024 × 1024 D16 texture. The light camera
 covers 10 × 10 world units regardless of the window size. Holding L uses
 the window aspect ratio for the color preview only.

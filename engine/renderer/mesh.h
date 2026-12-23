@@ -4,6 +4,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@ struct Vertex {
     glm::vec3 Color;
     glm::vec2 UV;
     glm::vec3 Normal;
+    glm::vec4 Tangent{0.0f}; // xyz direction, w handedness (0 if unavailable)
 
     [[nodiscard]] static VertexLayout GetLayout();
 };

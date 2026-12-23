@@ -8,7 +8,7 @@
 
 namespace slop {
 
-enum class VertexFormat { FLOAT2, FLOAT3 };
+enum class VertexFormat { FLOAT2, FLOAT3, FLOAT4 };
 
 enum class CompareOp {
     NEVER,

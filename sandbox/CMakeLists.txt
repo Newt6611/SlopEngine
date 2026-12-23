@@ -17,10 +17,15 @@ endif()
 set(shader_dir "${output_dir}/shaders")
 
 set(models
+    "${CMAKE_CURRENT_SOURCE_DIR}/models/shader_ball.glb"
     "${CMAKE_CURRENT_SOURCE_DIR}/models/assembly.glb"
     "${CMAKE_CURRENT_SOURCE_DIR}/models/ground.glb"
 )
-set(model_outputs "${output_dir}/models/assembly.glb" "${output_dir}/models/ground.glb")
+set(model_outputs
+    "${output_dir}/models/shader_ball.glb"
+    "${output_dir}/models/assembly.glb"
+    "${output_dir}/models/ground.glb"
+)
 add_custom_command(
     OUTPUT ${model_outputs}
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}/models"

@@ -68,16 +68,24 @@ Model::Model(Device& device, const ModelData& data)
             }
         }
     }
+    std::vector<TextureFormat> formats(data.Images.size(), TextureFormat::RGBA8_SRGB);
     for (const auto& material : materials_) {
         if (material.BaseColorImage && *material.BaseColorImage >= data.Images.size()) {
             log::Fatal("Invalid base color image index");
         }
+        if (material.NormalImage) {
+            if (*material.NormalImage >= data.Images.size()) {
+                log::Fatal("Invalid normal image index");
+            }
+            formats[*material.NormalImage] = TextureFormat::RGBA8_UNORM;
+        }
     }
-    for (const auto& image : data.Images) {
+    for (std::size_t i = 0; i < data.Images.size(); ++i) {
+        const auto& image = data.Images[i];
         textures_.push_back(device.CreateTexture({
             .Width = image.Width,
             .Height = image.Height,
-            .Format = TextureFormat::RGBA8_SRGB,
+            .Format = formats[i],
             .Usage = TextureUsageFlags::SAMPLED,
         }));
     }
