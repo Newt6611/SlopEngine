@@ -1,6 +1,6 @@
 # Slop Engine
 
-The sandbox displays one static glTF model with a free camera and depth
+The sandbox displays a glTF assembly above a ground plane with a free camera and depth
 testing. The box pairs a checkerboard with solid red sides. Both rings share the same mesh.
 Resize the window to change the viewport, or close it to exit.
 
@@ -13,6 +13,12 @@ Resize the window to change the viewport, or close it to exit.
 | A / D | Strafe left / right |
 | Q / E | Move down / up along world Y |
 | R | Reset position and orientation |
+| Hold L | Preview the scene from the directional light |
+
+The orthographic preview looks at the origin from 10 units toward the sun.
+It spans 10 units vertically and uses the window aspect ratio. Release L to
+return to the free camera. The flashlight stays with the free camera.
+This preview uses the existing lighting shader and does not cast shadows.
 
 Release the right mouse button to free the cursor. Keyboard movement works
 whenever the sandbox has focus.
@@ -51,8 +57,8 @@ With Visual Studio's default multi-configuration generator, run
 
 ## Import a static model
 
-The sandbox loads its model directly in `sandbox/main.cpp`. CMake copies
-`sandbox/models/assembly.glb` beside the executable under `models/`.
+The sandbox loads both models directly in `sandbox/main.cpp`. CMake copies
+`assembly.glb` and `ground.glb` beside the executable under `models/`.
 
 ```cpp
 auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
@@ -168,11 +174,11 @@ when uploading, binding or drawing.
 
 1. `Model::QueueUpload()` borrows the vertex and index arrays until
    `UploadBatch::Record()` stages them in one transfer buffer. A single
-   copy pass records two copies. The sandbox submits once and releases
+   copy pass uploads both models and their textures. The sandbox submits once and releases
    the CPU data.
 2. Each frame the sandbox acquires the swapchain image, resizing the depth
    texture when needed. A minimized window skips drawing.
-3. The render pass binds the pipeline and both geometry buffers once.
+3. The render pass binds the pipeline once and geometry buffers per model.
    The sandbox pushes a batch of transforms and updates color per primitive.
    It calls `DrawIndexed(count, mesh.IndexOffset + primitive.FirstIndex,
    mesh.VertexOffset, instance_count)` for each primitive in the batch.

@@ -30,7 +30,7 @@ void SDLInput::Update() {
 
 bool SDLInput::GetKeyDown(Key key) const {
     constexpr std::array scancodes{SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,
-                                   SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R};
+                                   SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R, SDL_SCANCODE_L};
     return focused_ && SDL_GetKeyboardState(nullptr)[scancodes.at(std::to_underlying(key))];
 }
 

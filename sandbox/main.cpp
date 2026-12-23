@@ -19,12 +19,14 @@
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -106,10 +108,24 @@ std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
                                          slop::Vertex::GetLayout(), state);
 }
 
-void UploadModel(slop::Device& device, const slop::Model& model, const slop::ModelData& data,
+slop::Camera CreateLightCamera(const slop::DirectionalLight& sun) {
+    const glm::vec3 center{0.0f};
+    const float length = glm::length(sun.SurfaceToLight);
+    if (!(length > 0.0f)) {
+        slop::log::Fatal("The light camera needs a nonzero sun direction");
+    }
+    const auto surface_to_sun = sun.SurfaceToLight / length;
+    // Looking straight down requires an up vector other than world Y.
+    const auto up = std::abs(surface_to_sun.y) > 0.999f ? glm::vec3{0, 0, 1} : glm::vec3{0, 1, 0};
+    slop::Camera camera;
+    camera.SetPosition(center + surface_to_sun * 10.0f);
+    camera.SetRotation(glm::quatLookAtRH(-surface_to_sun, up));
+    camera.SetOrthographic(10.0f, 0.1f, 20.0f);
+    return camera;
+}
+
+void UploadScene(slop::Device& device, slop::UploadBatch& batch,
                  const slop::Texture& white_texture) {
-    slop::UploadBatch batch;
-    model.QueueUpload(batch, data);
     constexpr std::array<std::uint8_t, 4> white_pixel{255, 255, 255, 255};
     batch.Add(std::as_bytes(std::span{white_pixel}), white_texture);
     auto commands = device.CreateCommandBuffer();
@@ -258,6 +274,8 @@ int main(int, char**) {
         std::unique_ptr<slop::Texture> depth_texture;
         auto data = slop::LoadGltfModel(AssetPath("models/assembly.glb"));
         slop::Model model(*device, data);
+        auto ground_data = slop::LoadGltfModel(AssetPath("models/ground.glb"));
+        slop::Model ground(*device, ground_data);
         auto white_texture = device->CreateTexture({
             .Width = 1,
             .Height = 1,
@@ -268,8 +286,12 @@ int main(int, char**) {
             .Filter = slop::Filter::LINEAR,
             .AddressMode = slop::AddressMode::REPEAT,
         });
-        UploadModel(*device, model, data, *white_texture);
+        slop::UploadBatch batch;
+        model.QueueUpload(batch, data);
+        ground.QueueUpload(batch, ground_data);
+        UploadScene(*device, batch, *white_texture);
         data = {};
+        ground_data = {};
 
         // Mirrored nodes reverse winding. Use a two-sided preview for mixed models.
         const bool mirrored =
@@ -286,6 +308,8 @@ int main(int, char**) {
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
         };
+        auto light_camera = CreateLightCamera(sun);
+        const auto ground_world = glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -1.2f, 0.0f});
         std::vector<slop::PointLight> point_lights{
             {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f},
             {.Position = {-1.6f, 0.65f, 0.8f}, .Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f},
@@ -313,8 +337,15 @@ int main(int, char**) {
 
             timer.Tick();
             input.Update();
-            // Limit movement after a pause or a blocking window resize.
-            controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
+            const bool preview_light = input.GetKeyDown(slop::Key::L);
+            if (preview_light) {
+                if (input.IsMouseCaptured()) {
+                    input.SetMouseCapture(false);
+                }
+            } else {
+                // Limit movement after a pause or a blocking window resize.
+                controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
+            }
 
             // The first spotlight in this sample is the camera flashlight.
             if (!spot_lights.empty()) {
@@ -338,10 +369,13 @@ int main(int, char**) {
                 auto pass = command_buffer->BeginRenderPass(
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
-                camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera, sun, point_lights, spot_lights,
+                auto& view_camera = preview_light ? light_camera : camera;
+                view_camera.SetAspectRatio(pass->GetAspectRatio());
+                PushFrameUniforms(*command_buffer, view_camera, sun, point_lights, spot_lights,
                                   encode_in_shader);
-                DrawModel(*command_buffer, *pass, model, world, {*white_texture, *sampler});
+                const slop::TextureBinding fallback{*white_texture, *sampler};
+                DrawModel(*command_buffer, *pass, model, world, fallback);
+                DrawModel(*command_buffer, *pass, ground, ground_world, fallback);
             }
             command_buffer->Submit();
 
