@@ -80,15 +80,15 @@ std::unique_ptr<Shader> SDLDevice::CreateShader(ShaderStage stage, ShaderFormat 
     return std::make_unique<SDLShader>(*this, stage, format, code, entry_point, resources);
 }
 
-std::unique_ptr<GraphicsPipeline> SDLDevice::CreateGraphicsPipeline(const Swapchain& swapchain,
+std::unique_ptr<GraphicsPipeline> SDLDevice::CreateGraphicsPipeline(const Swapchain* swapchain,
                                                                     const Shader& vertex_shader,
                                                                     const Shader& fragment_shader,
                                                                     VertexLayout layout,
                                                                     GraphicsPipelineState state) {
-    return std::make_unique<SDLGraphicsPipeline>(*this, SDLResource<SDLSwapchain>(swapchain, *this),
-                                                 SDLResource<SDLShader>(vertex_shader, *this),
-                                                 SDLResource<SDLShader>(fragment_shader, *this),
-                                                 layout, state);
+    const auto* color = swapchain ? &SDLResource<SDLSwapchain>(*swapchain, *this) : nullptr;
+    return std::make_unique<SDLGraphicsPipeline>(
+        *this, color, SDLResource<SDLShader>(vertex_shader, *this),
+        SDLResource<SDLShader>(fragment_shader, *this), layout, state);
 }
 
 std::unique_ptr<CommandBuffer> SDLDevice::CreateCommandBuffer() {

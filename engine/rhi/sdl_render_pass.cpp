@@ -16,12 +16,12 @@
 namespace slop {
 
 SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
-                             const SDL_GPUColorTargetInfo& color_target,
+                             const SDL_GPUColorTargetInfo* color_target,
                              const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
                              float aspect_ratio)
-    : device_(device),
-      pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, depth_target)),
-      pass_active_(pass_active), aspect_ratio_(aspect_ratio),
+    : device_(device), pass_(SDL_BeginGPURenderPass(command_buffer, color_target,
+                                                    color_target ? 1u : 0u, depth_target)),
+      pass_active_(pass_active), aspect_ratio_(aspect_ratio), has_color_(color_target != nullptr),
       depth_texture_(depth_target ? depth_target->texture : nullptr) {
     if (!pass_) {
         log::Fatal("Render pass creation failed: {}", SDL_GetError());
@@ -36,8 +36,8 @@ SDLRenderPass::~SDLRenderPass() {
 
 void SDLRenderPass::BindGraphicsPipeline(const GraphicsPipeline& resource) {
     const auto& pipeline = SDLResource<SDLGraphicsPipeline>(resource, device_);
-    if (pipeline.HasDepth() != (depth_texture_ != nullptr)) {
-        log::Fatal("Pipeline and render pass depth attachments must match");
+    if (pipeline.HasColor() != has_color_ || pipeline.HasDepth() != (depth_texture_ != nullptr)) {
+        log::Fatal("Pipeline and render pass attachments must match");
     }
     SDL_BindGPUGraphicsPipeline(pass_, pipeline.GetNativePipeline());
     vertex_stride_ = pipeline.GetVertexStride();

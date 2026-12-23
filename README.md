@@ -18,7 +18,7 @@ Resize the window to change the viewport, or close it to exit.
 The orthographic preview looks at the origin from 10 units toward the sun.
 It spans 10 units vertically and uses the window aspect ratio. Release L to
 return to the free camera. The flashlight stays with the free camera.
-This preview uses the existing lighting shader and does not cast shadows.
+This preview uses the same lighting shader as the free camera.
 
 Release the right mouse button to free the cursor. Keyboard movement works
 whenever the sandbox has focus.
@@ -145,11 +145,33 @@ The sample uses ambient 0.2, diffuse 0.65 and specular 0.35 with exponent 32.
 Transparency, skinning,
 animation, morph targets and required glTF extensions are outside this scope.
 
+## Directional shadow map
+
+Each visible frame begins with a depth-only pass. It renders the assembly
+and ground from the sun into a 1024 × 1024 D16 texture. The light camera
+covers 10 × 10 world units regardless of the window size. Holding L uses
+the window aspect ratio for the color preview only.
+
+The shadow pipeline has zero color targets. SDL requires a fragment shader,
+so `shadow.hlsl` supplies an empty one. Depth testing keeps the closest
+surface at each texel. The pass clears depth to 1 and stores the result for
+the main pass. The main pass binds the shadow map at fragment sampler
+slot 1, leaving slot 0 for the material's base color.
+
+In `mesh.hlsl`, `SunVisibility` projects each world position using the
+same light matrix as the depth pass. It flips Y when mapping to texture
+coordinates and compares the projected depth against the nearest texel.
+To reduce self-shadowing, the depth bias increases from 0.0005 to 0.005
+as the angle between the surface normal and the direction to the sun
+approaches 90 degrees. A blocked fragment loses only direct sunlight.
+Ambient, point and spot
+lighting remain visible. Positions outside the map are treated as lit.
+
 ## Mesh shaders
 
-Edit `sandbox/shaders/mesh.hlsl` and rebuild the sandbox. CMake compiles
-`VertexMain` and `FragmentMain` separately. Each stage produces files
-named `mesh.vert.*` or `mesh.frag.*` under `shaders/` beside the executable.
+CMake compiles `VertexMain` and `FragmentMain` separately for both
+`mesh.hlsl` and `shadow.hlsl` in `sandbox/shaders/`. Rebuild after edits.
+The generated stages go under `shaders/` beside the executable.
 
 | Backend | Build steps | File |
 | --- | --- | --- |
@@ -178,13 +200,15 @@ when uploading, binding or drawing.
    the CPU data.
 2. Each frame the sandbox acquires the swapchain image, resizing the depth
    texture when needed. A minimized window skips drawing.
-3. The render pass binds the pipeline once and geometry buffers per model.
+3. The shadow pass draws opaque geometry without material bindings.
+   Ending the pass preserves the depth texture.
+4. The main pass binds the pipeline once and geometry buffers per model.
    The sandbox pushes a batch of transforms and updates color per primitive.
    It calls `DrawIndexed(count, mesh.IndexOffset + primitive.FirstIndex,
    mesh.VertexOffset, instance_count)` for each primitive in the batch.
    Models containing a mirrored
    instance use two-sided rendering to keep a single preview pipeline.
-4. The render pass ends before the command buffer is submitted.
+5. The main pass ends before the command buffer is submitted.
 
 ## Logging
 

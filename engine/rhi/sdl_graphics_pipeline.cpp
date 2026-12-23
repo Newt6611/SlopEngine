@@ -60,21 +60,26 @@ SDL_GPUFillMode ToSDLFillMode(FillMode value) {
 
 } // namespace
 
-SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& swapchain,
+SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* swapchain,
                                          const SDLShader& vertex_shader,
                                          const SDLShader& fragment_shader, VertexLayout layout,
                                          GraphicsPipelineState state)
-    : device_(device), vertex_stride_(layout.Stride), has_depth_(state.Depth.has_value()) {
+    : device_(device), vertex_stride_(layout.Stride), has_color_(swapchain != nullptr),
+      has_depth_(state.Depth.has_value()) {
     if (vertex_shader.GetStage() != ShaderStage::VERTEX ||
         fragment_shader.GetStage() != ShaderStage::FRAGMENT) {
         log::Fatal("Expected a vertex shader followed by a fragment shader");
     }
 
     SDL_GPUColorTargetDescription target{};
-    target.format =
-        SDL_GetGPUSwapchainTextureFormat(device.GetNativeDevice(), swapchain.GetNativeWindow());
-    if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID) {
-        log::Fatal("Cannot get swapchain format: {}", SDL_GetError());
+    if (swapchain) {
+        target.format = SDL_GetGPUSwapchainTextureFormat(device.GetNativeDevice(),
+                                                         swapchain->GetNativeWindow());
+        if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID) {
+            log::Fatal("Cannot get swapchain format: {}", SDL_GetError());
+        }
+    } else if (!state.Depth) {
+        log::Fatal("A pipeline without a color target requires a depth target");
     }
 
     if (layout.Stride == 0 || layout.Attributes.empty()) {
@@ -111,8 +116,10 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& 
     info.vertex_shader = vertex_shader.GetNativeShader();
     info.fragment_shader = fragment_shader.GetNativeShader();
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
+    if (has_color_) {
+        info.target_info.color_target_descriptions = &target;
+        info.target_info.num_color_targets = 1;
+    }
     info.rasterizer_state.cull_mode = ToSDLCullMode(state.CullMode);
     info.rasterizer_state.fill_mode = ToSDLFillMode(state.FillMode);
     info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;

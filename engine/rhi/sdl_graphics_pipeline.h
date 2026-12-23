@@ -12,7 +12,7 @@ class SDLSwapchain;
 
 class SDLGraphicsPipeline final : public GraphicsPipeline {
 public:
-    SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain& swapchain,
+    SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* swapchain,
                         const SDLShader& vertex_shader, const SDLShader& fragment_shader,
                         VertexLayout layout, GraphicsPipelineState state);
     ~SDLGraphicsPipeline() override;
@@ -20,6 +20,7 @@ public:
     SDLGraphicsPipeline(const SDLGraphicsPipeline&) = delete;
     SDLGraphicsPipeline& operator=(const SDLGraphicsPipeline&) = delete;
 
+    [[nodiscard]] bool HasColor() const { return has_color_; }
     [[nodiscard]] bool HasDepth() const { return has_depth_; }
     [[nodiscard]] std::uint32_t GetVertexStride() const { return vertex_stride_; }
     [[nodiscard]] SDL_GPUGraphicsPipeline* GetNativePipeline() const { return pipeline_; }
@@ -29,6 +30,7 @@ public:
 private:
     SDLDevice& device_;
     std::uint32_t vertex_stride_;
+    bool has_color_;
     bool has_depth_;
     SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
 };

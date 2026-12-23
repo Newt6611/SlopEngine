@@ -22,7 +22,7 @@ public:
     // A minimized window can return a zero-sized frame.
     [[nodiscard]] virtual TextureSize AcquireSwapchainTexture(const Swapchain& swapchain) = 0;
     [[nodiscard]] virtual std::unique_ptr<RenderPass>
-    BeginRenderPass(const ColorAttachment& color,
+    BeginRenderPass(std::optional<ColorAttachment> color,
                     std::optional<DepthAttachment> depth = std::nullopt) = 0;
     virtual void PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) = 0;
     virtual void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) = 0;

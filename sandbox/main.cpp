@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -49,11 +50,12 @@ std::string AssetPath(const std::string& relative_path) {
     return base_path + relative_path;
 }
 
-std::unique_ptr<slop::Shader> LoadMeshShader(slop::Device& device, slop::ShaderStage stage,
-                                             slop::ShaderFormat format, const char* extension) {
+std::unique_ptr<slop::Shader> LoadShader(slop::Device& device, const char* name,
+                                         slop::ShaderStage stage, slop::ShaderResources resources,
+                                         slop::ShaderFormat format, const char* extension) {
     const bool vertex = stage == slop::ShaderStage::VERTEX;
     const std::string path =
-        AssetPath(std::string("shaders/mesh.") + (vertex ? "vert." : "frag.") + extension);
+        AssetPath(std::string("shaders/") + name + "." + (vertex ? "vert." : "frag.") + extension);
     size_t size = 0;
     std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
     if (!file) {
@@ -62,14 +64,15 @@ std::unique_ptr<slop::Shader> LoadMeshShader(slop::Device& device, slop::ShaderS
     }
 
     const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    return device.CreateShader(
-        stage, format, code, vertex ? "VertexMain" : "FragmentMain",
-        slop::ShaderResources{.UniformBuffers = vertex ? 3u : 2u, .Samplers = vertex ? 0u : 1u});
+    return device.CreateShader(stage, format, code, vertex ? "VertexMain" : "FragmentMain",
+                               resources);
 }
 
 std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
-                                                           const slop::Swapchain& swapchain,
+                                                           const slop::Swapchain* swapchain,
                                                            slop::CullMode cull_mode) {
+    const bool depth_only = !swapchain;
+    const char* name = depth_only ? "shadow" : "mesh";
     slop::ShaderFormat format;
     const char* extension;
     if (device.SupportsShaderFormat(slop::ShaderFormat::MSL)) {
@@ -85,11 +88,16 @@ std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
         slop::log::Fatal("No supported shader format for the mesh");
     }
 
-    auto vertex_shader = LoadMeshShader(device, slop::ShaderStage::VERTEX, format, extension);
+    auto vertex_shader = LoadShader(device, name, slop::ShaderStage::VERTEX,
+                                    {.UniformBuffers = depth_only ? 2u : 3u}, format, extension);
     if (!vertex_shader) {
         return nullptr;
     }
-    auto fragment_shader = LoadMeshShader(device, slop::ShaderStage::FRAGMENT, format, extension);
+    auto fragment_shader =
+        LoadShader(device, name, slop::ShaderStage::FRAGMENT,
+                   depth_only ? slop::ShaderResources{}
+                              : slop::ShaderResources{.UniformBuffers = 2, .Samplers = 2},
+                   format, extension);
     if (!fragment_shader) {
         return nullptr;
     }
@@ -104,8 +112,13 @@ std::unique_ptr<slop::GraphicsPipeline> CreateMeshPipeline(slop::Device& device,
                 .EnableWrite = true,
             },
     };
-    return device.CreateGraphicsPipeline(swapchain, *vertex_shader, *fragment_shader,
-                                         slop::Vertex::GetLayout(), state);
+    auto layout = slop::Vertex::GetLayout();
+    if (depth_only) {
+        // Keep the interleaved stride, fetching only the position at location zero.
+        layout.Attributes = layout.Attributes.first(1);
+    }
+    return device.CreateGraphicsPipeline(swapchain, *vertex_shader, *fragment_shader, layout,
+                                         state);
 }
 
 slop::Camera CreateLightCamera(const slop::DirectionalLight& sun) {
@@ -158,6 +171,7 @@ struct LightingUniform {
     std::uint32_t Padding;
     std::array<PointLightUniform, max_point_lights> PointLights;
     std::array<SpotLightUniform, max_spot_lights> SpotLights;
+    glm::mat4 LightViewProjection;
 };
 
 struct MaterialUniform {
@@ -169,10 +183,12 @@ struct MaterialUniform {
 static_assert(sizeof(PointLightUniform) == 32 && sizeof(SpotLightUniform) == 64);
 static_assert(offsetof(LightingUniform, PointLights) == 64);
 static_assert(offsetof(LightingUniform, SpotLights) == 64 + 32 * max_point_lights);
+static_assert(offsetof(LightingUniform, LightViewProjection) ==
+              64 + 32 * max_point_lights + 64 * max_spot_lights);
 static_assert(sizeof(MaterialUniform) == 32);
 
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
-                       const slop::DirectionalLight& sun,
+                       const glm::mat4& light_view_projection, const slop::DirectionalLight& sun,
                        std::span<const slop::PointLight> point_lights,
                        std::span<const slop::SpotLight> spot_lights, bool encode_srgb) {
     if (point_lights.size() > max_point_lights || spot_lights.size() > max_spot_lights) {
@@ -187,6 +203,7 @@ void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera
     lighting.CameraPosition = glm::vec4(camera.GetPosition(), 1.0f);
     lighting.SurfaceToSun = glm::vec4(surface_to_sun, 0.0f);
     lighting.SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f));
+    lighting.LightViewProjection = light_view_projection;
     lighting.EncodeSRGB = encode_srgb;
     lighting.PointLightCount = static_cast<std::uint32_t>(point_lights.size());
     lighting.SpotLightCount = static_cast<std::uint32_t>(spot_lights.size());
@@ -217,7 +234,8 @@ void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera
 }
 
 void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
-               const glm::mat4& world, slop::TextureBinding fallback) {
+               const glm::mat4& world, const slop::TextureBinding* fallback) {
+    const bool depth_only = fallback == nullptr;
     model.Bind(pass);
     auto instances = model.GetInstances();
     std::array<glm::mat4, max_instances_per_draw> model_matrices;
@@ -230,20 +248,29 @@ void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop
                instances[count].MeshIndex == mesh_index) {
             const auto model_to_world = world * instances[count].Transform;
             model_matrices[count] = model_to_world;
-            normal_matrices[count] = glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
+            if (!depth_only) {
+                normal_matrices[count] =
+                    glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
+            }
             ++count;
         }
         // Each draw starts at instance 0, including the next batch of a large mesh group.
         commands.PushVertexUniformData(1, std::as_bytes(std::span(model_matrices).first(count)));
-        commands.PushVertexUniformData(2, std::as_bytes(std::span(normal_matrices).first(count)));
-
+        instances = instances.subspan(count);
         const auto& mesh = model.GetMesh(mesh_index);
+        if (depth_only) {
+            // All opaque primitives share the same depth-only state.
+            pass.DrawIndexed(mesh.IndexCount, mesh.IndexOffset, mesh.VertexOffset, count);
+            continue;
+        }
+
+        commands.PushVertexUniformData(2, std::as_bytes(std::span(normal_matrices).first(count)));
         for (const auto& primitive : mesh.Primitives) {
             const auto& material = model.GetMaterial(primitive.MaterialIndex);
             const auto& texture = material.BaseColorImage
                                       ? model.GetTexture(*material.BaseColorImage)
-                                      : fallback.Texture;
-            const slop::TextureBinding binding{texture, fallback.Sampler};
+                                      : fallback->Texture;
+            const slop::TextureBinding binding{texture, fallback->Sampler};
             pass.BindFragmentSamplers(0, std::span{&binding, 1});
             const MaterialUniform surface{
                 .BaseColorFactor = material.BaseColorFactor,
@@ -253,7 +280,6 @@ void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop
             pass.DrawIndexed(primitive.IndexCount, mesh.IndexOffset + primitive.FirstIndex,
                              mesh.VertexOffset, count);
         }
-        instances = instances.subspan(count);
     }
 }
 
@@ -296,9 +322,10 @@ int main(int, char**) {
         // Mirrored nodes reverse winding. Use a two-sided preview for mixed models.
         const bool mirrored =
             std::ranges::any_of(model.GetInstances(), &slop::MeshInstance::Mirrored);
-        const auto pipeline = CreateMeshPipeline(
-            *device, *swapchain, mirrored ? slop::CullMode::NONE : slop::CullMode::BACK);
-        if (!pipeline) {
+        const auto cull_mode = mirrored ? slop::CullMode::NONE : slop::CullMode::BACK;
+        const auto pipeline = CreateMeshPipeline(*device, swapchain.get(), cull_mode);
+        const auto shadow_pipeline = CreateMeshPipeline(*device, nullptr, cull_mode);
+        if (!pipeline || !shadow_pipeline) {
             return 1;
         }
         slop::Camera camera;
@@ -309,6 +336,28 @@ int main(int, char**) {
             .Intensity = 1.0f,
         };
         auto light_camera = CreateLightCamera(sun);
+        const auto shadow_map = device->CreateTexture({
+            .Width = 1024,
+            .Height = 1024,
+            .Format = depth_format,
+            .Usage =
+                slop::TextureUsageFlags::DEPTH_STENCIL_TARGET | slop::TextureUsageFlags::SAMPLED,
+        });
+        const auto shadow_sampler = device->CreateSampler({
+            .Filter = slop::Filter::NEAREST,
+            .AddressMode = slop::AddressMode::CLAMP_TO_EDGE,
+        });
+        const slop::TextureBinding shadow_binding{*shadow_map, *shadow_sampler};
+        // Both passes use the same square projection, even during the window-sized L preview.
+        light_camera.SetAspectRatio(static_cast<float>(shadow_map->GetWidth()) /
+                                    shadow_map->GetHeight());
+        const auto light_view_projection = light_camera.GetViewProjectionMatrix();
+        const slop::DepthAttachment shadow_depth{
+            .Texture = *shadow_map,
+            .LoadOp = slop::LoadOp::CLEAR,
+            .StoreOp = slop::StoreOp::STORE,
+            .ClearDepth = 1.0f,
+        };
         const auto ground_world = glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -1.2f, 0.0f});
         std::vector<slop::PointLight> point_lights{
             {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f},
@@ -366,16 +415,26 @@ int main(int, char**) {
                     });
                 }
 
+                {
+                    auto shadow_pass = command_buffer->BeginRenderPass(std::nullopt, shadow_depth);
+                    shadow_pass->BindGraphicsPipeline(*shadow_pipeline);
+                    command_buffer->PushVertexUniformData(
+                        0, std::as_bytes(std::span{&light_view_projection, 1}));
+                    DrawModel(*command_buffer, *shadow_pass, model, world, nullptr);
+                    DrawModel(*command_buffer, *shadow_pass, ground, ground_world, nullptr);
+                }
+
                 auto pass = command_buffer->BeginRenderPass(
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
-                auto& view_camera = preview_light ? light_camera : camera;
+                pass->BindFragmentSamplers(1, std::span{&shadow_binding, 1});
+                auto view_camera = preview_light ? light_camera : camera;
                 view_camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, view_camera, sun, point_lights, spot_lights,
-                                  encode_in_shader);
+                PushFrameUniforms(*command_buffer, view_camera, light_view_projection, sun,
+                                  point_lights, spot_lights, encode_in_shader);
                 const slop::TextureBinding fallback{*white_texture, *sampler};
-                DrawModel(*command_buffer, *pass, model, world, fallback);
-                DrawModel(*command_buffer, *pass, ground, ground_world, fallback);
+                DrawModel(*command_buffer, *pass, model, world, &fallback);
+                DrawModel(*command_buffer, *pass, ground, ground_world, &fallback);
             }
             command_buffer->Submit();
 

@@ -31,9 +31,9 @@ add_custom_command(
 add_custom_target(sandbox_model DEPENDS ${model_outputs})
 add_dependencies(sandbox sandbox_model)
 
-function(CompileMeshShader stage profile entry_point)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh.hlsl")
-    set(output "${shader_dir}/mesh.${stage}")
+function(CompileShader name stage profile entry_point)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
+    set(output "${shader_dir}/${name}.${stage}")
 
     # Vulkan consumes SPIR-V directly. On Metal it is the input to SPIRV-Cross.
     add_custom_command(
@@ -67,9 +67,11 @@ function(CompileMeshShader stage profile entry_point)
         list(APPEND outputs "${output}.dxil")
     endif()
 
-    add_custom_target(mesh_${stage} DEPENDS ${outputs})
-    add_dependencies(sandbox mesh_${stage})
+    add_custom_target(${name}_${stage} DEPENDS ${outputs})
+    add_dependencies(sandbox ${name}_${stage})
 endfunction()
 
-CompileMeshShader(vert vs_6_0 VertexMain)
-CompileMeshShader(frag ps_6_0 FragmentMain)
+CompileShader(mesh vert vs_6_0 VertexMain)
+CompileShader(mesh frag ps_6_0 FragmentMain)
+CompileShader(shadow vert vs_6_0 VertexMain)
+CompileShader(shadow frag ps_6_0 FragmentMain)

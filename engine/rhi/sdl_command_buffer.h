@@ -22,7 +22,8 @@ public:
     [[nodiscard]] std::unique_ptr<CopyPass> BeginCopyPass() override;
     [[nodiscard]] TextureSize AcquireSwapchainTexture(const Swapchain& swapchain) override;
     [[nodiscard]] std::unique_ptr<RenderPass>
-    BeginRenderPass(const ColorAttachment& color, std::optional<DepthAttachment> depth) override;
+    BeginRenderPass(std::optional<ColorAttachment> color,
+                    std::optional<DepthAttachment> depth) override;
     void PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) override;
     void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) override;
     void Submit() override;

@@ -60,10 +60,13 @@ cbuffer LightingUniform : register(b0, space3) {
     uint Padding;
     PointLightUniform PointLights[max_point_lights];
     SpotLightUniform SpotLights[max_spot_lights];
+    column_major float4x4 LightViewProjection;
 };
 
 Texture2D<float4> BaseColorTexture : register(t0, space2);
 SamplerState BaseColorSampler : register(s0, space2);
+Texture2D<float> ShadowMap : register(t1, space2);
+SamplerState ShadowSampler : register(s1, space2);
 
 cbuffer MaterialUniform : register(b1, space3) {
     float4 BaseColorFactor;
@@ -114,6 +117,24 @@ float3 LocalLight(float3 light_offset, float4 color_intensity, float3 base_color
     return radiance * BlinnPhong(base_color, normal, surface_to_camera, surface_to_light);
 }
 
+float SunVisibility(float3 world_position, float3 normal) {
+    float4 light_clip = mul(LightViewProjection, float4(world_position, 1.0f));
+    float3 light_ndc = light_clip.xyz / light_clip.w;
+
+    // UV starts at the top left. Depth is already in [0, 1] inside the light frustum.
+    float2 uv = light_ndc.xy * float2(0.5f, -0.5f) + 0.5f;
+    float current_depth = light_ndc.z;
+    if (any(uv < 0.0f) || any(uv > 1.0f) || current_depth < 0.0f || current_depth > 1.0f) {
+        return 1.0f;
+    }
+
+    float closest_depth = ShadowMap.SampleLevel(ShadowSampler, uv, 0.0f);
+    // At grazing angles, depth varies more across a single shadow texel.
+    float facing = saturate(dot(normal, SurfaceToSun.xyz));
+    float bias = max(0.005f * (1.0f - facing), 0.0005f);
+    return current_depth > closest_depth + bias ? 0.0f : 1.0f;
+}
+
 float LinearToSRGB(float value) {
     if (value <= 0.0031308f) {
         return 12.92f * value;
@@ -131,7 +152,7 @@ float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 sunlight = SunColorIntensity.rgb * SunColorIntensity.w;
     float3 directional = sunlight * BlinnPhong(base_color, normal, surface_to_camera, SurfaceToSun.xyz);
 
-    float3 color = ambient + directional;
+    float3 color = ambient + directional * SunVisibility(input.WorldPosition, normal);
     for (uint i = 0; i < PointLightCount; ++i) {
         PointLightUniform light = PointLights[i];
         color += LocalLight(light.Position.xyz - input.WorldPosition, light.ColorIntensity,

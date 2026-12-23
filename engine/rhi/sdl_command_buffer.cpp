@@ -81,25 +81,37 @@ TextureSize SDLCommandBuffer::AcquireSwapchainTexture(const Swapchain& swapchain
 }
 
 std::unique_ptr<RenderPass>
-SDLCommandBuffer::BeginRenderPass(const ColorAttachment& color,
+SDLCommandBuffer::BeginRenderPass(std::optional<ColorAttachment> color,
                                   std::optional<DepthAttachment> depth) {
-    if (!command_buffer_ || pass_active_ || !swapchain_texture_) {
-        log::Fatal("Expected an acquired swapchain texture and no active pass");
+    if (!command_buffer_ || pass_active_ || (!color && !depth)) {
+        log::Fatal("Expected an idle command buffer and at least one attachment");
     }
+
+    TextureSize pass_size{};
     SDL_GPUColorTargetInfo target{};
-    target.texture = swapchain_texture_;
-    const auto& clear = color.ClearColor;
-    target.clear_color = {clear.R, clear.G, clear.B, clear.A};
-    target.load_op = ToSDLLoadOp(color.LoadOp);
-    target.store_op = ToSDLStoreOp(color.StoreOp);
+    if (color) {
+        if (!swapchain_texture_) {
+            log::Fatal("A color pass requires an acquired swapchain texture");
+        }
+        pass_size = size_;
+        target.texture = swapchain_texture_;
+        const auto& clear = color->ClearColor;
+        target.clear_color = {clear.R, clear.G, clear.B, clear.A};
+        target.load_op = ToSDLLoadOp(color->LoadOp);
+        target.store_op = ToSDLStoreOp(color->StoreOp);
+    }
 
     SDL_GPUDepthStencilTargetInfo depth_target{};
     if (depth) {
         const auto& texture = depth->Texture;
-        if (!HasUsage(texture.GetUsage(), TextureUsageFlags::DEPTH_STENCIL_TARGET) ||
-            texture.GetWidth() != size_.Width || texture.GetHeight() != size_.Height) {
-            log::Fatal("Expected a depth target matching the swapchain size");
+        if (!HasUsage(texture.GetUsage(), TextureUsageFlags::DEPTH_STENCIL_TARGET)) {
+            log::Fatal("Expected a depth target");
         }
+        if (color &&
+            (texture.GetWidth() != pass_size.Width || texture.GetHeight() != pass_size.Height)) {
+            log::Fatal("Color and depth attachment sizes must match");
+        }
+        pass_size = {texture.GetWidth(), texture.GetHeight()};
         depth_target.texture = SDLResource<SDLTexture>(texture, device_).GetNativeTexture();
         depth_target.clear_depth = depth->ClearDepth;
         depth_target.load_op = ToSDLLoadOp(depth->LoadOp);
@@ -110,9 +122,9 @@ SDLCommandBuffer::BeginRenderPass(const ColorAttachment& color,
         depth_target.cycle = depth->LoadOp != LoadOp::LOAD;
     }
 
-    return std::make_unique<SDLRenderPass>(device_, command_buffer_, target,
+    return std::make_unique<SDLRenderPass>(device_, command_buffer_, color ? &target : nullptr,
                                            depth ? &depth_target : nullptr, pass_active_,
-                                           static_cast<float>(size_.Width) / size_.Height);
+                                           static_cast<float>(pass_size.Width) / pass_size.Height);
 }
 
 void SDLCommandBuffer::PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) {
