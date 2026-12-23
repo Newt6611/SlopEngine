@@ -1,12 +1,16 @@
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
+#include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/light.h"
+#include "engine/renderer/mesh_renderer.h"
 #include "engine/renderer/model.h"
+#include "engine/renderer/render_system.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
+#include "engine/scene/transform.h"
 #include "engine/window/sdl_window.h"
 #include "sandbox/camera_controller.h"
 #include "sandbox/shaders/mesh_limits.h"
@@ -18,8 +22,8 @@
 
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -235,7 +239,7 @@ void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera
 }
 
 void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop::Model& model,
-               const glm::mat4& world, const slop::TextureBinding* fallback) {
+               const glm::mat4& model_transform, const slop::TextureBinding* fallback) {
     const bool depth_only = fallback == nullptr;
     model.Bind(pass);
     auto instances = model.GetInstances();
@@ -247,7 +251,7 @@ void DrawModel(slop::CommandBuffer& commands, slop::RenderPass& pass, const slop
         std::uint32_t count = 0;
         while (count < instances.size() && count < model_matrices.size() &&
                instances[count].MeshIndex == mesh_index) {
-            const auto model_to_world = world * instances[count].Transform;
+            const auto model_to_world = model_transform * instances[count].Transform;
             model_matrices[count] = model_to_world;
             if (!depth_only) {
                 normal_matrices[count] =
@@ -326,23 +330,37 @@ int main(int, char**) {
         data = {};
         ground_data = {};
 
-        // Mirrored nodes reverse winding. Use a two-sided preview for mixed models.
-        const bool mirrored =
-            std::ranges::any_of(model.GetInstances(), &slop::MeshInstance::Mirrored);
-        const auto cull_mode = mirrored ? slop::CullMode::NONE : slop::CullMode::BACK;
-        const auto pipeline = CreateMeshPipeline(*device, swapchain.get(), cull_mode);
-        const auto shadow_pipeline = CreateMeshPipeline(*device, nullptr, cull_mode);
-        if (!pipeline || !shadow_pipeline) {
-            return 1;
-        }
-        slop::Camera camera;
-        slop::CameraController controller(camera, input);
-        const slop::DirectionalLight sun{
+        slop::World world;
+        auto& rendering = world.AddSystem<slop::RenderSystem>();
+
+        auto ball = world.AddEntity();
+        ball.AddComponent<slop::Transform>();
+        ball.AddComponent<slop::MeshRenderer>(model);
+
+        auto floor = world.AddEntity();
+        auto& floor_transform = floor.AddComponent<slop::Transform>();
+        floor_transform.Position = {0.0f, -1.2f, 0.0f};
+        floor_transform.Scale = {5.0f, 1.0f, 3.5f};
+        floor.AddComponent<slop::MeshRenderer>(ground);
+
+        auto sunlight = world.AddEntity();
+        sunlight.AddComponent<slop::DirectionalLight>(slop::DirectionalLight{
             .SurfaceToLight = {-0.4f, 0.8f, 0.5f},
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
-        };
-        auto light_camera = CreateLightCamera(sun);
+        });
+        world.AddEntity().AddComponent<slop::PointLight>(slop::PointLight{
+            .Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f});
+        world.AddEntity().AddComponent<slop::PointLight>(slop::PointLight{
+            .Position = {-1.6f, 0.65f, 0.8f}, .Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f});
+        auto flashlight = world.AddEntity();
+        flashlight.AddComponent<slop::SpotLight>().Intensity = 2.0f;
+
+        slop::Camera camera;
+        slop::CameraController controller(camera, input);
+        std::unique_ptr<slop::GraphicsPipeline> pipeline;
+        std::unique_ptr<slop::GraphicsPipeline> shadow_pipeline;
+        auto cull_mode = slop::CullMode::BACK;
         const auto shadow_map = device->CreateTexture({
             .Width = 1024,
             .Height = 1024,
@@ -355,27 +373,12 @@ int main(int, char**) {
             .AddressMode = slop::AddressMode::CLAMP_TO_EDGE,
         });
         const slop::TextureBinding shadow_binding{*shadow_map, *shadow_sampler};
-        // Both passes use the same square projection, even during the window-sized L preview.
-        light_camera.SetAspectRatio(static_cast<float>(shadow_map->GetWidth()) /
-                                    shadow_map->GetHeight());
-        const auto light_view_projection = light_camera.GetViewProjectionMatrix();
         const slop::DepthAttachment shadow_depth{
             .Texture = *shadow_map,
             .LoadOp = slop::LoadOp::CLEAR,
             .StoreOp = slop::StoreOp::STORE,
             .ClearDepth = 1.0f,
         };
-        const auto ground_world =
-            glm::scale(glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, -1.2f, 0.0f}),
-                       glm::vec3{5.0f, 1.0f, 3.5f});
-        std::vector<slop::PointLight> point_lights{
-            {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f},
-            {.Position = {-1.6f, 0.65f, 0.8f}, .Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f},
-        };
-        std::vector<slop::SpotLight> spot_lights{
-            {.Intensity = 2.0f},
-        };
-        const glm::mat4 world{1.0f};
         const bool encode_in_shader = !swapchain->EncodesSRGB();
         slop::log::Info("sRGB output encoding: {}",
                         encode_in_shader ? "fragment shader" : "swapchain");
@@ -394,6 +397,7 @@ int main(int, char**) {
 
             timer.Tick();
             input.Update();
+            const float delta_time = std::min(timer.GetDeltaTime(), 0.1f);
             const bool preview_light = input.GetKeyDown(slop::Key::L);
             if (preview_light) {
                 if (input.IsMouseCaptured()) {
@@ -401,13 +405,28 @@ int main(int, char**) {
                 }
             } else {
                 // Limit movement after a pause or a blocking window resize.
-                controller.Update(std::min(timer.GetDeltaTime(), 0.1f));
+                controller.Update(delta_time);
             }
 
-            // The first spotlight in this sample is the camera flashlight.
-            if (!spot_lights.empty()) {
-                spot_lights.front().Position = camera.GetPosition();
-                spot_lights.front().Forward = camera.GetForward();
+            auto& spot = flashlight.GetComponent<slop::SpotLight>();
+            spot.Position = camera.GetPosition();
+            spot.Forward = camera.GetForward();
+            world.Update(delta_time);
+
+            // Both passes must agree on winding, including mirrored entity transforms.
+            const bool mirrored = std::ranges::any_of(rendering.GetItems(), [](const auto& item) {
+                return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
+                       std::ranges::any_of(item.Model.GetInstances(),
+                                           &slop::MeshInstance::Mirrored);
+            });
+            const auto required_cull = mirrored ? slop::CullMode::NONE : slop::CullMode::BACK;
+            if (!pipeline || cull_mode != required_cull) {
+                cull_mode = required_cull;
+                pipeline = CreateMeshPipeline(*device, swapchain.get(), cull_mode);
+                shadow_pipeline = CreateMeshPipeline(*device, nullptr, cull_mode);
+                if (!pipeline || !shadow_pipeline) {
+                    return 1;
+                }
             }
 
             auto command_buffer = device->CreateCommandBuffer();
@@ -423,13 +442,22 @@ int main(int, char**) {
                     });
                 }
 
+                const auto& sun = sunlight.GetComponent<slop::DirectionalLight>();
+                auto light_camera = CreateLightCamera(sun);
+                light_camera.SetAspectRatio(static_cast<float>(shadow_map->GetWidth()) /
+                                            shadow_map->GetHeight());
+                const auto light_view_projection = light_camera.GetViewProjectionMatrix();
+                auto DrawScene = [&](slop::RenderPass& pass, const slop::TextureBinding* fallback) {
+                    for (const auto& item : rendering.GetItems()) {
+                        DrawModel(*command_buffer, pass, item.Model, item.ModelToWorld, fallback);
+                    }
+                };
                 {
                     auto shadow_pass = command_buffer->BeginRenderPass(std::nullopt, shadow_depth);
                     shadow_pass->BindGraphicsPipeline(*shadow_pipeline);
                     command_buffer->PushVertexUniformData(
                         0, std::as_bytes(std::span{&light_view_projection, 1}));
-                    DrawModel(*command_buffer, *shadow_pass, model, world, nullptr);
-                    DrawModel(*command_buffer, *shadow_pass, ground, ground_world, nullptr);
+                    DrawScene(*shadow_pass, nullptr);
                 }
 
                 auto pass = command_buffer->BeginRenderPass(
@@ -439,10 +467,10 @@ int main(int, char**) {
                 auto view_camera = preview_light ? light_camera : camera;
                 view_camera.SetAspectRatio(pass->GetAspectRatio());
                 PushFrameUniforms(*command_buffer, view_camera, light_view_projection, sun,
-                                  point_lights, spot_lights, encode_in_shader);
+                                  rendering.GetPointLights(), rendering.GetSpotLights(),
+                                  encode_in_shader);
                 const slop::TextureBinding fallback{*white_texture, *sampler};
-                DrawModel(*command_buffer, *pass, model, world, &fallback);
-                DrawModel(*command_buffer, *pass, ground, ground_world, &fallback);
+                DrawScene(*pass, &fallback);
             }
             command_buffer->Submit();
 

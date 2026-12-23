@@ -26,9 +26,10 @@ whenever the sandbox has focus.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the six library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the seven library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
-GLM 1.0.3 supplies math headers, stb supplies `stb_image.h` 2.34, cgltf
+EnTT 3.16.0 stores entities and components, GLM 1.0.3 supplies math headers,
+stb supplies `stb_image.h` 2.34, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 spdlog 1.17.0 provides console logging.
 
@@ -56,6 +57,100 @@ cmake --build build
 
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
+
+## World and entities
+
+Each world owns an independent EnTT registry. Creating a world or entity
+requires no window, GPU or physics simulation. Entities start empty.
+
+```cpp
+#include "engine/ecs/world.h"
+
+struct Health {
+    int Current = 100;
+};
+
+void Example() {
+    slop::World world;
+    auto player = world.AddEntity();
+    player.AddComponent<Health>();
+    player.GetComponent<Health>().Current -= 10;
+    player.RemoveComponent<Health>();
+    world.DestroyEntity(player);
+}
+```
+
+An entity handle can be copied. Destroying the entity invalidates all copies.
+Use `IsValid()` while the world is alive and `HasComponent<T>()` before
+accessing optional components. Never use a handle after its world is destroyed.
+
+### Update components with a system
+
+Include `engine/scene/transform.h` for `slop::Transform`. A single component
+selects every entity with it. Listing more components narrows the selection
+to entities with all of them.
+
+```cpp
+struct Velocity {
+    glm::vec3 Value{0.0f};
+};
+
+class MovementSystem final : public slop::System {
+public:
+    void OnUpdate(float delta_time) override {
+        GetWorld().Each<slop::Transform, const Velocity>(
+            [delta_time](slop::Transform& transform, const Velocity& velocity) {
+                transform.Position += velocity.Value * delta_time;
+            });
+    }
+};
+
+void MoveExample() {
+    slop::World world;
+    world.AddSystem<MovementSystem>();
+
+    auto player = world.AddEntity();
+    player.AddComponent<slop::Transform>();
+    player.AddComponent<Velocity>().Value = {2.0f, 0.0f, 0.0f};
+    world.Update(0.5f); // The player moves one unit along +X.
+}
+```
+
+Each world owns its systems. Before the first update, it calls `OnStart()`
+once per system, then calls `OnUpdate(delta_time)` in registration order.
+The caller supplies seconds. Systems registered inside a callback join on
+the next update. Use `GetWorld()` in lifecycle callbacks, after construction.
+On teardown, `OnDestroy()` runs in reverse registration order while entities
+are still available, even if the world never received an update.
+
+Callbacks receive references in the requested order. A const world supplies
+only const references. Empty tags filter the selection without adding a
+callback argument. To avoid invalidating the iteration, make structural
+changes such as removing components or destroying entities after the loop.
+
+### Render a world
+
+`engine/ecs/` contains the registry-facing API and system lifecycle.
+Components and systems live with the features that use them. The shared
+`Transform` belongs to `engine/scene/`. `MeshRenderer`, lights and
+`RenderSystem` belong to `engine/renderer/`.
+
+```cpp
+// The uploaded model must outlive this world.
+slop::World world;
+auto& rendering = world.AddSystem<slop::RenderSystem>();
+auto ball = world.AddEntity();
+ball.AddComponent<slop::Transform>();
+ball.AddComponent<slop::MeshRenderer>(model);
+world.Update(delta_time);
+```
+
+Register gameplay systems before `RenderSystem` so their changes show up
+in the same frame. Each update gathers entities with both components,
+skipping zero scale, plus point and spot lights. Both passes read the
+same `rendering.GetItems()` until the next update. The sandbox selects
+the sun entity for its one directional shadow map. It owns the camera,
+models and GPU resources and submits the draw calls.
 
 ## Import a static model
 
@@ -144,9 +239,9 @@ uses interpolated world positions and normals for Lambert diffuse and
 Blinn-Phong specular lighting. The highlight peaks where the world normal
 aligns with the halfway vector between the light and view directions.
 Fragment slot 0 holds the camera position, one directional light and two
-arrays of local lights. Edit `point_lights` and `spot_lights` in
+arrays of local lights. Edit the `PointLight` and `SpotLight` components in
 `sandbox/main.cpp` to change the scene. The sample starts with a blue
-and an orange point light and a white spotlight. The first spotlight
+and an orange point light and a white spotlight. The flashlight entity
 follows the camera. Hold the right mouse button and turn to sweep its
 beam across the model. Additional spotlights use their own positions,
 unit forward vectors and cutoff angles in degrees.
@@ -218,7 +313,8 @@ when uploading, binding or drawing.
    `UploadBatch::Record()` stages them in one transfer buffer. A single
    copy pass uploads both models and their textures. The sandbox submits once and releases
    the CPU data.
-2. Each frame the sandbox acquires the swapchain image, resizing the depth
+2. Each frame the sandbox updates the world and collects the render items.
+   It then acquires the swapchain image, resizing the depth
    texture when needed. A minimized window skips drawing.
 3. The shadow pass draws opaque geometry without material bindings.
    Ending the pass preserves the depth texture.
@@ -226,8 +322,7 @@ when uploading, binding or drawing.
    The sandbox pushes a batch of transforms and updates color per primitive.
    It calls `DrawIndexed(count, mesh.IndexOffset + primitive.FirstIndex,
    mesh.VertexOffset, instance_count)` for each primitive in the batch.
-   Models containing a mirrored
-   instance use two-sided rendering to keep a single preview pipeline.
+   A mirrored entity or glTF instance switches both passes to two-sided rendering.
 5. The main pass ends before the command buffer is submitted.
 
 ## Logging

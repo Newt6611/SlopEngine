@@ -16,3 +16,6 @@
 [submodule "submodule/mikktspace"]
 	path = submodule/mikktspace
 	url = https://github.com/mmikk/MikkTSpace.git
+[submodule "submodule/entt"]
+	path = submodule/entt
+	url = https://github.com/skypjack/entt.git

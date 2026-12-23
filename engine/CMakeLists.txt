@@ -2,10 +2,21 @@ add_library(engine STATIC
     core/logger.h
     core/logger.cpp
     core/timer.h
+    ecs/entity.h
+    ecs/entity.cpp
+    ecs/system.h
+    ecs/system.cpp
+    ecs/world.h
+    ecs/world.cpp
+    scene/transform.h
+    scene/transform.cpp
     input/input.h
     input/sdl_input.h
     input/sdl_input.cpp
     renderer/light.h
+    renderer/mesh_renderer.h
+    renderer/render_system.h
+    renderer/render_system.cpp
     renderer/material.h
     renderer/material.cpp
     renderer/model.h
@@ -66,5 +77,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm PRIVATE SDL3::SDL3-static stb_image cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE SDL3::SDL3-static stb_image cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
