@@ -4,9 +4,10 @@ namespace slop {
 
 class Swapchain {
 public:
-    virtual ~Swapchain() = 0;
-};
+    virtual ~Swapchain() = default;
 
-inline Swapchain::~Swapchain() = default;
+    // True when the target converts linear RGB to sRGB on write.
+    [[nodiscard]] virtual bool EncodesSRGB() const = 0;
+};
 
 } // namespace slop

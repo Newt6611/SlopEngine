@@ -56,7 +56,8 @@ cbuffer LightingUniform : register(b0, space3) {
     float4 SunColorIntensity;
     uint PointLightCount;
     uint SpotLightCount;
-    uint2 Padding;
+    uint EncodeSRGB;
+    uint Padding;
     PointLightUniform PointLights[max_point_lights];
     SpotLightUniform SpotLights[max_spot_lights];
 };
@@ -113,6 +114,13 @@ float3 LocalLight(float3 light_offset, float4 color_intensity, float3 base_color
     return radiance * BlinnPhong(base_color, normal, surface_to_camera, surface_to_light);
 }
 
+float LinearToSRGB(float value) {
+    if (value <= 0.0031308f) {
+        return 12.92f * value;
+    }
+    return 1.055f * pow(value, 1.0f / 2.4f) - 0.055f;
+}
+
 float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 normal = normalize(input.WorldNormal);
     float3 surface_to_camera = normalize(CameraPosition.xyz - input.WorldPosition);
@@ -133,6 +141,11 @@ float4 FragmentMain(VertexOutput input) : SV_Target0 {
         SpotLightUniform light = SpotLights[i];
         color += LocalLight(light.Position.xyz - input.WorldPosition, light.ColorIntensity,
                             base_color, normal, surface_to_camera, int(i));
+    }
+    // Apply the transfer function once, after all lighting has been accumulated.
+    if (EncodeSRGB != 0) {
+        color = saturate(color);
+        color = float3(LinearToSRGB(color.r), LinearToSRGB(color.g), LinearToSRGB(color.b));
     }
     return float4(color, 1.0f);
 }

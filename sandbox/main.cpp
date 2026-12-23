@@ -16,6 +16,7 @@
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_main.h>
 
+#include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec3.hpp>
@@ -137,7 +138,8 @@ struct LightingUniform {
     glm::vec4 SunColorIntensity;
     std::uint32_t PointLightCount;
     std::uint32_t SpotLightCount;
-    std::uint32_t Padding[2];
+    std::uint32_t EncodeSRGB;
+    std::uint32_t Padding;
     std::array<PointLightUniform, max_point_lights> PointLights;
     std::array<SpotLightUniform, max_spot_lights> SpotLights;
 };
@@ -156,7 +158,7 @@ static_assert(sizeof(MaterialUniform) == 32);
 void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera,
                        const slop::DirectionalLight& sun,
                        std::span<const slop::PointLight> point_lights,
-                       std::span<const slop::SpotLight> spot_lights) {
+                       std::span<const slop::SpotLight> spot_lights, bool encode_srgb) {
     if (point_lights.size() > max_point_lights || spot_lights.size() > max_spot_lights) {
         slop::log::Fatal("Lighting uniform supports at most {} point lights and {} spot lights",
                          max_point_lights, max_spot_lights);
@@ -169,6 +171,7 @@ void PushFrameUniforms(slop::CommandBuffer& commands, const slop::Camera& camera
     lighting.CameraPosition = glm::vec4(camera.GetPosition(), 1.0f);
     lighting.SurfaceToSun = glm::vec4(surface_to_sun, 0.0f);
     lighting.SunColorIntensity = glm::vec4(sun.Color, std::max(sun.Intensity, 0.0f));
+    lighting.EncodeSRGB = encode_srgb;
     lighting.PointLightCount = static_cast<std::uint32_t>(point_lights.size());
     lighting.SpotLightCount = static_cast<std::uint32_t>(spot_lights.size());
 
@@ -292,7 +295,14 @@ int main(int, char**) {
         };
         const auto tilt = glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3{1, 0, 0});
         const auto world = glm::rotate(tilt, glm::radians(-35.0f), glm::vec3{0, 1, 0});
-        constexpr slop::ColorAttachment background{.ClearColor = {0.2f, 0.3f, 0.4f, 1.0f}};
+        const bool encode_in_shader = !swapchain->EncodesSRGB();
+        slop::log::Info("sRGB output encoding: {}",
+                        encode_in_shader ? "fragment shader" : "swapchain");
+        // Clears bypass the fragment shader. Keep the same displayed background on both paths.
+        const glm::vec3 background_srgb{0.2f, 0.3f, 0.4f};
+        const auto clear =
+            encode_in_shader ? background_srgb : glm::convertSRGBToLinear(background_srgb);
+        const slop::ColorAttachment background{.ClearColor = {clear.r, clear.g, clear.b, 1.0f}};
 
         slop::Timer timer;
         while (true) {
@@ -329,7 +339,8 @@ int main(int, char**) {
                     background, slop::DepthAttachment{.Texture = *depth_texture});
                 pass->BindGraphicsPipeline(*pipeline);
                 camera.SetAspectRatio(pass->GetAspectRatio());
-                PushFrameUniforms(*command_buffer, camera, sun, point_lights, spot_lights);
+                PushFrameUniforms(*command_buffer, camera, sun, point_lights, spot_lights,
+                                  encode_in_shader);
                 DrawModel(*command_buffer, *pass, model, world, {*white_texture, *sampler});
             }
             command_buffer->Submit();
