@@ -96,7 +96,7 @@ SDLCommandBuffer::BeginRenderPass(const ColorAttachment& color,
     SDL_GPUDepthStencilTargetInfo depth_target{};
     if (depth) {
         const auto& texture = depth->Texture;
-        if (texture.GetUsage() != TextureUsage::DEPTH_STENCIL_TARGET ||
+        if (!HasUsage(texture.GetUsage(), TextureUsageFlags::DEPTH_STENCIL_TARGET) ||
             texture.GetWidth() != size_.Width || texture.GetHeight() != size_.Height) {
             log::Fatal("Expected a depth target matching the swapchain size");
         }

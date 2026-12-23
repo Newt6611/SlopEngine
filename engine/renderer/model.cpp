@@ -78,7 +78,7 @@ Model::Model(Device& device, const ModelData& data)
             .Width = image.Width,
             .Height = image.Height,
             .Format = TextureFormat::RGBA8_SRGB,
-            .Usage = TextureUsage::SAMPLED,
+            .Usage = TextureUsageFlags::SAMPLED,
         }));
     }
     vertex_buffer_ = device.CreateVertexBuffer(

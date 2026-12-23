@@ -60,9 +60,9 @@ void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
     const auto& texture = SDLResource<SDLTexture>(destination, device_);
     const auto& transfer = SDLResource<SDLTransferBuffer>(source, device_);
     const auto pixels = std::uint64_t{texture.GetWidth()} * texture.GetHeight();
-    if (texture.GetUsage() != TextureUsage::SAMPLED || !IsRGBA8(texture.GetFormat()) ||
-        pixels > UINT32_MAX / 4 || offset % 4 != 0 || offset > transfer.GetSize() ||
-        pixels * 4 > transfer.GetSize() - offset) {
+    if (!HasUsage(texture.GetUsage(), TextureUsageFlags::SAMPLED) ||
+        !IsRGBA8(texture.GetFormat()) || pixels > UINT32_MAX / 4 || offset % 4 != 0 ||
+        offset > transfer.GetSize() || pixels * 4 > transfer.GetSize() - offset) {
         log::Fatal("Expected one tightly packed RGBA8 image for a sampled texture");
     }
 

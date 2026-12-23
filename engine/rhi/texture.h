@@ -9,7 +9,19 @@ enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM, RGBA8_SRGB };
 [[nodiscard]] constexpr bool IsRGBA8(TextureFormat format) {
     return format == TextureFormat::RGBA8_UNORM || format == TextureFormat::RGBA8_SRGB;
 }
-enum class TextureUsage { DEPTH_STENCIL_TARGET, COLOR_TARGET, SAMPLED };
+
+using TextureUsage = std::uint32_t;
+
+namespace TextureUsageFlags {
+inline constexpr TextureUsage NONE = 0;
+inline constexpr TextureUsage DEPTH_STENCIL_TARGET = 1u << 0;
+inline constexpr TextureUsage COLOR_TARGET = 1u << 1;
+inline constexpr TextureUsage SAMPLED = 1u << 2;
+} // namespace TextureUsageFlags
+
+[[nodiscard]] constexpr bool HasUsage(TextureUsage usage, TextureUsage required) {
+    return required != TextureUsageFlags::NONE && (usage & required) == required;
+}
 
 struct TextureSize {
     std::uint32_t Width;

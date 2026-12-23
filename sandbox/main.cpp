@@ -262,7 +262,7 @@ int main(int, char**) {
             .Width = 1,
             .Height = 1,
             .Format = slop::TextureFormat::RGBA8_SRGB,
-            .Usage = slop::TextureUsage::SAMPLED,
+            .Usage = slop::TextureUsageFlags::SAMPLED,
         });
         auto sampler = device->CreateSampler({
             .Filter = slop::Filter::LINEAR,
@@ -331,7 +331,7 @@ int main(int, char**) {
                         .Width = size.Width,
                         .Height = size.Height,
                         .Format = depth_format,
-                        .Usage = slop::TextureUsage::DEPTH_STENCIL_TARGET,
+                        .Usage = slop::TextureUsageFlags::DEPTH_STENCIL_TARGET,
                     });
                 }
 

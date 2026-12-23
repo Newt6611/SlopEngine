@@ -3,6 +3,7 @@
 #include "engine/rhi/render_pass.h"
 
 struct SDL_GPURenderPass;
+struct SDL_GPUTexture;
 struct SDL_GPUCommandBuffer;
 struct SDL_GPUColorTargetInfo;
 struct SDL_GPUDepthStencilTargetInfo;
@@ -38,7 +39,7 @@ private:
     SDL_GPURenderPass* pass_;
     bool& pass_active_;
     float aspect_ratio_;
-    bool has_depth_;
+    SDL_GPUTexture* depth_texture_;
     std::uint32_t vertex_stride_ = 0;
     std::uint32_t bound_vertex_bytes_ = 0;
     std::uint32_t bound_index_count_ = 0;

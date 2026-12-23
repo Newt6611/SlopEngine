@@ -17,17 +17,27 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
     SDL_GPUTextureCreateInfo info{};
     info.format = ToSDLTextureFormat(desc.Format);
     info.type = SDL_GPU_TEXTURETYPE_2D;
-    if (desc.Format == TextureFormat::DEPTH16_UNORM &&
-        desc.Usage == TextureUsage::DEPTH_STENCIL_TARGET) {
-        info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    } else if (desc.Format == TextureFormat::RGBA8_UNORM &&
-               desc.Usage == TextureUsage::COLOR_TARGET) {
-        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-    } else if (IsRGBA8(desc.Format) && desc.Usage == TextureUsage::SAMPLED) {
-        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    } else {
+    const auto target = IsRGBA8(desc.Format) ? TextureUsageFlags::COLOR_TARGET
+                                             : TextureUsageFlags::DEPTH_STENCIL_TARGET;
+    const auto allowed = target | TextureUsageFlags::SAMPLED;
+    if (desc.Usage == TextureUsageFlags::NONE || (desc.Usage & allowed) != desc.Usage) {
         log::Fatal("Incompatible texture format and usage");
     }
+
+    if (HasUsage(desc.Usage, TextureUsageFlags::DEPTH_STENCIL_TARGET)) {
+        info.usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    }
+    if (HasUsage(desc.Usage, TextureUsageFlags::COLOR_TARGET)) {
+        info.usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    }
+    if (HasUsage(desc.Usage, TextureUsageFlags::SAMPLED)) {
+        info.usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    }
+    if (!SDL_GPUTextureSupportsFormat(device_.GetNativeDevice(), info.format, info.type,
+                                      info.usage)) {
+        log::Fatal("GPU does not support the requested texture format and usage");
+    }
+
     info.width = desc.Width;
     info.height = desc.Height;
     info.layer_count_or_depth = 1;

@@ -21,7 +21,8 @@ SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_bu
                              float aspect_ratio)
     : device_(device),
       pass_(SDL_BeginGPURenderPass(command_buffer, &color_target, 1, depth_target)),
-      pass_active_(pass_active), aspect_ratio_(aspect_ratio), has_depth_(depth_target != nullptr) {
+      pass_active_(pass_active), aspect_ratio_(aspect_ratio),
+      depth_texture_(depth_target ? depth_target->texture : nullptr) {
     if (!pass_) {
         log::Fatal("Render pass creation failed: {}", SDL_GetError());
     }
@@ -35,7 +36,7 @@ SDLRenderPass::~SDLRenderPass() {
 
 void SDLRenderPass::BindGraphicsPipeline(const GraphicsPipeline& resource) {
     const auto& pipeline = SDLResource<SDLGraphicsPipeline>(resource, device_);
-    if (pipeline.HasDepth() != has_depth_) {
+    if (pipeline.HasDepth() != (depth_texture_ != nullptr)) {
         log::Fatal("Pipeline and render pass depth attachments must match");
     }
     SDL_BindGPUGraphicsPipeline(pass_, pipeline.GetNativePipeline());
@@ -71,10 +72,13 @@ void SDLRenderPass::BindFragmentSamplers(std::uint32_t first_slot,
     }
     for (std::size_t i = 0; i < bindings.size(); ++i) {
         const auto& [texture, sampler] = bindings[i];
-        if (texture.GetUsage() != TextureUsage::SAMPLED) {
+        if (!HasUsage(texture.GetUsage(), TextureUsageFlags::SAMPLED)) {
             log::Fatal("Fragment sampling requires a sampled texture");
         }
         native[i].texture = SDLResource<SDLTexture>(texture, device_).GetNativeTexture();
+        if (native[i].texture == depth_texture_) {
+            log::Fatal("Cannot sample the active depth attachment in the same render pass");
+        }
         native[i].sampler = SDLResource<SDLSampler>(sampler, device_).GetNativeSampler();
     }
     SDL_BindGPUFragmentSamplers(pass_, first_slot, native.data(),
