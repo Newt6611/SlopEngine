@@ -128,11 +128,24 @@ float SunVisibility(float3 world_position, float3 normal) {
         return 1.0f;
     }
 
-    float closest_depth = ShadowMap.SampleLevel(ShadowSampler, uv, 0.0f);
     // At grazing angles, depth varies more across a single shadow texel.
     float facing = saturate(dot(normal, SurfaceToSun.xyz));
     float bias = max(0.005f * (1.0f - facing), 0.0005f);
-    return current_depth > closest_depth + bias ? 0.0f : 1.0f;
+
+    uint width, height;
+    ShadowMap.GetDimensions(width, height);
+    float2 texel_size = 1.0f / float2(width, height);
+
+    // PCF averages visibility after each depth comparison.
+    float visibility = 0.0f;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float2 sample_uv = uv + float2(x, y) * texel_size;
+            float closest_depth = ShadowMap.SampleLevel(ShadowSampler, sample_uv, 0.0f);
+            visibility += current_depth > closest_depth + bias ? 0.0f : 1.0f;
+        }
+    }
+    return visibility / 9.0f;
 }
 
 float LinearToSRGB(float value) {

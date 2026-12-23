@@ -160,12 +160,13 @@ slot 1, leaving slot 0 for the material's base color.
 
 In `mesh.hlsl`, `SunVisibility` projects each world position using the
 same light matrix as the depth pass. It flips Y when mapping to texture
-coordinates and compares the projected depth against the nearest texel.
+coordinates. A 3×3 percentage-closer filter (PCF) compares the projected
+depth with nine shadow texels and averages the visibility results.
 To reduce self-shadowing, the depth bias increases from 0.0005 to 0.005
 as the angle between the surface normal and the direction to the sun
-approaches 90 degrees. A blocked fragment loses only direct sunlight.
-Ambient, point and spot
-lighting remain visible. Positions outside the map are treated as lit.
+approaches 90 degrees. Visibility scales only direct sunlight. Ambient,
+point and spot lighting remain visible. Positions outside the map are
+treated as lit. Samples at the edge clamp to the nearest border texel.
 
 ## Mesh shaders
 
