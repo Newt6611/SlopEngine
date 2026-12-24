@@ -77,28 +77,79 @@ void Font::Prewarm(std::string_view text) {
     }
 }
 
+Font::GlyphSource Font::ResolveGlyph(char32_t codepoint) const {
+    const int character = static_cast<int>(codepoint);
+    const int index = stbtt_FindGlyphIndex(face_.get(), character);
+    if (index != 0 || codepoint == 0) {
+        return {nullptr, index};
+    }
+    // Only search explicitly registered faces, in priority order.
+    for (auto* font : fallbacks_) {
+        const int alternate = stbtt_FindGlyphIndex(font->face_.get(), character);
+        if (alternate != 0) {
+            return {font, alternate};
+        }
+    }
+    return {nullptr, 0};
+}
+
+float Font::GlyphAdvance(int index) const {
+    int advance;
+    stbtt_GetGlyphHMetrics(face_.get(), index, &advance, nullptr);
+    return advance * scale_;
+}
+
+glm::vec2 Font::MeasureText(std::string_view text, float scale) const {
+    auto cursor = text.data();
+    auto remaining = text.size();
+    float width = 0.0f;
+    float line_width = 0.0f;
+    int lines = 0;
+    while (remaining) {
+        const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
+        if (!codepoint) {
+            break;
+        }
+        if (codepoint == '\r') {
+            continue;
+        }
+        if (lines == 0) {
+            lines = 1;
+        }
+        if (codepoint == '\n') {
+            width = std::max(width, line_width);
+            line_width = 0.0f;
+            ++lines;
+            continue;
+        }
+        if (auto it = glyphs_.find(codepoint); it != glyphs_.end()) {
+            line_width += it->second.Advance;
+        } else {
+            const auto [fallback, index] = ResolveGlyph(codepoint);
+            line_width += (fallback ? fallback : this)->GlyphAdvance(index);
+        }
+    }
+    return glm::vec2{std::max(width, line_width), lines * line_height_} * scale;
+}
+
 const Glyph& Font::GetGlyph(char32_t codepoint) {
     if (auto it = glyphs_.find(codepoint); it != glyphs_.end()) {
         return it->second;
     }
-    const int index = stbtt_FindGlyphIndex(face_.get(), static_cast<int>(codepoint));
+    const auto [fallback, index] = ResolveGlyph(codepoint);
+    if (fallback) {
+        // Share the atlas region and align the bitmap to the primary baseline.
+        auto glyph = fallback->GetGlyph(codepoint);
+        glyph.Offset.y += ascent_ - fallback->ascent_;
+        return glyphs_.emplace(codepoint, glyph).first->second;
+    }
     if (index == 0 && codepoint != 0) {
-        // Check the face itself so nested fallback lists never change the search order.
-        for (auto* font : fallbacks_) {
-            if (stbtt_FindGlyphIndex(font->face_.get(), static_cast<int>(codepoint)) != 0) {
-                // Share the atlas region and align the bitmap to the primary baseline.
-                auto glyph = font->GetGlyph(codepoint);
-                glyph.Offset.y += ascent_ - font->ascent_;
-                return glyphs_.emplace(codepoint, glyph).first->second;
-            }
-        }
         return GetGlyph(0);
     }
-    int advance, x0, y0, x1, y1;
-    stbtt_GetGlyphHMetrics(face_.get(), index, &advance, nullptr);
+    int x0, y0, x1, y1;
     stbtt_GetGlyphBitmapBox(face_.get(), index, scale_, scale_, &x0, &y0, &x1, &y1);
     // The caller positions the top of the line. The bitmap offset is relative to the baseline.
-    Glyph glyph{.Image = {}, .Offset = {x0, ascent_ + y0}, .Advance = advance * scale_};
+    Glyph glyph{.Image = {}, .Offset = {x0, ascent_ + y0}, .Advance = GlyphAdvance(index)};
     if (x1 > x0 && y1 > y0) {
         glyph.Image = Rasterize(index, x1 - x0, y1 - y0);
     }

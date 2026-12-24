@@ -31,12 +31,20 @@ public:
     // Borrow fonts in priority order. Each must outlive this font's use.
     void AddFallback(Font& font);
     void Prewarm(std::string_view text);
+    // Layout size includes trailing spaces and blank lines. No atlas updates.
+    [[nodiscard]] glm::vec2 MeasureText(std::string_view text, float scale = 1.0f) const;
     [[nodiscard]] const Glyph& GetGlyph(char32_t codepoint);
     [[nodiscard]] float GetLineHeight() const { return line_height_; }
     void QueueUpload(UploadBatch& batch);
 
 private:
     struct Page;
+    struct GlyphSource {
+        Font* Fallback;
+        int Index;
+    };
+    [[nodiscard]] GlyphSource ResolveGlyph(char32_t codepoint) const;
+    [[nodiscard]] float GlyphAdvance(int index) const;
     Sprite Rasterize(int index, int width, int height);
 
     Device& device_;

@@ -257,6 +257,13 @@ renderer.Render(scene, camera, canvas);
 canvas coordinates. A visible glyph adds one sprite. Spaces advance the pen
 and a newline starts another line. Shaping, kerning and wrapping are still pending.
 
+Use `font.MeasureText("Score 120", scale)` with the same scale as `DrawText`
+(default 1). The returned `glm::vec2` gives the longest line's advance,
+including trailing spaces, and the total line height in canvas units.
+A final newline adds a blank line. Empty text returns zero size.
+These are layout dimensions and can differ from visible ink bounds.
+Measurement reads font metrics without rasterizing or uploading glyphs.
+
 For mixed text, register fallback fonts before prewarming. Both `Prewarm`
 and `DrawText` check the primary face first, then the explicitly added faces
 in order. If none contains the character, the primary missing glyph is used.
