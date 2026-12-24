@@ -7,6 +7,8 @@
 #include "engine/core/logger.h"
 #include "engine/ecs/world.h"
 
+#include <cmath>
+
 namespace slop {
 
 void RenderSystem::OnUpdate(float) {
@@ -27,8 +29,18 @@ void RenderSystem::OnUpdate(float) {
     world.Each<Transform, SpriteRenderer>(
         [&](const Transform& transform, const SpriteRenderer& renderer) {
             const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
-            scene_.Sprites.push_back({transform.GetMatrix(), renderer.Size, renderer.Color,
-                                      sprite.Texture, sprite.UVMin, sprite.UVMax});
+            glm::vec2 size{1.0f};
+            if (renderer.Size) {
+                size = *renderer.Size;
+            } else if (sprite.Texture) {
+                const float ppu = renderer.PixelsPerUnit;
+                if (!std::isfinite(ppu) || ppu <= 0.0f) {
+                    log::Fatal("Sprite PixelsPerUnit must be finite and positive");
+                }
+                size = sprite.PixelSize / ppu;
+            }
+            scene_.Sprites.push_back({transform.GetMatrix(), size, renderer.Color, sprite.Texture,
+                                      sprite.UVMin, sprite.UVMax});
         });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {

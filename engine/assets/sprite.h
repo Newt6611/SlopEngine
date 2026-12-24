@@ -23,6 +23,7 @@ struct Sprite {
     Sprite(const slop::Texture& texture, SpriteRect rect);
 
     const slop::Texture* Texture = nullptr;
+    glm::vec2 PixelSize{0.0f};
     glm::vec2 UVMin{0.0f};
     glm::vec2 UVMax{1.0f};
 };

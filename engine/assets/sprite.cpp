@@ -5,9 +5,11 @@
 
 namespace slop {
 
-Sprite::Sprite(const slop::Texture& texture) : Texture(&texture) {}
+Sprite::Sprite(const slop::Texture& texture)
+    : Texture(&texture), PixelSize{texture.GetWidth(), texture.GetHeight()} {}
 
-Sprite::Sprite(const slop::Texture& texture, SpriteRect rect) : Sprite(texture) {
+Sprite::Sprite(const slop::Texture& texture, SpriteRect rect)
+    : Texture(&texture), PixelSize{rect.Width, rect.Height} {
     const auto width = texture.GetWidth();
     const auto height = texture.GetHeight();
     // Check the remaining space before adding unsigned pixel coordinates.

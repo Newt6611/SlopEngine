@@ -89,7 +89,7 @@ assets.UploadPending();
 
 auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
 renderer.Sprite = &wizard;
-renderer.Size = {128, 128};
+renderer.PixelsPerUnit = 16.0f; // Default for 16-pixel tiles
 ```
 
 The tracks span three columns and three rows starting at cell (9, 5).
@@ -103,8 +103,16 @@ The sheet owns the individual cells. Keep the manager, sheet and custom
 sprites alive while renderers use them. All five sprites share one texture
 slot and one upload.
 
-`Size` controls the quad in local units. The shader multiplies the sampled
-color by `Color` in linear space. Leave `renderer.Sprite` null for a solid tile.
+`SpriteRenderer` divides the sprite's pixel dimensions by `PixelsPerUnit`
+to get its local size. At 16 pixels per unit, the 16×16 wizard is 1×1
+and the 48×48 tracks are 3×3. The full 192×176 sheet is 12×11.
+`Transform.Scale` then scales each entity independently. Camera zoom
+controls how many screen pixels a world unit covers.
+
+Set `renderer.Size` to override the local dimensions, or call
+`renderer.Size.reset()` to resume automatic sizing. A null sprite draws
+a solid 1×1 quad by default. The shader multiplies the sampled color by
+`Color` in linear space.
 
 One draw can use up to 16 distinct textures. Each vertex carries a slot number
 alongside its UVs. A sprite with no `Texture` uses the built-in white

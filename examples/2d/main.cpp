@@ -21,12 +21,12 @@
 
 namespace {
 
-void AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position, glm::vec2 size) {
+void AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position, float scale) {
     auto entity = world.AddEntity();
-    entity.AddComponent<slop::Transform>().Position = {position, 0.0f};
-    auto& renderer = entity.AddComponent<slop::SpriteRenderer>();
-    renderer.Sprite = &sprite;
-    renderer.Size = size;
+    auto& transform = entity.AddComponent<slop::Transform>();
+    transform.Position = {position, 0.0f};
+    transform.Scale = {scale, scale, 1.0f};
+    entity.AddComponent<slop::SpriteRenderer>().Sprite = &sprite;
 }
 
 } // namespace
@@ -53,15 +53,15 @@ int main(int, char**) {
         slop::World world;
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
-        AddSprite(world, atlas, {-272, 0}, {576, 528});
-        AddSprite(world, sheet.GetSprite(0, 7), {160, 160}, {128, 128});
-        AddSprite(world, sheet.GetSprite(0, 9), {320, 160}, {128, 128});
-        AddSprite(world, sheet.GetSprite(5, 7), {480, 160}, {128, 128});
-        AddSprite(world, tracks, {320, -96}, {288, 288});
+        AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
+        AddSprite(world, sheet.GetSprite(0, 7), {2.5f, 2.5f}, 2.0f);
+        AddSprite(world, sheet.GetSprite(0, 9), {5.0f, 2.5f}, 2.0f);
+        AddSprite(world, sheet.GetSprite(5, 7), {7.5f, 2.5f}, 2.0f);
+        AddSprite(world, tracks, {5.0f, -1.5f}, 1.5f);
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});
-        camera.SetOrthographic(720.0f, 0.1f, 100.0f);
+        camera.SetOrthographic(11.25f, 0.1f, 100.0f);
 
         slop::Timer timer;
         while (true) {
