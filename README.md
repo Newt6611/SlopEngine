@@ -255,8 +255,24 @@ renderer.Render(scene, camera, canvas);
 
 `DrawText` reads UTF-8 and positions the top of the first line at the given
 canvas coordinates. A visible glyph adds one sprite. Spaces advance the pen
-and a newline starts another line. Choose a font covering the requested text.
-Automatic fallback, shaping, kerning and wrapping are still pending.
+and a newline starts another line. Shaping, kerning and wrapping are still pending.
+
+For mixed text, register fallback fonts before prewarming. Both `Prewarm`
+and `DrawText` check the primary face first, then the explicitly added faces
+in order. If none contains the character, the primary missing glyph is used.
+
+```cpp
+auto& labels = assets.LoadFont("fonts/GameSansTC.ttf", 33);
+labels.AddFallback(assets.LoadFont("fonts/Nunito-650.ttf", 36));
+labels.Prewarm("座標 0123456789,");
+canvas.DrawText(labels, "座標 5, 5", {16, 16});
+assets.UploadPending();
+```
+
+The primary font sets the baseline and line height. Each fallback keeps its
+own pixel size and atlas. Fallbacks are borrowed from the same device and
+must remain alive while in use. The list belongs to the cached font, so all
+users of the same path and pixel height share it.
 
 New glyphs fill 1024 × 1024 RGBA8 pages. Full pages keep their original UVs.
 After preparing the canvas, call `UploadPending()` before rendering. It uploads

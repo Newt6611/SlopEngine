@@ -54,6 +54,15 @@ Font::Font(Device& device, const std::filesystem::path& path, int pixel_height)
 
 Font::~Font() = default;
 
+void Font::AddFallback(Font& font) {
+    if (&font.device_ != &device_) {
+        log::Fatal("Fallback fonts must use the same device");
+    }
+    if (&font != this && std::ranges::find(fallbacks_, &font) == fallbacks_.end()) {
+        fallbacks_.push_back(&font);
+    }
+}
+
 void Font::Prewarm(std::string_view text) {
     auto cursor = text.data();
     auto remaining = text.size();
@@ -73,8 +82,16 @@ const Glyph& Font::GetGlyph(char32_t codepoint) {
         return it->second;
     }
     const int index = stbtt_FindGlyphIndex(face_.get(), static_cast<int>(codepoint));
-    // Unsupported characters share the font's missing-glyph image.
     if (index == 0 && codepoint != 0) {
+        // Check the face itself so nested fallback lists never change the search order.
+        for (auto* font : fallbacks_) {
+            if (stbtt_FindGlyphIndex(font->face_.get(), static_cast<int>(codepoint)) != 0) {
+                // Share the atlas region and align the bitmap to the primary baseline.
+                auto glyph = font->GetGlyph(codepoint);
+                glyph.Offset.y += ascent_ - font->ascent_;
+                return glyphs_.emplace(codepoint, glyph).first->second;
+            }
+        }
         return GetGlyph(0);
     }
     int advance, x0, y0, x1, y1;
