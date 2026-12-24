@@ -18,6 +18,7 @@ struct SpriteRenderer {
     glm::vec4 Color{1.0f};
     // The owner keeps the sprite alive. A null sprite draws a solid quad.
     const slop::Sprite* Sprite = nullptr;
+    int Sorting = 0;
 };
 
 } // namespace slop

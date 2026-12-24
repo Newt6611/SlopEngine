@@ -26,22 +26,25 @@ void RenderSystem::OnUpdate(float) {
         }
         scene_.MeshItems.push_back({mesh.Model.get(), transform.GetMatrix()});
     });
-    world.Each<Transform, SpriteRenderer>([&](const Transform& transform,
-                                              const SpriteRenderer& renderer) {
-        const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
-        glm::vec2 size{1.0f};
-        if (renderer.Size) {
-            size = *renderer.Size;
-        } else if (sprite.Texture) {
-            const float ppu = renderer.PixelsPerUnit;
-            if (!std::isfinite(ppu) || ppu <= 0.0f) {
-                log::Fatal("Sprite PixelsPerUnit must be finite and positive");
+    world.Each<Transform, SpriteRenderer>(
+        [&](const Transform& transform, const SpriteRenderer& renderer) {
+            const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
+            glm::vec2 size{1.0f};
+            if (renderer.Size) {
+                size = *renderer.Size;
+            } else if (sprite.Texture) {
+                const float ppu = renderer.PixelsPerUnit;
+                if (!std::isfinite(ppu) || ppu <= 0.0f) {
+                    log::Fatal("Sprite PixelsPerUnit must be finite and positive");
+                }
+                size = sprite.PixelSize / ppu;
             }
-            size = sprite.PixelSize / ppu;
-        }
-        scene_.SpriteItems.push_back({transform.GetMatrix(), size, renderer.Color, sprite.Texture,
-                                      sprite.UVMin, sprite.UVMax, renderer.Pivot});
-    });
+            scene_.SpriteItems.push_back({transform.GetMatrix(), size, renderer.Color,
+                                          sprite.Texture, sprite.UVMin, sprite.UVMax,
+                                          renderer.Pivot, renderer.Sorting});
+        });
+    scene_.SortSprites();
+
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {
             log::Fatal("The renderer supports at most one directional light");

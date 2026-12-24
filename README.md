@@ -154,6 +154,17 @@ is the top right. Pixel rectangles and UVs still start at the top left.
 renderer.Pivot = {0.5f, 0.0f}; // Keep the bottom center fixed as the sprite grows.
 ```
 
+`RenderSystem` sorts world sprites by `SpriteRenderer::Sorting`, which defaults
+to zero. Higher values draw later. Ties keep ECS traversal order, which can
+change when entities are removed.
+
+```cpp
+renderer.Sorting = 1; // Draw above sprites with the default value of 0.
+```
+
+When building a `RenderScene` by hand, call `scene.SortSprites()` after
+changing its sprite list or sort keys. Canvas commands keep their call order.
+
 One draw can use up to 16 distinct textures. Each vertex carries a slot number
 alongside its UVs. A sprite with no `Texture` uses the built-in white
 texture, which also counts as one slot. Repeated textures reuse their slot.

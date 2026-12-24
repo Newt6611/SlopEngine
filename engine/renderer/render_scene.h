@@ -6,6 +6,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -28,6 +29,7 @@ struct SpriteRenderItem {
     glm::vec2 UVMin{0.0f};
     glm::vec2 UVMax{1.0f};
     glm::vec2 Pivot{0.5f};
+    int Sorting = 0;
 };
 
 struct RenderScene {
@@ -36,6 +38,13 @@ struct RenderScene {
     std::optional<DirectionalLight> Sun;
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
+
+    void SortSprites() {
+        if (!std::ranges::is_sorted(SpriteItems, {}, &SpriteRenderItem::Sorting)) {
+            // Equal keys keep submission order for alpha blending.
+            std::ranges::stable_sort(SpriteItems, {}, &SpriteRenderItem::Sorting);
+        }
+    }
 };
 
 } // namespace slop

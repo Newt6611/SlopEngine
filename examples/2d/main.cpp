@@ -83,6 +83,7 @@ int main(int, char**) {
         // Each chest borrows the same library and advances its own clock.
         const auto add_chest = [&](float x, float speed) {
             auto chest = AddSprite(world, sheet.GetSprite(5, 7), {x, 1.5f}, 2.0f, {0.5f, 0.0f});
+            chest.GetComponent<slop::SpriteRenderer>().Sorting = 1;
             auto& animator = chest.AddComponent<slop::SpriteAnimator>(animations);
             animator.SetSpeed(speed);
             animator.OnFrame("open", 1, [speed] {

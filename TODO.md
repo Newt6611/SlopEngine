@@ -10,7 +10,7 @@
 
 ## 2D rendering and gameplay
 
-- [ ] Add `SortingLayer` and `OrderInLayer` to `SpriteRenderer`. Sort before batching and preserve draw order for transparent sprites.
+- [x] Add `Sorting` to `SpriteRenderer`. Sort before batching and preserve draw order for transparent sprites.
 - [ ] Support optional Y-sorting within a layer using each sprite's world-space pivot.
 - [ ] Integrate Box2D as an optional world system with a fixed physics step, rigid bodies and colliders.
 - [ ] Add tilemaps with tileset regions, layers and batching for visible tiles.
