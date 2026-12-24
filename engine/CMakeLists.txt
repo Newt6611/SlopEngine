@@ -1,4 +1,6 @@
 add_library(engine STATIC
+    assets/sprite_animation_clip.h
+    assets/sprite_animation_clip.cpp
     assets/asset_manager.h
     assets/asset_manager.cpp
     assets/shader_compiler.h
@@ -16,11 +18,15 @@ add_library(engine STATIC
     ecs/system.cpp
     ecs/world.h
     ecs/world.cpp
+    components/sprite_animator.h
+    components/sprite_animator.cpp
     components/transform.h
     components/transform.cpp
     components/light.h
     components/mesh_renderer.h
     components/sprite_renderer.h
+    systems/sprite_animation_system.h
+    systems/sprite_animation_system.cpp
     systems/render_system.h
     systems/render_system.cpp
     input/input.h

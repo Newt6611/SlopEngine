@@ -151,6 +151,47 @@ pass, then issues three draws. The pipeline keeps the buffers for reuse
 until it is destroyed. SDL can cycle the transfer and vertex storage
 while earlier GPU commands still reference it.
 
+## Sprite animation
+
+The 2D example opens the chest once. Register `SpriteAnimationSystem`
+before `RenderSystem` so the renderer sees the new sprite in the same update.
+Each frame pairs a sprite with a positive duration in seconds.
+
+```cpp
+const slop::SpriteAnimationClip open_chest({
+    {sheet.GetSprite(5, 7), 1.0},
+    {sheet.GetSprite(6, 7), 0.15},
+    {sheet.GetSprite(7, 7), 0.25},
+    {sheet.GetSprite(8, 7), 0.6},
+});
+
+slop::World world;
+world.AddSystem<slop::SpriteAnimationSystem>();
+world.AddSystem<slop::RenderSystem>();
+auto chest = world.AddEntity();
+chest.AddComponent<slop::Transform>();
+chest.AddComponent<slop::SpriteRenderer>();
+auto& animator = chest.AddComponent<slop::SpriteAnimator>(open_chest);
+animator.OnFrame(1, [] { slop::log::Info("Chest entered its second frame"); });
+animator.OnComplete([] { slop::log::Info("Chest animation finished"); });
+animator.Play();
+```
+
+The sheet owns the sprites and the clip borrows them. Keep both alive
+while animators use them. Multiple entities can share one clip and play
+it independently. Pass `true` as the clip constructor's second argument
+to loop.
+
+- `Play()` restarts at frame 0. Its callback runs on the next playing update.
+- `Pause()` and `Resume()` preserve progress. `SetSpeed(2.0f)` doubles the rate.
+- `Stop()` resets to frame 0 without firing completion. Natural completion
+  holds the last frame and calls `OnComplete` once. Loops never complete.
+- `OnFrame` uses zero-based indices. Registering again replaces that handler.
+  Each frame entry queues one notification, even when one update crosses
+  several frames. Handlers run in order after the animation system finishes
+  visiting entities. They observe the resulting playback position, and
+  changing playback does not cancel already queued notifications.
+
 ## World and entities
 
 Each world owns an independent EnTT registry. Creating a world or entity
