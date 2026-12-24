@@ -4,6 +4,7 @@
 #include "engine/core/logger.h"
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/upload_batch.h"
+#include "engine/rhi/device.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
@@ -30,21 +31,43 @@ const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
 
     auto data = LoadGltfModel(key.string());
     auto& model = models_.try_emplace(key, device_, data).first->second;
-    pending_.push_back({model, std::move(data)});
+    pending_models_.push_back({model, std::move(data)});
     return model;
 }
 
+const Texture& AssetManager::LoadTexture(const std::filesystem::path& path) {
+    const auto key = (base_path_ / path).lexically_normal();
+    if (auto it = textures_.find(key); it != textures_.end()) {
+        return *it->second;
+    }
+
+    auto image = LoadImage(key.string());
+    auto texture = device_.CreateTexture({
+        .Width = image.Width,
+        .Height = image.Height,
+        .Format = TextureFormat::RGBA8_SRGB,
+        .Usage = TextureUsageFlags::SAMPLED,
+    });
+    auto& cached = *textures_.emplace(key, std::move(texture)).first->second;
+    pending_textures_.push_back({cached, std::move(image)});
+    return cached;
+}
+
 void AssetManager::UploadPending() {
-    if (pending_.empty()) {
+    if (pending_models_.empty() && pending_textures_.empty()) {
         return;
     }
 
     UploadBatch batch;
-    for (const auto& upload : pending_) {
+    for (const auto& upload : pending_models_) {
         upload.Destination.QueueUpload(batch, upload.Data);
     }
+    for (const auto& upload : pending_textures_) {
+        batch.Add(upload.Data.Pixels, upload.Destination);
+    }
     batch.Submit(device_);
-    pending_.clear();
+    pending_models_.clear();
+    pending_textures_.clear();
 }
 
 const Shader& AssetManager::LoadShader(const std::string& name, ShaderStage stage,

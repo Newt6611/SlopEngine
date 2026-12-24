@@ -70,10 +70,29 @@ cmake --build build --target example_2d
 ./build/examples/2d/example_2d
 ```
 
-The example in `examples/2d/main.cpp` draws 55 rotating, solid-color tiles
-with an orthographic camera. Each entity has a `Transform` and a
-`SpriteRenderer`. Set `Size` in local units and `Color` in linear RGB.
-This first version draws opaque sprites on the XY plane.
+The example in `examples/2d/main.cpp` draws 55 rotating tiles with an
+orthographic camera. Each entity has a `Transform` and a `SpriteRenderer`.
+The center columns show the full 8×8 checker. Moving outward, the tiles
+show the top-left 4×4 and then 2×2 texels.
+
+```cpp
+const auto& checker = assets.LoadTexture("textures/checker.png");
+assets.UploadPending();
+
+auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
+sprite.Texture = &checker;
+sprite.UVMin = {0.0f, 0.0f};
+sprite.UVMax = {0.5f, 0.5f};
+```
+
+UVs run from (0, 0) at the top left to (1, 1) at the bottom right.
+`Size` controls the quad in local units. The shader multiplies the sampled
+color by `Color` in linear space. The asset manager owns the texture and
+must outlive its use by sprites.
+
+The 2D pipeline currently draws opaque sprites that share one texture
+across the scene. Leave every sprite's `Texture` unset to draw solid
+colors using the built-in white texture.
 
 `RenderSystem` collects the sprites into `RenderScene::Sprites`.
 `SpriteBatch::Init()` reserves space for 10,000 quads and uploads a shared

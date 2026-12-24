@@ -25,7 +25,8 @@ void RenderSystem::OnUpdate(float) {
     });
     world.Each<Transform, SpriteRenderer>(
         [&](const Transform& transform, const SpriteRenderer& sprite) {
-            scene_.Sprites.push_back({transform.GetMatrix(), sprite.Size, sprite.Color});
+            scene_.Sprites.push_back({transform.GetMatrix(), sprite.Size, sprite.Color,
+                                      sprite.Texture, sprite.UVMin, sprite.UVMax});
         });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {

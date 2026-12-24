@@ -31,6 +31,7 @@ private:
     struct SpriteVertex {
         glm::vec2 Position;
         glm::vec4 Color;
+        glm::vec2 UV;
     };
 
     std::vector<SpriteVertex> vertices_;

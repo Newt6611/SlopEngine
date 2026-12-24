@@ -12,6 +12,7 @@
 namespace slop {
 
 class Model;
+class Texture;
 
 struct RenderItem {
     // The caller keeps the model alive through rendering.
@@ -22,7 +23,10 @@ struct RenderItem {
 struct SpriteRenderItem {
     glm::mat4 ModelToWorld;
     glm::vec2 Size;
-    glm::vec4 Color;
+    glm::vec4 Color{1.0f};
+    const slop::Texture* Texture = nullptr;
+    glm::vec2 UVMin{0.0f};
+    glm::vec2 UVMax{1.0f};
 };
 
 struct RenderScene {

@@ -21,7 +21,7 @@
 
 namespace {
 
-void CreateSprites(slop::World& world) {
+void CreateSprites(slop::World& world, const slop::Texture& checker) {
     const glm::vec4 mint{0.05f, 0.92f, 0.72f, 1.0f};
     const glm::vec4 violet{0.40f, 0.18f, 1.0f, 1.0f};
     const glm::vec4 coral{1.0f, 0.22f, 0.12f, 1.0f};
@@ -32,6 +32,15 @@ void CreateSprites(slop::World& world) {
             tile.AddComponent<slop::Transform>().Position = {x, y, 0.0f};
             auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
             sprite.Size = {0.62f, 0.62f};
+            sprite.Texture = &checker;
+            // Sample the full 8x8 image in the center and smaller regions farther out.
+            const int column = std::abs(x);
+            if (column >= 4) {
+                sprite.UVMax = {0.25f, 0.25f};
+            } else if (column >= 2) {
+                sprite.UVMax = {0.5f, 0.5f};
+            }
+
             const float t = (x + 0.5f * y) / 6.0f;
             sprite.Color = t < 0 ? glm::mix(violet, mint, -t) : glm::mix(violet, coral, t);
         }
@@ -51,12 +60,15 @@ int main(int, char**) {
         auto device = slop::CreateDevice(slop::Backend::SDL);
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
+        const auto& checker = assets.LoadTexture("textures/checker.png");
+        assets.UploadPending();
+
         slop::Renderer renderer(*device, *swapchain, assets,
                                 std::make_unique<slop::RenderPipeline2D>());
 
         slop::World world;
         auto& rendering = world.AddSystem<slop::RenderSystem>();
-        CreateSprites(world);
+        CreateSprites(world, checker);
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});

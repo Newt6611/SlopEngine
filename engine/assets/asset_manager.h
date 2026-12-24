@@ -24,7 +24,9 @@ public:
 
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
-    // Call after loading and before drawing any newly loaded models.
+    // Color textures use sRGB. The manager owns the returned texture.
+    [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path);
+    // Call before drawing any newly loaded models or textures.
     void UploadPending();
 
     // Shaders are ready immediately and stay cached for this device.
@@ -32,9 +34,14 @@ public:
                                            ShaderResources resources = {});
 
 private:
-    struct PendingUpload {
+    struct PendingModel {
         const Model& Destination;
         ModelData Data;
+    };
+
+    struct PendingTexture {
+        const Texture& Destination;
+        Image Data;
     };
 
     struct ShaderKey {
@@ -50,7 +57,9 @@ private:
     std::filesystem::path base_path_;
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
-    std::vector<PendingUpload> pending_;
+    std::unordered_map<std::filesystem::path, std::unique_ptr<Texture>> textures_;
+    std::vector<PendingModel> pending_models_;
+    std::vector<PendingTexture> pending_textures_;
     std::unique_ptr<ShaderCompiler> compiler_;
     std::map<ShaderKey, std::unique_ptr<Shader>> shaders_;
 };
