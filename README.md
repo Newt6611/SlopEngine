@@ -77,6 +77,23 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
+## Bravrook migration preview
+
+The optional `bravrook` target renders the static King Hunt training formation.
+It reads five PNGs from `games/bravrook/assets/pieces/`
+and copies them beside the executable. The default build skips this target.
+
+```sh
+cmake -S . -B build
+cmake --build build --target bravrook
+./build/games/bravrook/bravrook
+```
+
+Hover over the board to highlight a tile. Hold the left mouse button
+for a stronger highlight. A click logs the column and row, starting at
+(1, 1) in the top left. Piece movement is still pending. See [TODO.md](TODO.md)
+for the migration milestones.
+
 ## 2D sprite batch
 
 ```sh
