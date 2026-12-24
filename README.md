@@ -264,6 +264,14 @@ A final newline adds a blank line. Empty text returns zero size.
 These are layout dimensions and can differ from visible ink bounds.
 Measurement reads font metrics without rasterizing or uploading glyphs.
 
+The last argument of `DrawText` anchors each line independently at the given X.
+Choose `TextAlign::LEFT` (default), `CENTER` or `RIGHT`. Y remains the top of
+the first line. Alignment uses the scaled advance, including trailing spaces.
+
+```cpp
+canvas.DrawText(font, "Paused", {214, 16}, glm::vec4{1.0f}, 1.0f, slop::TextAlign::CENTER);
+```
+
 For mixed text, register fallback fonts before prewarming. Both `Prewarm`
 and `DrawText` check the primary face first, then the explicitly added faces
 in order. If none contains the character, the primary missing glyph is used.

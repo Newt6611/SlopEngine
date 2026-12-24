@@ -51,29 +51,41 @@ std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
 }
 
 void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, glm::vec4 color,
-                        float scale) {
-    auto cursor = text.data();
-    auto remaining = text.size();
-    glm::vec2 pen{0.0f};
-    while (remaining) {
-        const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
-        if (!codepoint) {
+                        float scale, TextAlign align) {
+    while (!text.empty()) {
+        const auto newline = text.find('\n');
+        const auto line = text.substr(0, newline);
+        float left = position.x;
+        if (align != TextAlign::LEFT) {
+            const float width = font.MeasureText(line, scale).x;
+            left -= align == TextAlign::CENTER ? width * 0.5f : width;
+        }
+
+        auto cursor = line.data();
+        auto remaining = line.size();
+        float pen = 0.0f;
+        while (remaining) {
+            const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
+            if (!codepoint) {
+                return;
+            }
+            if (codepoint == '\r') {
+                continue;
+            }
+            const auto& glyph = font.GetGlyph(codepoint);
+            if (glyph.Image.Texture) {
+                const glm::vec2 origin{left + std::round(pen) * scale, position.y};
+                DrawSprite(glyph.Image, origin + glyph.Offset * scale,
+                           glyph.Image.PixelSize * scale, color);
+            }
+            pen += glyph.Advance;
+        }
+
+        if (newline == std::string_view::npos) {
             break;
         }
-        if (codepoint == '\r') {
-            continue;
-        }
-        if (codepoint == '\n') {
-            pen.x = 0;
-            pen.y += font.GetLineHeight();
-            continue;
-        }
-        const auto& glyph = font.GetGlyph(codepoint);
-        if (glyph.Image.Texture) {
-            DrawSprite(glyph.Image, position + (glm::round(pen) + glyph.Offset) * scale,
-                       glyph.Image.PixelSize * scale, color);
-        }
-        pen.x += glyph.Advance;
+        text.remove_prefix(newline + 1);
+        position.y += font.GetLineHeight() * scale;
     }
 }
 
