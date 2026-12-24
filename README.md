@@ -94,6 +94,23 @@ for a stronger highlight. A click logs the column and row, starting at
 (1, 1) in the top left. Piece movement is still pending. See [TODO.md](TODO.md)
 for the migration milestones.
 
+## UI example
+
+The standalone [stack playground](examples/ui/main.cpp) uses only a canvas.
+Switch between horizontal and vertical layout, adjust spacing and padding,
+and watch the three controls report their sizes in logical canvas units.
+Reset restores the initial layout.
+
+```sh
+cmake -S . -B build
+cmake --build build --target ui_example
+./build/examples/ui/ui_example
+```
+
+With Visual Studio, run `build\examples\ui\Debug\ui_example.exe` after a Debug build.
+The example bundles [Nunito under the SIL Open Font License](examples/ui/fonts/ofl.txt).
+CMake copies the font, license and sprite shader beside the executable.
+
 ## 2D sprite batch
 
 ```sh
@@ -281,6 +298,40 @@ the sprite, or leave `Sprite` null to draw a solid rectangle. Images without
 a `Control` are skipped. Parents draw before their children, and sibling
 subtrees draw in attachment order. Use a common root when order matters.
 Manual canvas commands after `world.Update()` draw on top.
+
+### Stack layout
+
+Add `StackLayout` from `engine/components/stack_layout.h` to a control.
+The existing `UILayoutSystem` arranges its direct child controls in attachment
+order. The default direction is vertical.
+
+```cpp
+auto menu = world.AddEntity();
+menu.AddComponent<slop::Control>();
+auto& stack = menu.AddComponent<slop::StackLayout>();
+stack.Direction = slop::LayoutDirection::VERTICAL;
+stack.Padding = 16;
+stack.Spacing = 8;
+
+for (int i = 0; i < 3; ++i) {
+    auto row = menu.AddChild();
+    row.AddComponent<slop::Control>();
+    row.AddComponent<slop::UIImage>();
+}
+```
+
+The first pass measures unwrapped label text, sprite pixel sizes and nested
+stacks from children to parents. The second pass assigns rectangles from
+parents to children. Padding applies to all four edges. Spacing goes between
+items. Children fill the cross axis and share any extra space equally along
+the stack axis. When short on space, the stack shrinks their lengths in
+proportion to their desired sizes. Text wraps at draw time without reflowing
+the stack.
+
+A stack overrides its direct child controls' anchors and offsets without
+changing the stored values. Detaching a child restores its anchored layout.
+Children without a control consume no space. See the horizontal preview
+strip in `examples/2d/main.cpp`.
 
 ### Buttons
 

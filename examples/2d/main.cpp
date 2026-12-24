@@ -7,6 +7,7 @@
 #include "engine/components/control.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
+#include "engine/components/stack_layout.h"
 #include "engine/components/transform.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
@@ -129,6 +130,7 @@ int main(int, char**) {
             .OffsetMin = {-128, -88},
             .OffsetMax = {128, -24},
         });
+        strip.AddComponent<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
         strip.AddComponent<slop::Button>().OnClick([middle_chest]() mutable {
             auto& animator = middle_chest.GetComponent<slop::SpriteAnimator>();
             if (animator.IsPlaying()) {
@@ -139,10 +141,7 @@ int main(int, char**) {
         });
         for (int i = 0; i < 4; ++i) {
             auto cell = strip.AddChild();
-            cell.AddComponent<slop::Control>(slop::Control{
-                .AnchorMin = {i * 0.25f, 0},
-                .AnchorMax = {(i + 1) * 0.25f, 1},
-            });
+            cell.AddComponent<slop::Control>();
             cell.AddComponent<slop::UIImage>(&sheet.GetSprite(5 + i, 7));
         }
 

@@ -11,7 +11,8 @@ struct Control {
     glm::vec2 OffsetMin{0.0f};
     glm::vec2 OffsetMax{0.0f};
 
-    // UILayoutSystem writes the final rectangle in logical canvas coordinates.
+    // UILayoutSystem measures content before assigning the final canvas rectangle.
+    glm::vec2 DesiredSize{0.0f};
     glm::vec2 Position{0.0f};
     glm::vec2 Size{0.0f};
 };

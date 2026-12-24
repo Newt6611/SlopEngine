@@ -25,6 +25,7 @@ add_library(engine STATIC
     components/button.h
     components/control.h
     components/label.h
+    components/stack_layout.h
     components/ui_image.h
     components/sprite_animator.h
     components/sprite_animator.cpp
