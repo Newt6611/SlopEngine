@@ -25,7 +25,7 @@ public:
     // Position anchors each line horizontally and the first line at its top.
     void DrawText(Font& font, std::string_view text, glm::vec2 position,
                   glm::vec4 color = glm::vec4{1.0f}, float scale = 1.0f,
-                  TextAlign align = TextAlign::LEFT);
+                  TextAlign align = TextAlign::LEFT, float max_width = 0.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                     glm::vec4 tint = glm::vec4{1.0f});
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);

@@ -17,7 +17,12 @@
 namespace slop {
 namespace {
 constexpr int atlas_size = 1024;
+
+bool IsCjk(char32_t c) {
+    return (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) ||
+           (c >= 0xac00 && c <= 0xd7af) || (c >= 0x20000 && c <= 0x323af);
 }
+} // namespace
 
 struct Font::Page {
     std::unique_ptr<Texture> Atlas;
@@ -99,37 +104,80 @@ float Font::GlyphAdvance(int index) const {
     return advance * scale_;
 }
 
-glm::vec2 Font::MeasureText(std::string_view text, float scale) const {
+glm::vec2 Font::MeasureText(std::string_view text, float scale, float max_width) const {
+    if (text.find_first_not_of('\r') == std::string_view::npos) {
+        return {};
+    }
+    float width = 0.0f;
+    int lines = text.ends_with('\n') ? 1 : 0;
+    while (!text.empty()) {
+        const auto line = NextLine(text, scale, max_width);
+        width = std::max(width, line.Width);
+        ++lines;
+    }
+    return {width, lines * line_height_ * scale};
+}
+
+TextLine Font::NextLine(std::string_view& text, float scale, float max_width) const {
     auto cursor = text.data();
     auto remaining = text.size();
     float width = 0.0f;
-    float line_width = 0.0f;
-    int lines = 0;
+    char32_t previous = 0;
+    TextLine candidate{};
+
     while (remaining) {
-        const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
-        if (!codepoint) {
-            break;
+        const auto start = text.size() - remaining;
+        const auto c = SDL_StepUTF8(&cursor, &remaining);
+        if (!c || c == '\n') {
+            const TextLine line{text.substr(0, start), width * scale};
+            text.remove_prefix(c ? text.size() - remaining : text.size());
+            return line;
         }
-        if (codepoint == '\r') {
+        if (c == '\r') {
             continue;
         }
-        if (lines == 0) {
-            lines = 1;
+
+        // Keep English words intact and allow breaks between CJK characters.
+        if (max_width > 0 && previous && previous != ' ' &&
+            (c == ' ' || IsCjk(previous) || IsCjk(c))) {
+            candidate = {text.substr(0, start), width * scale};
         }
-        if (codepoint == '\n') {
-            width = std::max(width, line_width);
-            line_width = 0.0f;
-            ++lines;
-            continue;
-        }
-        if (auto it = glyphs_.find(codepoint); it != glyphs_.end()) {
-            line_width += it->second.Advance;
+
+        float advance;
+        if (auto it = glyphs_.find(c); it != glyphs_.end()) {
+            advance = it->second.Advance;
         } else {
-            const auto [fallback, index] = ResolveGlyph(codepoint);
-            line_width += (fallback ? fallback : this)->GlyphAdvance(index);
+            const auto [fallback, index] = ResolveGlyph(c);
+            advance = (fallback ? fallback : this)->GlyphAdvance(index);
         }
+
+        if (max_width > 0 && previous && (width + advance) * scale > max_width) {
+            if (!candidate.Text.empty()) {
+                text.remove_prefix(candidate.Text.size());
+                if (text.starts_with(' ')) {
+                    while (text.starts_with(' ')) {
+                        text.remove_prefix(1);
+                    }
+                    // An explicit break immediately after the separator ends this same line.
+                    if (text.starts_with("\r\n")) {
+                        text.remove_prefix(2);
+                    } else if (text.starts_with('\n')) {
+                        text.remove_prefix(1);
+                    }
+                }
+                return candidate;
+            }
+            // Split oversized words only at a codepoint boundary. Always fit one glyph.
+            const TextLine line{text.substr(0, start), width * scale};
+            text.remove_prefix(start);
+            return line;
+        }
+        width += advance;
+        previous = c;
     }
-    return glm::vec2{std::max(width, line_width), lines * line_height_} * scale;
+    const TextLine line{text, width * scale};
+    text = {};
+    return line;
 }
 
 const Glyph& Font::GetGlyph(char32_t codepoint) {

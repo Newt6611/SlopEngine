@@ -51,18 +51,16 @@ std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
 }
 
 void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, glm::vec4 color,
-                        float scale, TextAlign align) {
+                        float scale, TextAlign align, float max_width) {
     while (!text.empty()) {
-        const auto newline = text.find('\n');
-        const auto line = text.substr(0, newline);
+        const auto line = font.NextLine(text, scale, max_width);
         float left = position.x;
         if (align != TextAlign::LEFT) {
-            const float width = font.MeasureText(line, scale).x;
-            left -= align == TextAlign::CENTER ? width * 0.5f : width;
+            left -= align == TextAlign::CENTER ? line.Width * 0.5f : line.Width;
         }
 
-        auto cursor = line.data();
-        auto remaining = line.size();
+        auto cursor = line.Text.data();
+        auto remaining = line.Text.size();
         float pen = 0.0f;
         while (remaining) {
             const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
@@ -81,10 +79,6 @@ void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, g
             pen += glyph.Advance;
         }
 
-        if (newline == std::string_view::npos) {
-            break;
-        }
-        text.remove_prefix(newline + 1);
         position.y += font.GetLineHeight() * scale;
     }
 }

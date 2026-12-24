@@ -255,7 +255,7 @@ renderer.Render(scene, camera, canvas);
 
 `DrawText` reads UTF-8 and positions the top of the first line at the given
 canvas coordinates. A visible glyph adds one sprite. Spaces advance the pen
-and a newline starts another line. Shaping, kerning and wrapping are still pending.
+and a newline starts another line. Shaping and kerning are still pending.
 
 Use `font.MeasureText("Score 120", scale)` with the same scale as `DrawText`
 (default 1). The returned `glm::vec2` gives the longest line's advance,
@@ -264,13 +264,28 @@ A final newline adds a blank line. Empty text returns zero size.
 These are layout dimensions and can differ from visible ink bounds.
 Measurement reads font metrics without rasterizing or uploading glyphs.
 
-The last argument of `DrawText` anchors each line independently at the given X.
+The `align` argument of `DrawText` anchors each line independently at the given X.
 Choose `TextAlign::LEFT` (default), `CENTER` or `RIGHT`. Y remains the top of
 the first line. Alignment uses the scaled advance, including trailing spaces.
 
 ```cpp
 canvas.DrawText(font, "Paused", {214, 16}, glm::vec4{1.0f}, 1.0f, slop::TextAlign::CENTER);
 ```
+
+To wrap text, pass the same positive `max_width` in canvas units to both
+calls. Zero (the default) keeps only explicit line breaks.
+
+```cpp
+constexpr float max_width = 160.0f;
+const auto size = font.MeasureText("Select a training level", 1.0f, max_width);
+canvas.DrawText(font, "Select a training level", {214, 16}, glm::vec4{1.0f},
+                1.0f, slop::TextAlign::CENTER, max_width);
+```
+
+Wrapping skips separator spaces at a break and allows breaks between CJK
+characters. Long words split at UTF-8 code point boundaries. A single glyph
+wider than the limit occupies its own line. This basic layout does not
+implement full Unicode line breaking or grapheme clustering.
 
 For mixed text, register fallback fonts before prewarming. Both `Prewarm`
 and `DrawText` check the primary face first, then the explicitly added faces

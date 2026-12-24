@@ -21,6 +21,11 @@ struct Glyph {
     float Advance;
 };
 
+struct TextLine {
+    std::string_view Text;
+    float Width;
+};
+
 class Font final {
 public:
     Font(Device& device, const std::filesystem::path& path, int pixel_height);
@@ -32,7 +37,10 @@ public:
     void AddFallback(Font& font);
     void Prewarm(std::string_view text);
     // Layout size includes trailing spaces and blank lines. No atlas updates.
-    [[nodiscard]] glm::vec2 MeasureText(std::string_view text, float scale = 1.0f) const;
+    [[nodiscard]] glm::vec2 MeasureText(std::string_view text, float scale = 1.0f,
+                                        float max_width = 0.0f) const;
+    // Consume one line without copying UTF-8 bytes. Widths are in canvas units.
+    [[nodiscard]] TextLine NextLine(std::string_view& text, float scale, float max_width) const;
     [[nodiscard]] const Glyph& GetGlyph(char32_t codepoint);
     [[nodiscard]] float GetLineHeight() const { return line_height_; }
     void QueueUpload(UploadBatch& batch);
