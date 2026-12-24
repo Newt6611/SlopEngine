@@ -21,10 +21,10 @@ void RenderSystem::OnUpdate(float) {
     const auto& world = GetWorld();
     world.Each<Transform, MeshRenderer>([&](const Transform& transform, const MeshRenderer& mesh) {
         // A collapsed axis makes the normal matrix singular.
-        if (transform.Scale.x == 0 || transform.Scale.y == 0 || transform.Scale.z == 0) {
+        if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {
             return;
         }
-        scene_.MeshItems.push_back({mesh.Model.get(), transform.GetMatrix()});
+        scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix});
     });
     world.Each<Transform, SpriteRenderer>(
         [&](const Transform& transform, const SpriteRenderer& renderer) {
@@ -39,7 +39,7 @@ void RenderSystem::OnUpdate(float) {
                 }
                 size = sprite.PixelSize / ppu;
             }
-            scene_.SpriteItems.push_back({transform.GetMatrix(), size, renderer.Color,
+            scene_.SpriteItems.push_back({transform.WorldMatrix, size, renderer.Color,
                                           sprite.Texture, sprite.UVMin, sprite.UVMax,
                                           renderer.Pivot, renderer.Sorting});
         });

@@ -25,6 +25,8 @@ bool World::DestroyEntity(Entity entity) {
     if (entity.handle_.registry() != &registry_ || !entity.IsValid()) {
         return false;
     }
+    entity.RemoveParent();
+    entity.DetachChildren();
     entity.handle_.destroy();
     return true;
 }

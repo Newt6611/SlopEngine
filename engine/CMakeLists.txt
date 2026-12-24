@@ -31,6 +31,8 @@ add_library(engine STATIC
     components/sprite_renderer.h
     systems/sprite_animation_system.h
     systems/sprite_animation_system.cpp
+    systems/transform_system.h
+    systems/transform_system.cpp
     systems/render_system.h
     systems/render_system.cpp
     input/input.h

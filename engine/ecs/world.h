@@ -37,6 +37,12 @@ public:
 
     void Update(float delta_time);
 
+    template <typename Func> void EachEntity(Func&& callback) {
+        for (auto [id] : registry_.storage<entt::entity>().each()) {
+            callback(Entity(entt::handle{registry_, id}));
+        }
+    }
+
     // Only pass component references to gameplay code, keeping EnTT's ID internal.
     template <typename... Components, typename Func> void Each(Func&& callback) {
         registry_.view<Components...>().each(

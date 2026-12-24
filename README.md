@@ -332,6 +332,7 @@ animations.AddClip("open", open_chest);
 
 slop::World world;
 world.AddSystem<slop::SpriteAnimationSystem>();
+world.AddSystem<slop::TransformSystem>();
 world.AddSystem<slop::RenderSystem>();
 auto chest = world.AddEntity();
 chest.AddComponent<slop::Transform>();
@@ -385,6 +386,65 @@ void Example() {
 An entity handle can be copied. Destroying the entity invalidates all copies.
 Use `IsValid()` while the world is alive and `HasComponent<T>()` before
 accessing optional components. Never use a handle after its world is destroyed.
+
+### Entity hierarchy
+
+Use entity handles to create or change relationships. The engine adds an
+internal hierarchy component only while an entity has a parent or children.
+Grouping entities can have children without a transform.
+
+```cpp
+slop::World world;
+auto menu = world.AddEntity();
+auto button = menu.AddChild();
+auto label = button.AddChild();
+
+auto panel = world.AddEntity();
+button.SetParent(panel); // The label stays attached to the button.
+button.RemoveParent();   // The button is now a root.
+```
+
+`GetParent()` returns an optional handle. `GetChildren()` returns a borrowed
+span of direct children in attachment order. Copy any handles you need before
+changing the hierarchy. Setting the same parent twice preserves sibling order.
+`SetParent()` returns false for invalid handles, links across worlds, and
+cycles, leaving the previous relationship intact.
+
+`world.DestroyEntity(button)` destroys only the button. Its direct children
+become roots and keep their local transforms and descendants.
+
+### Transform hierarchy
+
+Include `engine/systems/transform_system.h` and register `TransformSystem`
+after systems that change local transforms and before `RenderSystem`.
+The system walks the hierarchy from the roots each frame, passing through
+grouping entities that lack a transform. Both sprites and meshes use
+the resulting world matrices.
+
+```cpp
+slop::World world;
+world.AddSystem<slop::TransformSystem>();
+auto player = world.AddEntity();
+player.AddComponent<slop::Transform>().Position = {10, 0, 0};
+auto weapon = world.AddEntity();
+weapon.AddComponent<slop::Transform>().Position = {2, 0, 0};
+
+weapon.SetParent(player); // KEEP_LOCAL by default
+world.Update(0.0f);       // Local X = 2, world X = 12
+weapon.RemoveParent();    // Local X = 2, now at the root
+weapon.SetParent(player, slop::ParentMode::KEEP_WORLD);
+world.Update(0.0f);       // Local X = -8, world X = 2
+```
+
+`Position`, `Rotation`, `Scale` and `GetMatrix()` describe local space.
+Read `WorldMatrix` after the transform system runs. Its value is the
+parent world matrix times the local matrix.
+
+`KEEP_WORLD` computes the new local transform from the current local values,
+even before the next update. It also works with `RemoveParent()`. Check the
+return value. The operation fails without changing the hierarchy if the
+moving entity lacks a transform, the new parent matrix is singular, or the
+required local matrix has a collapsed axis or shear.
 
 ### Update components with a system
 
@@ -446,6 +506,7 @@ assets.UploadPending();
 slop::Renderer renderer(*device, *swapchain, assets);
 
 slop::World world;
+world.AddSystem<slop::TransformSystem>();
 auto& rendering = world.AddSystem<slop::RenderSystem>();
 auto ball = world.AddEntity();
 ball.AddComponent<slop::Transform>();
@@ -456,7 +517,7 @@ world.Update(delta_time);
 renderer.Render(rendering.GetScene(), camera);
 ```
 
-Register gameplay systems before `RenderSystem` so their changes show up
+Register gameplay systems before `TransformSystem` so their changes show up
 in the same frame. Each update gathers entities with both components,
 skipping zero scale, plus point lights, spotlights and up to one
 directional light. Both passes read the same render items until the next

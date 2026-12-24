@@ -11,7 +11,11 @@ struct Transform {
     glm::quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 Scale{1.0f};
 
+    // Updated by TransformSystem after gameplay has changed the local TRS.
+    glm::mat4 WorldMatrix{1.0f};
+
     [[nodiscard]] glm::mat4 GetMatrix() const;
+    bool SetLocalMatrix(const glm::mat4& matrix);
 };
 
 } // namespace slop
