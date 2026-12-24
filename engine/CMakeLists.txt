@@ -16,6 +16,7 @@ add_library(engine STATIC
     components/transform.cpp
     components/light.h
     components/mesh_renderer.h
+    components/sprite_renderer.h
     systems/render_system.h
     systems/render_system.cpp
     input/input.h
@@ -23,6 +24,10 @@ add_library(engine STATIC
     input/sdl_input.cpp
     renderer/render_scene.h
     renderer/render_pipeline.h
+    renderer/render_pipeline_2d.h
+    renderer/render_pipeline_2d.cpp
+    renderer/sprite_batch.h
+    renderer/sprite_batch.cpp
     renderer/forward_render_pipeline.h
     renderer/forward_render_pipeline.cpp
     renderer/renderer.h

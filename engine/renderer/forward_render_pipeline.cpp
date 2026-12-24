@@ -55,8 +55,12 @@ CreateMeshPipeline(RenderContext& context, const Swapchain* swapchain, CullMode 
         // Keep the interleaved stride, fetching only the position at location zero.
         layout.Attributes = layout.Attributes.first(1);
     }
-    return context.Device.CreateGraphicsPipeline(swapchain, vertex_shader, fragment_shader, layout,
-                                                 state);
+    auto pipeline = context.Device.CreateGraphicsPipeline(swapchain, vertex_shader, fragment_shader,
+                                                          layout, state);
+    if (!pipeline) {
+        log::Fatal("Cannot create the renderer pipeline");
+    }
+    return pipeline;
 }
 
 Camera CreateLightCamera(const DirectionalLight& sun) {
@@ -223,7 +227,14 @@ void DrawModel(CommandBuffer& commands, RenderPass& pass, const Model& model,
 ForwardRenderPipeline::ForwardRenderPipeline() = default;
 ForwardRenderPipeline::~ForwardRenderPipeline() = default;
 
-void ForwardRenderPipeline::CreateResources(RenderContext& context) {
+void ForwardRenderPipeline::Init(RenderContext& context) {
+    auto create_pipelines = [&](CullMode cull) {
+        return Pipelines{CreateMeshPipeline(context, &context.Swapchain, cull),
+                         CreateMeshPipeline(context, nullptr, cull)};
+    };
+    back_culled_ = create_pipelines(CullMode::BACK);
+    two_sided_ = create_pipelines(CullMode::NONE);
+
     white_texture_ = context.Device.CreateTexture({
         .Width = 1,
         .Height = 1,
@@ -244,78 +255,59 @@ void ForwardRenderPipeline::CreateResources(RenderContext& context) {
         .Filter = Filter::NEAREST,
         .AddressMode = AddressMode::CLAMP_TO_EDGE,
     });
-    const bool encode_in_shader = !context.Swapchain.EncodesSRGB();
-    log::Info("sRGB output encoding: {}", encode_in_shader ? "fragment shader" : "swapchain");
+    encode_srgb_ = !context.Swapchain.EncodesSRGB();
+    log::Info("sRGB output encoding: {}", encode_srgb_ ? "fragment shader" : "swapchain");
     // Clears bypass the fragment shader. Keep the same displayed background on both paths.
     const glm::vec3 background_srgb{0.2f, 0.3f, 0.4f};
-    const auto clear =
-        encode_in_shader ? background_srgb : glm::convertSRGBToLinear(background_srgb);
+    const auto clear = encode_srgb_ ? background_srgb : glm::convertSRGBToLinear(background_srgb);
     background_.ClearColor = {clear.r, clear.g, clear.b, 1.0f};
 
     constexpr std::array<std::uint8_t, 4> white_pixel{255, 255, 255, 255};
     UploadBatch upload;
     upload.Add(std::as_bytes(std::span{white_pixel}), *white_texture_);
-    auto pass = context.Commands.BeginCopyPass();
-    upload.Record(context.Device, *pass);
+    upload.Submit(context.Device);
 }
 
-void ForwardRenderPipeline::PreparePipelines(RenderContext& context, const RenderScene& scene) {
-    // Both passes must agree on winding, including mirrored entity transforms.
-    const bool mirrored = std::ranges::any_of(scene.Items, [](const RenderItem& item) {
-        return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
-               std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
-    });
-    const auto required_cull = mirrored ? CullMode::NONE : CullMode::BACK;
-    if (pipeline_ && cull_mode_ == required_cull) {
-        return;
-    }
-    auto main = CreateMeshPipeline(context, &context.Swapchain, required_cull);
-    auto shadow = CreateMeshPipeline(context, nullptr, required_cull);
-    if (!main || !shadow) {
-        log::Fatal("Cannot create the renderer pipelines");
-    }
-    pipeline_ = std::move(main);
-    shadow_pipeline_ = std::move(shadow);
-    cull_mode_ = required_cull;
-}
-
-void ForwardRenderPipeline::RenderShadows(CommandBuffer& commands, const RenderScene& scene,
+void ForwardRenderPipeline::RenderShadows(CommandBuffer& commands, const GraphicsPipeline& pipeline,
+                                          const RenderScene& scene,
                                           const glm::mat4& light_view_projection) {
     const DepthAttachment depth{.Texture = *shadow_map_, .StoreOp = StoreOp::STORE};
     auto pass = commands.BeginRenderPass(std::nullopt, depth);
     if (!scene.Sun) {
         return; // Keep the sampled depth map clear when there is no sun.
     }
-    pass->BindGraphicsPipeline(*shadow_pipeline_);
+    pass->BindGraphicsPipeline(pipeline);
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&light_view_projection, 1}));
     for (const auto& item : scene.Items) {
         DrawModel(commands, *pass, item.Model, item.ModelToWorld, nullptr);
     }
 }
 
-void ForwardRenderPipeline::RenderMainPass(RenderContext& context, const RenderScene& scene,
-                                           Camera camera, const glm::mat4& light_view_projection) {
-    auto& commands = context.Commands;
+void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
+                                           const GraphicsPipeline& pipeline,
+                                           const RenderScene& scene, Camera camera,
+                                           const glm::mat4& light_view_projection) {
     auto pass = commands.BeginRenderPass(background_, DepthAttachment{.Texture = *depth_texture_});
-    pass->BindGraphicsPipeline(*pipeline_);
+    pass->BindGraphicsPipeline(pipeline);
     const TextureBinding shadow_binding{*shadow_map_, *shadow_sampler_};
     pass->BindFragmentSamplers(1, std::span{&shadow_binding, 1});
     camera.SetAspectRatio(pass->GetAspectRatio());
-    PushFrameUniforms(commands, camera, light_view_projection, scene,
-                      !context.Swapchain.EncodesSRGB());
+    PushFrameUniforms(commands, camera, light_view_projection, scene, encode_srgb_);
     const TextureBinding fallback{*white_texture_, *sampler_};
     for (const auto& item : scene.Items) {
         DrawModel(commands, *pass, item.Model, item.ModelToWorld, &fallback);
     }
 }
 
-void ForwardRenderPipeline::Render(RenderContext& context, const RenderScene& scene,
-                                   const Camera& camera) {
-    if (!white_texture_) {
-        CreateResources(context);
-    }
-    PreparePipelines(context, scene);
-    const auto size = context.Size;
+void ForwardRenderPipeline::Render(RenderContext& context, RenderFrame& frame,
+                                   const RenderScene& scene, const Camera& camera) {
+    // Both passes must agree on winding, including mirrored entity transforms.
+    const bool mirrored = std::ranges::any_of(scene.Items, [](const RenderItem& item) {
+        return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
+               std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
+    });
+    const auto& pipelines = mirrored ? two_sided_ : back_culled_;
+    const auto size = frame.Size;
     if (!depth_texture_ || depth_texture_->GetWidth() != size.Width ||
         depth_texture_->GetHeight() != size.Height) {
         depth_texture_ = context.Device.CreateTexture({
@@ -330,9 +322,9 @@ void ForwardRenderPipeline::Render(RenderContext& context, const RenderScene& sc
     const auto& sun = scene.Sun;
     const auto light_camera = sun ? CreateLightCamera(*sun) : camera;
     const auto light_view_projection = light_camera.GetViewProjectionMatrix();
-    RenderShadows(context.Commands, scene, light_view_projection);
-    RenderMainPass(context, scene, context.PreviewLight ? light_camera : camera,
-                   light_view_projection);
+    RenderShadows(frame.Commands, *pipelines.Shadow, scene, light_view_projection);
+    RenderMainPass(frame.Commands, *pipelines.Main, scene,
+                   frame.PreviewLight ? light_camera : camera, light_view_projection);
 }
 
 } // namespace slop

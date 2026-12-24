@@ -1,6 +1,7 @@
 #include "engine/systems/render_system.h"
 
 #include "engine/components/mesh_renderer.h"
+#include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/world.h"
@@ -9,6 +10,7 @@ namespace slop {
 
 void RenderSystem::OnUpdate(float) {
     scene_.Items.clear();
+    scene_.Sprites.clear();
     scene_.Sun.reset();
     scene_.PointLights.clear();
     scene_.SpotLights.clear();
@@ -21,6 +23,10 @@ void RenderSystem::OnUpdate(float) {
         }
         scene_.Items.push_back({mesh.Model.get(), transform.GetMatrix()});
     });
+    world.Each<Transform, SpriteRenderer>(
+        [&](const Transform& transform, const SpriteRenderer& sprite) {
+            scene_.Sprites.push_back({transform.GetMatrix(), sprite.Size, sprite.Color});
+        });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {
             log::Fatal("The renderer supports at most one directional light");

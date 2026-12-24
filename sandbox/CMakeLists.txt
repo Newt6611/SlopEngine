@@ -3,14 +3,16 @@ add_executable(sandbox
     camera_controller.h
     camera_controller.cpp
 )
-target_link_libraries(sandbox PRIVATE engine SDL3::SDL3-static)
+configure_example(sandbox
+    mesh.slang
+    shadow.slang
+    mesh_limits.h
+)
 
 set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
     set(output_dir "${output_dir}/$<CONFIG>")
 endif()
-set(shader_source_dir "${PROJECT_SOURCE_DIR}/engine/renderer/shaders")
-set(shader_dir "${output_dir}/shaders")
 
 set(models
     "${CMAKE_CURRENT_SOURCE_DIR}/models/shader_ball.glb"
@@ -31,28 +33,3 @@ add_custom_command(
 )
 add_custom_target(sandbox_model DEPENDS ${model_outputs})
 add_dependencies(sandbox sandbox_model)
-
-set(shader_sources
-    "${shader_source_dir}/mesh.slang"
-    "${shader_source_dir}/shadow.slang"
-    "${shader_source_dir}/mesh_limits.h"
-)
-add_custom_target(sandbox_shaders
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shader_sources} "${shader_dir}"
-    SOURCES ${shader_sources}
-    VERBATIM
-)
-add_dependencies(sandbox sandbox_shaders)
-
-if(WIN32)
-    add_dependencies(sandbox copy-dxcompiler copy-dxil)
-    add_custom_command(TARGET sandbox POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:slang>"
-            "$<TARGET_FILE_DIR:slang>/dxcompiler.dll"
-            "$<TARGET_FILE_DIR:slang>/dxil.dll"
-            "$<TARGET_FILE_DIR:sandbox>"
-        VERBATIM
-    )
-endif()

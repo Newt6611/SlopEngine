@@ -10,13 +10,14 @@ class Renderer final {
 public:
     Renderer(Device& device, const Swapchain& swapchain, AssetManager& assets);
 
+    Renderer(Device& device, const Swapchain& swapchain, AssetManager& assets,
+             std::unique_ptr<RenderPipeline> pipeline);
+
     void SetPipeline(std::unique_ptr<RenderPipeline> pipeline);
     void Render(const RenderScene& scene, const Camera& camera, bool preview_light = false);
 
 private:
-    Device& device_;
-    const Swapchain& swapchain_;
-    AssetManager& assets_;
+    RenderContext context_;
     std::unique_ptr<RenderPipeline> pipeline_;
 };
 

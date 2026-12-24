@@ -54,9 +54,39 @@ add_subdirectory(submodule/slang EXCLUDE_FROM_ALL)
 set_target_properties(slang-dispatcher PROPERTIES EXCLUDE_FROM_ALL ON)
 
 add_subdirectory(engine)
-add_subdirectory(sandbox)
+function(configure_example target)
+    target_link_libraries(${target} PRIVATE engine SDL3::SDL3-static)
+    set(shader_sources ${ARGN})
+    list(TRANSFORM shader_sources PREPEND "${PROJECT_SOURCE_DIR}/engine/renderer/shaders/")
+    set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/shaders")
+    if(NOT CMAKE_CONFIGURATION_TYPES)
+        set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+    endif()
+    add_custom_target(${target}_shaders
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shader_sources} "${shader_dir}"
+        SOURCES ${shader_sources}
+        VERBATIM
+    )
+    add_dependencies(${target} ${target}_shaders)
 
-foreach(target IN ITEMS engine sandbox)
+    if(WIN32)
+        add_dependencies(${target} copy-dxcompiler copy-dxil)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:slang>"
+                "$<TARGET_FILE_DIR:slang>/dxcompiler.dll"
+                "$<TARGET_FILE_DIR:slang>/dxil.dll"
+                "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
+add_subdirectory(sandbox)
+add_subdirectory(examples/2d)
+
+foreach(target IN ITEMS engine sandbox example_2d)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)

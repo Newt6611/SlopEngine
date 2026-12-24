@@ -13,6 +13,9 @@ struct RenderContext {
     slop::Device& Device;
     const slop::Swapchain& Swapchain;
     AssetManager& Assets;
+};
+
+struct RenderFrame {
     CommandBuffer& Commands;
     TextureSize Size;
     bool PreviewLight;
@@ -22,8 +25,12 @@ class RenderPipeline {
 public:
     virtual ~RenderPipeline() = default;
 
+    // Renderer calls Init once before activating the pipeline.
+    virtual void Init(RenderContext& context) = 0;
+
     // Record passes for this frame. Renderer owns acquisition and submission.
-    virtual void Render(RenderContext& context, const RenderScene& scene, const Camera& camera) = 0;
+    virtual void Render(RenderContext& context, RenderFrame& frame, const RenderScene& scene,
+                        const Camera& camera) = 0;
 };
 
 } // namespace slop

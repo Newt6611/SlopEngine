@@ -63,6 +63,26 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
+## 2D sprite batch
+
+```sh
+cmake --build build --target example_2d
+./build/examples/2d/example_2d
+```
+
+The example in `examples/2d/main.cpp` draws 55 rotating, solid-color tiles
+with an orthographic camera. Each entity has a `Transform` and a
+`SpriteRenderer`. Set `Size` in local units and `Color` in linear RGB.
+This first version draws opaque sprites on the XY plane.
+
+`RenderSystem` collects the sprites into `RenderScene::Sprites`.
+`RenderPipeline2D` uses `SpriteBatch` to transform four corners per sprite
+on the CPU and upload one vertex buffer before the render pass. The index
+buffer repeats the pattern `0 1 2 2 3 0` with a base of four more vertices
+per tile. The example draws all 220 vertices with one `DrawIndexed(330)`.
+A draw fits 16,384 quads with 16-bit indices. Larger batches reuse the
+same index buffer and advance the base vertex.
+
 ## World and entities
 
 Each world owns an independent EnTT registry. Creating a world or entity
@@ -173,11 +193,23 @@ You can also build a scene directly without a world. Each item borrows its model
 
 ### Replace the render pipeline
 
-`Renderer` borrows the device and swapchain, acquires the frame and submits
-the command buffer. Its default `ForwardRenderPipeline` owns the samplers,
-graphics pipelines and depth targets. It uploads a white fallback pixel on
-its first visible frame, then records the shadow and main passes.
+`Renderer` calls `Init` once when it takes ownership of a pipeline. The default
+`ForwardRenderPipeline` creates the shadow and main pipelines for both
+back-face culling and two-sided drawing, creates the shadow map and samplers,
+and uploads a white fallback pixel. The window-sized depth texture is created
+on the first visible frame and replaced when the size changes.
 Pass `true` as the third argument to `Render` for the light camera preview.
+
+To start with 2D, pass the pipeline directly to the constructor. This skips
+all 3D initialization.
+
+```cpp
+#include "engine/renderer/render_pipeline_2d.h"
+#include "engine/renderer/renderer.h"
+
+slop::Renderer renderer(*device, *swapchain, assets,
+                        std::make_unique<slop::RenderPipeline2D>());
+```
 
 A custom pipeline can choose its own passes. This example clears the window
 to green and accepts an empty scene.
@@ -188,11 +220,13 @@ to green and accepts an empty scene.
 
 class ClearPipeline final : public slop::RenderPipeline {
 public:
-    void Render(slop::RenderContext& context, const slop::RenderScene&,
+    void Init(slop::RenderContext&) override {}
+
+    void Render(slop::RenderContext&, slop::RenderFrame& frame, const slop::RenderScene&,
                 const slop::Camera&) override {
         slop::ColorAttachment color;
         color.ClearColor = {0.0f, 1.0f, 0.0f, 1.0f};
-        auto pass = context.Commands.BeginRenderPass(color);
+        auto pass = frame.Commands.BeginRenderPass(color);
     }
 };
 
@@ -201,9 +235,11 @@ renderer.SetPipeline(std::make_unique<ClearPipeline>());
 renderer.Render({}, camera);
 ```
 
-`SetPipeline` transfers ownership to the renderer. Switch between frames.
-The context and command buffer are valid only during the call. End every
-pass before returning and leave submission to the renderer.
+Call `SetPipeline` between frames. The renderer keeps the current pipeline
+until the new one finishes initialization. `RenderContext` provides the
+device, swapchain and assets. `RenderFrame` provides the command buffer,
+size and light preview flag for this call only. End every pass before
+returning and leave submission to the renderer.
 To switch back, include `engine/renderer/forward_render_pipeline.h` and call
 `renderer.SetPipeline(std::make_unique<slop::ForwardRenderPipeline>())`.
 

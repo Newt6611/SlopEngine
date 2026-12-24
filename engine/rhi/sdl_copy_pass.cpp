@@ -52,7 +52,8 @@ void SDLCopyPass::UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t 
     to.buffer = destination;
     to.size = size;
 
-    SDL_UploadToGPUBuffer(pass_, &from, &to, false);
+    // Full replacements can cycle to fresh storage while earlier frames still read the buffer.
+    SDL_UploadToGPUBuffer(pass_, &from, &to, true);
 }
 
 void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
