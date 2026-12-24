@@ -14,6 +14,7 @@ set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
     set(output_dir "${output_dir}/$<CONFIG>")
 endif()
+set(shader_source_dir "${PROJECT_SOURCE_DIR}/engine/renderer/shaders")
 set(shader_dir "${output_dir}/shaders")
 
 set(models
@@ -37,7 +38,7 @@ add_custom_target(sandbox_model DEPENDS ${model_outputs})
 add_dependencies(sandbox sandbox_model)
 
 function(CompileShader name stage profile entry_point)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
+    set(source "${shader_source_dir}/${name}.hlsl")
     set(output "${shader_dir}/${name}.${stage}")
 
     # Vulkan consumes SPIR-V directly. On Metal it is the input to SPIRV-Cross.
@@ -46,7 +47,7 @@ function(CompileShader name stage profile entry_point)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
         COMMAND "${dxc_executable}" -spirv -T "${profile}" -E "${entry_point}"
                 -Fo "${output}.spv" "${source}"
-        DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh_limits.h"
+        DEPENDS "${source}" "${shader_source_dir}/mesh_limits.h"
         VERBATIM
     )
     set(outputs "${output}.spv")
@@ -66,7 +67,7 @@ function(CompileShader name stage profile entry_point)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
             COMMAND "${dxc_executable}" -T "${profile}" -E "${entry_point}"
                     -Fo "${output}.dxil" "${source}"
-            DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh_limits.h"
+            DEPENDS "${source}" "${shader_source_dir}/mesh_limits.h"
             VERBATIM
         )
         list(APPEND outputs "${output}.dxil")

@@ -1,5 +1,11 @@
 # Slop Engine
 
+The name is a nod to “AI slop” because AI wrote the code. I’m using this
+project to learn graphics programming and build a game engine for my own games.
+My long-term goal is to support both a code-first workflow and a visual editor.
+
+## Sandbox
+
 The sandbox displays a shader ball on a pedestal. Compare the highlights on the
 smooth cap with the dimples on the teal band. The dimples come from an embedded
 normal map. The recessed rings and pedestal are geometry.
@@ -137,31 +143,88 @@ live in `engine/systems/`. Models, materials and GPU upload code remain in
 `engine/renderer/`.
 
 ```cpp
-// The uploaded model must outlive this world.
+slop::AssetManager assets(*device);
+const auto& model = assets.LoadModel("models/shader_ball.glb");
+assets.UploadPending();
+
+slop::Renderer renderer(*device, *swapchain, assets);
+
 slop::World world;
 auto& rendering = world.AddSystem<slop::RenderSystem>();
 auto ball = world.AddEntity();
 ball.AddComponent<slop::Transform>();
 ball.AddComponent<slop::MeshRenderer>(model);
+
+// Once per frame
 world.Update(delta_time);
+renderer.Render(rendering.GetScene(), camera);
 ```
 
 Register gameplay systems before `RenderSystem` so their changes show up
 in the same frame. Each update gathers entities with both components,
-skipping zero scale, plus point and spot lights. Both passes read the
-same `rendering.GetItems()` until the next update. The sandbox selects
-the sun entity for its one directional shadow map. It owns the camera,
-models and GPU resources and submits the draw calls.
+skipping zero scale, plus point lights, spotlights and up to one
+directional light. Both passes read the same render items until the next
+update. Without a directional light the shadow map stays clear.
+
+The sandbox owns the window, device, swapchain, camera, asset manager and world.
+The device must outlive the asset manager. Keep the manager alive for the
+lifetime of the renderer and all references to its models and shaders.
+`GetScene()` returns a reference to the `RenderScene` rebuilt on each update.
+You can also build a scene directly without a world. Each item borrows its model.
+
+### Replace the render pipeline
+
+`Renderer` borrows the device and swapchain, acquires the frame and submits
+the command buffer. Its default `ForwardRenderPipeline` owns the samplers,
+graphics pipelines and depth targets. It uploads a white fallback pixel on
+its first visible frame, then records the shadow and main passes.
+Pass `true` as the third argument to `Render` for the light camera preview.
+
+A custom pipeline can choose its own passes. This example clears the window
+to green and accepts an empty scene.
+
+```cpp
+#include "engine/renderer/renderer.h"
+#include "engine/renderer/render_scene.h"
+
+class ClearPipeline final : public slop::RenderPipeline {
+public:
+    void Render(slop::RenderContext& context, const slop::RenderScene&,
+                const slop::Camera&) override {
+        slop::ColorAttachment color;
+        color.ClearColor = {0.0f, 1.0f, 0.0f, 1.0f};
+        auto pass = context.Commands.BeginRenderPass(color);
+    }
+};
+
+// In the application, before rendering a frame
+renderer.SetPipeline(std::make_unique<ClearPipeline>());
+renderer.Render({}, camera);
+```
+
+`SetPipeline` transfers ownership to the renderer. Switch between frames.
+The context and command buffer are valid only during the call. End every
+pass before returning and leave submission to the renderer.
+To switch back, include `engine/renderer/forward_render_pipeline.h` and call
+`renderer.SetPipeline(std::make_unique<slop::ForwardRenderPipeline>())`.
 
 ## Import a static model
 
-The sandbox loads both models directly in `sandbox/main.cpp`. CMake copies
+The sandbox loads both models through `slop::AssetManager`. CMake copies
 `shader_ball.glb`, `ground.glb` and the earlier `assembly.glb` example
 beside the executable under `models/`.
 
 ```cpp
-auto data = slop::LoadGltfModel(AssetPath("models/shader_ball.glb"));
+slop::AssetManager assets(*device);
+const auto& model = assets.LoadModel("models/shader_ball.glb");
+const auto& ground = assets.LoadModel("models/ground.glb");
+assets.UploadPending();
 ```
+
+`LoadModel()` resolves relative paths from the executable directory and caches
+each model by its lexically normalized path. Repeated loads return the same
+reference, even before upload. Call `UploadPending()` after loading a group of
+models and before drawing them. It skips submission when nothing is pending.
 
 In Blender, select the objects and their parents, then export the selection as glTF 2.0 with normals and UVs enabled and compression off.
 For separate glTF files, keep external buffers and images at the relative paths
@@ -194,11 +257,11 @@ and two rings. Its offsets below count elements.
 ## GPU instancing
 
 The static model groups opaque instances by mesh index once at load time.
-Each instance of a mesh uses the same primitive materials. The sandbox
+Each instance of a mesh uses the same primitive materials. The renderer
 pushes view-projection once per frame into vertex uniform slot 0. Slots 1
 and 2 hold matching model and normal matrices for up to 64 instances
 per batch. Each array uses up to 4 KiB. C++ and
-HLSL share this limit in `sandbox/shaders/mesh_limits.h`. A larger group
+HLSL share this limit in `engine/renderer/shaders/mesh_limits.h`. A larger group
 continues in another batch, with instance IDs starting at zero again.
 
 The vertex shader uses `SV_InstanceID` to select a transform. Both rings
@@ -248,7 +311,7 @@ beam across the model. Additional spotlights use their own positions,
 unit forward vectors and cutoff angles in degrees.
 
 Either list can be empty. Each holds up to 8 lights, as defined in
-`sandbox/shaders/mesh_limits.h`. The sandbox reports an error and exits
+`engine/renderer/shaders/mesh_limits.h`. The renderer reports an error
 if a list exceeds its limit. Each frame the CPU uploads both counts and
 the fixed-size arrays together. Each fragment starts with ambient and
 directional lighting, then adds the contribution of each active light.
@@ -286,8 +349,19 @@ treated as lit. Samples at the edge clamp to the nearest border texel.
 ## Mesh shaders
 
 CMake compiles `VertexMain` and `FragmentMain` separately for both
-`mesh.hlsl` and `shadow.hlsl` in `sandbox/shaders/`. Rebuild after edits.
+`mesh.hlsl` and `shadow.hlsl` in `engine/renderer/shaders/`. Rebuild after edits.
 The generated stages go under `shaders/` beside the executable.
+Include `engine/assets/asset_manager.h` to load a shader inside a pipeline.
+
+```cpp
+const auto& vertex_shader = context.Assets.LoadShader(
+    "mesh", slop::ShaderStage::VERTEX, {.UniformBuffers = 3});
+```
+
+The asset manager selects a format supported by its device. It creates the
+shader immediately, so no `UploadPending()` call is needed. Pipelines share
+the cached shader when the name, stage, uniform buffer count and sampler
+count match. Each pipeline still builds its own graphics state.
 
 | Backend | Build steps | File |
 | --- | --- | --- |
@@ -310,17 +384,17 @@ when uploading, binding or drawing.
 
 ## Upload once, draw every frame
 
-1. `Model::QueueUpload()` borrows the vertex and index arrays until
-   `UploadBatch::Record()` stages them in one transfer buffer. A single
-   copy pass uploads both models and their textures. The sandbox submits once and releases
-   the CPU data.
+1. `AssetManager::UploadPending()` calls `Model::QueueUpload()` for each
+   new model. One transfer buffer and copy pass carry the geometry and
+   textures for both models. After submission the manager releases the
+   temporary CPU data and keeps the GPU models in its cache.
 2. Each frame the sandbox updates the world and collects the render items.
-   It then acquires the swapchain image, resizing the depth
-   texture when needed. A minimized window skips drawing.
+   The renderer acquires the swapchain image and skips drawing when minimized.
+   The forward pipeline resizes the depth texture when needed.
 3. The shadow pass draws opaque geometry without material bindings.
    Ending the pass preserves the depth texture.
 4. The main pass binds the pipeline once and geometry buffers per model.
-   The sandbox pushes a batch of transforms and updates color per primitive.
+   The renderer pushes a batch of transforms and updates color per primitive.
    It calls `DrawIndexed(count, mesh.IndexOffset + primitive.FirstIndex,
    mesh.VertexOffset, instance_count)` for each primitive in the batch.
    A mirrored entity or glTF instance switches both passes to two-sided rendering.

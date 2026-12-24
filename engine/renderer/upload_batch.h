@@ -21,6 +21,7 @@ public:
     void Add(std::span<const std::byte> data, const IndexBuffer& destination);
     void Add(std::span<const std::byte> data, const Texture& destination);
     void Record(Device& device, CopyPass& pass);
+    void Submit(Device& device);
 
 private:
     using Destination = std::variant<const VertexBuffer*, const IndexBuffer*, const Texture*>;

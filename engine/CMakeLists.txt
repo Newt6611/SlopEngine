@@ -1,4 +1,6 @@
 add_library(engine STATIC
+    assets/asset_manager.h
+    assets/asset_manager.cpp
     core/logger.h
     core/logger.cpp
     core/timer.h
@@ -17,6 +19,12 @@ add_library(engine STATIC
     input/input.h
     input/sdl_input.h
     input/sdl_input.cpp
+    renderer/render_scene.h
+    renderer/render_pipeline.h
+    renderer/forward_render_pipeline.h
+    renderer/forward_render_pipeline.cpp
+    renderer/renderer.h
+    renderer/renderer.cpp
     renderer/material.h
     renderer/material.cpp
     renderer/model.h

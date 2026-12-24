@@ -60,4 +60,13 @@ void UploadBatch::Record(Device& device, CopyPass& pass) {
     size_ = 0;
 }
 
+void UploadBatch::Submit(Device& device) {
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginCopyPass();
+        Record(device, *pass);
+    }
+    commands->Submit();
+}
+
 } // namespace slop
