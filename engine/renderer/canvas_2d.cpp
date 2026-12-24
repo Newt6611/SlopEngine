@@ -1,0 +1,93 @@
+#include "engine/renderer/canvas_2d.h"
+
+#include "engine/assets/sprite.h"
+#include "engine/core/logger.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace slop {
+namespace {
+
+glm::mat4 At(glm::vec2 center) {
+    return glm::translate(glm::mat4{1.0f}, {center.x, -center.y, 0.0f});
+}
+
+} // namespace
+
+Canvas2D::Canvas2D(glm::vec2 logical_size) : size_(logical_size) {
+    if (!std::isfinite(size_.x) || !std::isfinite(size_.y) || size_.x <= 0 || size_.y <= 0) {
+        log::Fatal("Canvas dimensions must be finite and positive");
+    }
+    camera_.SetPosition({size_.x * 0.5f, -size_.y * 0.5f, 1.0f});
+}
+
+void Canvas2D::Begin(glm::ivec2 drawable_size) {
+    scene_.Sprites.clear();
+    if (drawable_size.x <= 0 || drawable_size.y <= 0) {
+        scale_ = 0.0f;
+        return;
+    }
+
+    const glm::vec2 pixels{drawable_size};
+    scale_ = std::min(pixels.x / size_.x, pixels.y / size_.y);
+    offset_ = (pixels - size_ * scale_) * 0.5f;
+    camera_.SetAspectRatio(pixels.x / pixels.y);
+    camera_.SetOrthographic(pixels.y / scale_, 0.0f, 2.0f);
+}
+
+std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
+    if (scale_ == 0.0f) {
+        return std::nullopt;
+    }
+    const auto point = (drawable_position - offset_) / scale_;
+    if (point.x < 0 || point.y < 0 || point.x >= size_.x || point.y >= size_.y) {
+        return std::nullopt;
+    }
+    return point;
+}
+
+void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
+                          glm::vec4 tint) {
+    if (size.x <= 0 || size.y <= 0) {
+        return;
+    }
+    scene_.Sprites.push_back(
+        {At(position + size * 0.5f), size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
+}
+
+void Canvas2D::FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color) {
+    DrawSprite(Sprite{}, position, size, color);
+}
+
+void Canvas2D::DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness) {
+    if (thickness <= 0) {
+        return;
+    }
+    if (2 * thickness >= std::min(size.x, size.y)) {
+        FillRect(position, size, color);
+        return;
+    }
+    // Keep the four strips disjoint so translucent corners are blended only once.
+    const glm::vec2 horizontal{size.x, thickness};
+    const glm::vec2 vertical{thickness, size.y - 2 * thickness};
+    FillRect(position, horizontal, color);
+    FillRect(position + glm::vec2{0, size.y - thickness}, horizontal, color);
+    FillRect(position + glm::vec2{0, thickness}, vertical, color);
+    FillRect(position + glm::vec2{size.x - thickness, thickness}, vertical, color);
+}
+
+void Canvas2D::DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness) {
+    const auto delta = to - from;
+    const float length = glm::length(delta);
+    if (length == 0 || thickness <= 0) {
+        return;
+    }
+    const auto transform =
+        glm::rotate(At((from + to) * 0.5f), std::atan2(-delta.y, delta.x), glm::vec3{0, 0, 1});
+    scene_.Sprites.push_back({transform, {length, thickness}, color});
+}
+
+} // namespace slop

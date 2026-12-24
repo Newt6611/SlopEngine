@@ -165,6 +165,35 @@ pass, then issues three draws. The pipeline keeps the buffers for reuse
 until it is destroyed. SDL can cycle the transfer and vertex storage
 while earlier GPU commands still reference it.
 
+## Canvas2D
+
+Use `engine/renderer/canvas_2d.h` with a renderer configured for
+`RenderPipeline2D`. Create the canvas once and call `Begin` each frame
+to clear its draw list and fit the logical resolution into the drawable.
+Positions start at the top left, with positive Y pointing down.
+
+```cpp
+slop::Canvas2D canvas({428, 340});
+
+// Each frame after polling events and updating input
+canvas.Begin(window.GetDrawableSize());
+canvas.FillRect({16, 16}, {160, 48}, {0.08f, 0.09f, 0.12f, 1});
+canvas.DrawRect({16, 16}, {160, 48}, {1, 1, 1, 0.5f}, 2);
+canvas.DrawSprite(wizard, {24, 24}, {32, 32});
+canvas.DrawLine({64, 40}, {160, 40}, {0, 1, 0, 1}, 4);
+renderer.Render(canvas.GetScene(), canvas.GetCamera());
+```
+
+Sprites and rectangles use the top-left position and size. Outlines
+extend inward. Lines run between two endpoints. The canvas submits
+quads to the existing sprite batch in call order and borrows textures
+through rendering. No entities are required.
+
+With mouse focus, use `canvas.ToCanvas(input.GetMousePosition())` for
+hit testing. It returns an empty optional in the margins or when the
+drawable has zero size. Drawing outside the logical area is not clipped
+to its edges.
+
 ## Sprite animation
 
 The three chests share a `SpriteAnimationLibrary` with two clips, `open`

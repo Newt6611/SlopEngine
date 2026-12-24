@@ -38,6 +38,8 @@ add_library(engine STATIC
     renderer/render_pipeline.h
     renderer/render_pipeline_2d.h
     renderer/render_pipeline_2d.cpp
+    renderer/canvas_2d.h
+    renderer/canvas_2d.cpp
     renderer/sprite_batch.h
     renderer/sprite_batch.cpp
     renderer/forward_render_pipeline.h
