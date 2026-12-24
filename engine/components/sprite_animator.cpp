@@ -8,9 +8,10 @@
 
 namespace slop {
 
-SpriteAnimator::SpriteAnimator(const SpriteAnimationClip& clip) : clip_(&clip) {}
+SpriteAnimator::SpriteAnimator(const SpriteAnimationLibrary& library) : library_(&library) {}
 
-void SpriteAnimator::Play() {
+void SpriteAnimator::Play(std::string_view name) {
+    current_ = &library_->GetEntry(name);
     Stop();
     state_ = State::PLAYING;
     first_frame_pending_ = true;
@@ -42,19 +43,23 @@ void SpriteAnimator::SetSpeed(float speed) {
     speed_ = speed;
 }
 
-void SpriteAnimator::OnFrame(std::size_t index, Callback callback) {
-    if (index >= clip_->Frames.size()) {
-        log::Fatal("Animation frame index {} is out of range", index);
+void SpriteAnimator::OnFrame(std::string_view name, std::size_t index, Callback callback) {
+    const auto& entry = library_->GetEntry(name);
+    if (index >= entry.Clip.Frames.size()) {
+        log::Fatal("Frame index {} is out of range for animation '{}'", index, name);
     }
+    auto& frames = handlers_[&entry].Frames;
     if (callback) {
-        frame_callbacks_[index] = std::make_shared<Callback>(std::move(callback));
+        frames[index] = std::make_shared<Callback>(std::move(callback));
     } else {
-        frame_callbacks_.erase(index);
+        frames.erase(index);
     }
 }
 
-void SpriteAnimator::OnComplete(Callback callback) {
-    on_complete_ = callback ? std::make_shared<Callback>(std::move(callback)) : nullptr;
+void SpriteAnimator::OnComplete(std::string_view name, Callback callback) {
+    const auto& entry = library_->GetEntry(name);
+    handlers_[&entry].Complete =
+        callback ? std::make_shared<Callback>(std::move(callback)) : nullptr;
 }
 
 } // namespace slop

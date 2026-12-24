@@ -20,9 +20,16 @@ void SpriteAnimationSystem::OnUpdate(float delta_time) {
     std::vector<std::shared_ptr<SpriteAnimator::Callback>> pending;
     GetWorld().Each<SpriteAnimator, SpriteRenderer>([&](SpriteAnimator& animator,
                                                         SpriteRenderer& renderer) {
-        const auto& clip = *animator.clip_;
+        if (!animator.current_) {
+            return;
+        }
+        const auto& clip = animator.current_->Clip;
+        const auto handlers = animator.handlers_.find(animator.current_);
         const auto queue_frame = [&] {
-            const auto& callbacks = animator.frame_callbacks_;
+            if (handlers == animator.handlers_.end()) {
+                return;
+            }
+            const auto& callbacks = handlers->second.Frames;
             if (auto it = callbacks.find(animator.frame_); it != callbacks.end()) {
                 pending.push_back(it->second);
             }
@@ -49,8 +56,8 @@ void SpriteAnimationSystem::OnUpdate(float delta_time) {
                 } else {
                     animator.state_ = SpriteAnimator::State::STOPPED;
                     animator.elapsed_ = 0.0;
-                    if (animator.on_complete_) {
-                        pending.push_back(animator.on_complete_);
+                    if (handlers != animator.handlers_.end() && handlers->second.Complete) {
+                        pending.push_back(handlers->second.Complete);
                     }
                     break;
                 }

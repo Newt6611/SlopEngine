@@ -72,7 +72,7 @@ cmake --build build --target example_2d
 
 The example in `examples/2d/main.cpp` displays Kenney's
 [Tiny Dungeon](https://kenney-assets.itch.io/tiny-dungeon) on the left
-and four enlarged regions on the right. The [packed PNG](https://github.com/giobi/sgravoquest-assets/blob/main/tilesets/tiny-dungeon.png)
+and three animated chests above a track on the right. The [packed PNG](https://github.com/giobi/sgravoquest-assets/blob/main/tilesets/tiny-dungeon.png)
 is distributed under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 The 192×176 image contains 12 columns and 11 rows of 16×16 cells.
@@ -153,7 +153,12 @@ while earlier GPU commands still reference it.
 
 ## Sprite animation
 
-The 2D example opens the chest once. Register `SpriteAnimationSystem`
+The three chests share a `SpriteAnimationLibrary` with two clips, `open`
+and `close`. Each animator starts the other clip when one finishes.
+From left to right they play at 0.5×, 1× and 2×. Only the second frame
+of `open` logs a message. The second frame of `close` has no handler.
+
+For a single chest that opens once, register `SpriteAnimationSystem`
 before `RenderSystem` so the renderer sees the new sprite in the same update.
 Each frame pairs a sprite with a positive duration in seconds.
 
@@ -165,29 +170,35 @@ const slop::SpriteAnimationClip open_chest({
     {sheet.GetSprite(8, 7), 0.6},
 });
 
+slop::SpriteAnimationLibrary animations;
+animations.AddClip("open", open_chest);
+
 slop::World world;
 world.AddSystem<slop::SpriteAnimationSystem>();
 world.AddSystem<slop::RenderSystem>();
 auto chest = world.AddEntity();
 chest.AddComponent<slop::Transform>();
 chest.AddComponent<slop::SpriteRenderer>();
-auto& animator = chest.AddComponent<slop::SpriteAnimator>(open_chest);
-animator.OnFrame(1, [] { slop::log::Info("Chest entered its second frame"); });
-animator.OnComplete([] { slop::log::Info("Chest animation finished"); });
-animator.Play();
+auto& animator = chest.AddComponent<slop::SpriteAnimator>(animations);
+animator.OnFrame("open", 1, [] { slop::log::Info("Chest entered its second frame"); });
+animator.OnComplete("open", [] { slop::log::Info("Chest animation finished"); });
+animator.Play("open");
 ```
 
-The sheet owns the sprites and the clip borrows them. Keep both alive
-while animators use them. Multiple entities can share one clip and play
-it independently. Pass `true` as the clip constructor's second argument
-to loop.
+The sheet owns the sprites. The library borrows the clips, and each
+animator borrows the library. Keep all three alive while animators use
+them. Clip names must be nonempty and unique within a library. Pass
+`true` as the clip constructor's second argument to loop.
 
-- `Play()` restarts at frame 0. Its callback runs on the next playing update.
+- Before the first `Play`, the animator leaves the renderer's sprite alone.
+- `Play("open")` starts at frame 0, preserving playback speed. Switching
+  clips interrupts the previous one without firing its completion handler.
+  The new sprite and frame 0 callback take effect on the next animation update.
 - `Pause()` and `Resume()` preserve progress. `SetSpeed(2.0f)` doubles the rate.
 - `Stop()` resets to frame 0 without firing completion. Natural completion
   holds the last frame and calls `OnComplete` once. Loops never complete.
 - `OnFrame` uses zero-based indices. Registering again replaces that handler.
-  Each frame entry queues one notification, even when one update crosses
+  Handlers belong to a single animator and clip name. Each frame entry queues one notification, even when one update crosses
   several frames. Handlers run in order after the animation system finishes
   visiting entities. They observe the resulting playback position, and
   changing playback does not cancel already queued notifications.

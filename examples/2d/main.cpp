@@ -1,5 +1,6 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/assets/sprite_animation_clip.h"
+#include "engine/assets/sprite_animation_library.h"
 #include "engine/assets/sprite_sheet.h"
 #include "engine/camera/camera.h"
 #include "engine/components/sprite_animator.h"
@@ -41,7 +42,7 @@ slop::Entity AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .Title = "Slop Engine | Tiny Dungeon Sprite Sheet",
+            .Title = "Slop Engine | Shared chest animation | 0.5x   1x   2x",
             .Width = 1280,
             .Height = 720,
             .Resizable = true,
@@ -53,11 +54,19 @@ int main(int, char**) {
         const slop::SpriteSheet sheet(*atlas.Texture, 12, 11);
         const slop::Sprite tracks(*atlas.Texture, {144, 80, 48, 48});
         const slop::SpriteAnimationClip open_chest({
-            {sheet.GetSprite(5, 7), 1.0},
-            {sheet.GetSprite(6, 7), 0.15},
-            {sheet.GetSprite(7, 7), 0.25},
-            {sheet.GetSprite(8, 7), 0.6},
+            {sheet.GetSprite(5, 7), 0.6},
+            {sheet.GetSprite(6, 7), 0.2},
+            {sheet.GetSprite(7, 7), 0.2},
+            {sheet.GetSprite(8, 7), 0.4},
         });
+        const slop::SpriteAnimationClip close_chest({
+            {sheet.GetSprite(7, 7), 0.2},
+            {sheet.GetSprite(6, 7), 0.2},
+            {sheet.GetSprite(5, 7), 0.2},
+        });
+        slop::SpriteAnimationLibrary animations;
+        animations.AddClip("open", open_chest);
+        animations.AddClip("close", close_chest);
         assets.UploadPending();
 
         slop::Renderer renderer(*device, *swapchain, assets,
@@ -68,16 +77,28 @@ int main(int, char**) {
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
         AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
-        // Align the three tiles along their bottom edges.
-        const glm::vec2 bottom_center{0.5f, 0.0f};
-        AddSprite(world, sheet.GetSprite(0, 7), {2.5f, 1.5f}, 2.0f, bottom_center);
-        AddSprite(world, sheet.GetSprite(0, 9), {5.0f, 1.5f}, 2.0f, bottom_center);
-        auto chest = AddSprite(world, sheet.GetSprite(5, 7), {7.5f, 1.5f}, 2.0f, bottom_center);
-        auto& animator = chest.AddComponent<slop::SpriteAnimator>(open_chest);
-        animator.OnFrame(1, [] { slop::log::Info("Chest entered its second frame"); });
-        animator.OnComplete([] { slop::log::Info("Chest animation finished"); });
-        animator.Play();
         AddSprite(world, tracks, {5.0f, -1.5f}, 1.5f);
+
+        // Each chest borrows the same library and advances its own clock.
+        const auto add_chest = [&](float x, float speed) {
+            auto chest = AddSprite(world, sheet.GetSprite(5, 7), {x, 1.5f}, 2.0f, {0.5f, 0.0f});
+            auto& animator = chest.AddComponent<slop::SpriteAnimator>(animations);
+            animator.SetSpeed(speed);
+            animator.OnFrame("open", 1, [speed] {
+                slop::log::Info("Chest at {}x entered the second opening frame", speed);
+            });
+            // Capture the entity handle so callbacks can look up the current component.
+            animator.OnComplete("open", [chest]() mutable {
+                chest.GetComponent<slop::SpriteAnimator>().Play("close");
+            });
+            animator.OnComplete("close", [chest]() mutable {
+                chest.GetComponent<slop::SpriteAnimator>().Play("open");
+            });
+            animator.Play("open");
+        };
+        add_chest(2.5f, 0.5f);
+        add_chest(5.0f, 1.0f);
+        add_chest(7.5f, 2.0f);
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});

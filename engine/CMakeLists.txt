@@ -1,6 +1,8 @@
 add_library(engine STATIC
     assets/sprite_animation_clip.h
     assets/sprite_animation_clip.cpp
+    assets/sprite_animation_library.h
+    assets/sprite_animation_library.cpp
     assets/asset_manager.h
     assets/asset_manager.cpp
     assets/shader_compiler.h
