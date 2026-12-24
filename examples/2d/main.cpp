@@ -7,6 +7,7 @@
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
+#include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
@@ -18,6 +19,7 @@
 #include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
 #include "engine/systems/ui_layout_system.h"
+#include "engine/systems/ui_render_system.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
@@ -81,6 +83,7 @@ int main(int, char**) {
         world.AddSystem<slop::SpriteAnimationSystem>();
         world.AddSystem<slop::TransformSystem>();
         world.AddSystem<slop::UILayoutSystem>(canvas);
+        world.AddSystem<slop::UIRenderSystem>(canvas);
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
         AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
@@ -122,10 +125,12 @@ int main(int, char**) {
             .OffsetMax = {128, -24},
         });
         for (int i = 0; i < 4; ++i) {
-            strip.AddChild().AddComponent<slop::Control>(slop::Control{
+            auto cell = strip.AddChild();
+            cell.AddComponent<slop::Control>(slop::Control{
                 .AnchorMin = {i * 0.25f, 0},
                 .AnchorMax = {(i + 1) * 0.25f, 1},
             });
+            cell.AddComponent<slop::UIImage>(&sheet.GetSprite(5 + i, 7));
         }
 
         slop::Timer timer;
@@ -138,14 +143,11 @@ int main(int, char**) {
             canvas.Begin(window.GetDrawableSize());
             world.Update(timer.GetDeltaTime());
 
-            // Screen-space frame strip follows the middle chest, independently of the camera.
+            // Draw the selection outline over the images submitted by UIRenderSystem.
             const auto* current = middle_chest.GetComponent<slop::SpriteRenderer>().Sprite;
-            int column = 5;
             for (auto child : strip.GetChildren()) {
-                const auto& cell = child.GetComponent<slop::Control>();
-                const auto& sprite = sheet.GetSprite(column++, 7);
-                canvas.DrawSprite(sprite, cell.Position, cell.Size);
-                if (&sprite == current) {
+                if (child.GetComponent<slop::UIImage>().Sprite == current) {
+                    const auto& cell = child.GetComponent<slop::Control>();
                     canvas.DrawRect(cell.Position, cell.Size, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
                 }
             }

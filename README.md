@@ -239,16 +239,19 @@ to its edges.
 
 A world sprite needs both `SpriteRenderer` and `Transform`. Without a transform
 the render system skips it. For screen-space sprites, use a `Control` to
-calculate a rectangle and draw the sprite through the canvas.
+calculate a rectangle and a `UIImage` to draw a sprite in it.
 
 ```cpp
 #include "engine/components/control.h"
+#include "engine/components/ui_image.h"
 #include "engine/systems/ui_layout_system.h"
+#include "engine/systems/ui_render_system.h"
 
-// The canvas must outlive the layout system.
+// The canvas must outlive both UI systems.
 slop::Canvas2D canvas({1280, 720});
 slop::World world;
 world.AddSystem<slop::UILayoutSystem>(canvas);
+world.AddSystem<slop::UIRenderSystem>(canvas);
 auto icon = world.AddEntity();
 icon.AddComponent<slop::Control>(slop::Control{
     .AnchorMin = {1, 0},
@@ -256,12 +259,12 @@ icon.AddComponent<slop::Control>(slop::Control{
     .OffsetMin = {-80, 16},
     .OffsetMax = {-16, 80},
 });
+icon.AddComponent<slop::UIImage>(&sprite);
 
 // Each frame
 canvas.Begin(window.GetDrawableSize());
 world.Update(delta_time);
-const auto& rect = icon.GetComponent<slop::Control>();
-canvas.DrawSprite(sprite, rect.Position, rect.Size);
+renderer.Render(scene, camera, canvas);
 ```
 
 The icon is 64 × 64 logical units with a 16-unit margin at the top right.
@@ -270,6 +273,13 @@ offset. Anchors run from (0, 0) at the top left to (1, 1) at the bottom right.
 Matching anchors keep a fixed size. The default corners stretch to fill the
 nearest ancestor control or the logical canvas. Resizing the window scales
 the canvas and preserves its logical dimensions. Layout alone draws nothing.
+
+`UIRenderSystem` appends images to the canvas after layout. The sprite
+must stay alive while the component uses it. Set `UIImage::Color` to tint
+the sprite, or leave `Sprite` null to draw a solid rectangle. Images without
+a `Control` are skipped. Parents draw before their children, and sibling
+subtrees draw in attachment order. Use a common root when order matters.
+Manual canvas commands after `world.Update()` draw on top.
 
 ### Canvas text
 
