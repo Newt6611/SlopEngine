@@ -3,10 +3,8 @@
 #include "engine/components/control.h"
 #include "engine/components/label.h"
 #include "engine/components/ui_image.h"
-#include "engine/ecs/world.h"
 #include "engine/renderer/canvas_2d.h"
-
-#include <vector>
+#include "engine/systems/ui_traversal.h"
 
 namespace slop {
 
@@ -45,23 +43,8 @@ void DrawControl(Canvas2D& canvas, const Entity& entity, const Control& rect) {
 } // namespace
 
 void UIRenderSystem::OnUpdate(float) {
-    std::vector<Entity> pending;
-    GetWorld().EachEntity([&](Entity root) {
-        if (root.GetParent()) {
-            return;
-        }
-        pending.push_back(root);
-        while (!pending.empty()) {
-            const auto entity = pending.back();
-            pending.pop_back();
-            if (entity.HasComponent<Control>()) {
-                DrawControl(canvas_, entity, entity.GetComponent<Control>());
-            }
-
-            // Reverse the push order so siblings paint in attachment order over their parent.
-            const auto children = entity.GetChildren();
-            pending.insert(pending.end(), children.rbegin(), children.rend());
-        }
+    detail::ForEachControlInPaintOrder(GetWorld(), [&](Entity entity, const Control& rect) {
+        DrawControl(canvas_, entity, rect);
     });
 }
 

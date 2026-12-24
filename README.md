@@ -185,7 +185,8 @@ swapchain blends encoded colors, so overlaps can appear darker.
 16-bit index buffer once. Each quad repeats the pattern `0 1 2 2 3 0` with
 a base of four more vertices. The example draws the five scene sprites with
 `DrawIndexed(30)`. A second pass draws the four-frame strip and its
-highlight with `DrawIndexed(48)`. The outline follows the middle chest.
+highlight with `DrawIndexed(48)` when idle. The outline follows the middle chest.
+Hover adds one tinted quad. Click the strip to pause or resume that chest.
 
 Each vertex buffer holds up to 10,000 sprites. All copies are recorded
 before the render pass. A frame with 25,000 sprites sharing one texture
@@ -280,6 +281,38 @@ the sprite, or leave `Sprite` null to draw a solid rectangle. Images without
 a `Control` are skipped. Parents draw before their children, and sibling
 subtrees draw in attachment order. Use a common root when order matters.
 Manual canvas commands after `world.Update()` draw on top.
+
+### Buttons
+
+Include `engine/components/button.h` and `engine/systems/ui_input_system.h`.
+Register input after layout and before UI rendering. The canvas and input
+must outlive the systems.
+
+```cpp
+world.AddSystem<slop::UILayoutSystem>(canvas);
+world.AddSystem<slop::UIInputSystem>(canvas, input);
+world.AddSystem<slop::UIRenderSystem>(canvas);
+
+auto play = world.AddEntity();
+play.AddComponent<slop::Control>(slop::Control{
+    .AnchorMax = {0, 0}, .OffsetMin = {16, 16}, .OffsetMax = {176, 64}});
+play.AddComponent<slop::UIImage>();
+play.AddComponent<slop::Button>().OnClick([] { StartGame(); });
+
+// Each frame after polling window events
+input.Update();
+canvas.Begin(window.GetDrawableSize());
+world.Update(delta_time);
+```
+
+A button uses its control rectangle. Images and labels without buttons
+let clicks through. The last button in paint order wins, including disabled
+buttons, which block clicks without activating. Use a common parent to set
+sibling priority. `Hovered` tracks the current hit. `Pressed`, `Released`
+and `Clicked` last one update. `Down` stays on the original button during a drag.
+Releasing over that same button fires `OnClick` once. Losing mouse focus or
+disabling the button cancels the press. Registering another handler replaces
+the old one. Pass `{}` to clear it.
 
 ### UI labels
 

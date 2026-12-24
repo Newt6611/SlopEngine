@@ -3,6 +3,7 @@
 #include "engine/assets/sprite_animation_library.h"
 #include "engine/assets/sprite_sheet.h"
 #include "engine/camera/camera.h"
+#include "engine/components/button.h"
 #include "engine/components/control.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
@@ -11,6 +12,7 @@
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
+#include "engine/input/sdl_input.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/renderer.h"
@@ -18,6 +20,7 @@
 #include "engine/systems/render_system.h"
 #include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
+#include "engine/systems/ui_input_system.h"
 #include "engine/systems/ui_layout_system.h"
 #include "engine/systems/ui_render_system.h"
 #include "engine/window/sdl_window.h"
@@ -53,6 +56,7 @@ int main(int, char**) {
             .Height = 720,
             .Resizable = true,
         });
+        slop::SDLInput input(window);
         auto device = slop::CreateDevice(slop::Backend::SDL);
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
@@ -83,6 +87,7 @@ int main(int, char**) {
         world.AddSystem<slop::SpriteAnimationSystem>();
         world.AddSystem<slop::TransformSystem>();
         world.AddSystem<slop::UILayoutSystem>(canvas);
+        world.AddSystem<slop::UIInputSystem>(canvas, input);
         world.AddSystem<slop::UIRenderSystem>(canvas);
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
@@ -109,7 +114,7 @@ int main(int, char**) {
             return chest;
         };
         add_chest(2.5f, 0.5f);
-        const auto middle_chest = add_chest(5.0f, 1.0f);
+        auto middle_chest = add_chest(5.0f, 1.0f);
         add_chest(7.5f, 2.0f);
 
         slop::Camera camera;
@@ -123,6 +128,14 @@ int main(int, char**) {
             .AnchorMax = {0.5f, 1.0f},
             .OffsetMin = {-128, -88},
             .OffsetMax = {128, -24},
+        });
+        strip.AddComponent<slop::Button>().OnClick([middle_chest]() mutable {
+            auto& animator = middle_chest.GetComponent<slop::SpriteAnimator>();
+            if (animator.IsPlaying()) {
+                animator.Pause();
+            } else {
+                animator.Resume();
+            }
         });
         for (int i = 0; i < 4; ++i) {
             auto cell = strip.AddChild();
@@ -139,9 +152,16 @@ int main(int, char**) {
             if (window.ShouldClose()) {
                 break;
             }
+            input.Update();
             timer.Tick();
             canvas.Begin(window.GetDrawableSize());
             world.Update(timer.GetDeltaTime());
+
+            const auto& button = strip.GetComponent<slop::Button>();
+            if (button.Hovered) {
+                const auto& rect = strip.GetComponent<slop::Control>();
+                canvas.FillRect(rect.Position, rect.Size, {1, 1, 1, button.Down ? 0.25f : 0.1f});
+            }
 
             // Draw the selection outline over the images submitted by UIRenderSystem.
             const auto* current = middle_chest.GetComponent<slop::SpriteRenderer>().Sprite;
