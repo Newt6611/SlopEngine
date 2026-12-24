@@ -32,9 +32,18 @@ SDLWindow::~SDLWindow() {
 }
 
 void SDLWindow::PollEvents() {
+    input_events_.clear();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            input_events_.push_back(event);
+            break;
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             should_close_ = true;
@@ -45,6 +54,12 @@ void SDLWindow::PollEvents() {
             break;
         }
     }
+}
+
+glm::ivec2 SDLWindow::GetDrawableSize() const {
+    glm::ivec2 size{};
+    SDL_GetWindowSizeInPixels(window_, &size.x, &size.y);
+    return size;
 }
 
 bool SDLWindow::ShouldClose() const { return should_close_; }

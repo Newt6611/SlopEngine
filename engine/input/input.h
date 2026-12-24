@@ -4,15 +4,23 @@
 
 namespace slop {
 
-enum class Key { W, A, S, D, Q, E, R, L };
+enum class Key { W, A, S, D, Q, E, R, L, ENTER, ESCAPE };
 enum class MouseButton { LEFT, MIDDLE, RIGHT };
 
 class Input {
 public:
     virtual ~Input() = default;
 
+    // Down is held state. Pressed and Released can both be true for a quick tap.
     [[nodiscard]] virtual bool GetKeyDown(Key key) const = 0;
+    [[nodiscard]] virtual bool GetKeyPressed(Key key) const = 0;
+    [[nodiscard]] virtual bool GetKeyReleased(Key key) const = 0;
     [[nodiscard]] virtual bool GetMouseButtonDown(MouseButton button) const = 0;
+    [[nodiscard]] virtual bool GetMouseButtonPressed(MouseButton button) const = 0;
+    [[nodiscard]] virtual bool GetMouseButtonReleased(MouseButton button) const = 0;
+    // Drawable pixels from the top left, with positive Y pointing down.
+    [[nodiscard]] virtual glm::vec2 GetMousePosition() const = 0;
+    [[nodiscard]] virtual bool HasMouseFocus() const = 0;
     [[nodiscard]] virtual glm::vec2 GetMouseDelta() const = 0;
     [[nodiscard]] virtual bool IsMouseCaptured() const = 0;
     virtual void SetMouseCapture(bool enabled) = 0;

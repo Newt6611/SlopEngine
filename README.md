@@ -30,6 +30,20 @@ This preview uses the same lighting shader as the free camera.
 Release the right mouse button to free the cursor. Keyboard movement works
 whenever the sandbox has focus.
 
+## Frame input
+
+Call `window.PollEvents()` and then `input.Update()` once per frame.
+`GetKeyDown` and `GetMouseButtonDown` report held state. Use
+`GetKeyPressed` / `GetKeyReleased` and `GetMouseButtonPressed` /
+`GetMouseButtonReleased` for transitions. A quick tap can report both
+in the same frame. Key repeats do not count as new presses. Losing
+keyboard focus clears transitions and releases relative mouse capture.
+
+When `HasMouseFocus()` is true, `GetMousePosition()` returns drawable
+pixels from the top left, with Y increasing downward. Use the same units
+from `SDLWindow::GetDrawableSize()` for hit testing on high-DPI displays.
+Use `GetMouseDelta()` for relative camera controls.
+
 ## Build and run
 
 Use CMake 3.24 or newer and a C++23 compiler. Git pins the eight library

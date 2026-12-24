@@ -4,6 +4,7 @@
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
 
@@ -12,31 +13,101 @@
 
 namespace slop {
 
+namespace {
+
+SDL_Scancode Scancode(Key key) {
+    constexpr std::array codes{
+        SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,      SDL_SCANCODE_Q,
+        SDL_SCANCODE_E, SDL_SCANCODE_R, SDL_SCANCODE_L, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE};
+    return codes.at(std::to_underlying(key));
+}
+
+std::uint32_t ButtonMask(MouseButton button) {
+    constexpr std::array masks{SDL_BUTTON_LMASK, SDL_BUTTON_MMASK, SDL_BUTTON_RMASK};
+    return masks.at(std::to_underlying(button));
+}
+
+} // namespace
+
 SDLInput::~SDLInput() { SetMouseCapture(false); }
 
 void SDLInput::Update() {
-    // SDL consumes relative motion on read. Share one sample across the frame.
-    const auto buttons = SDL_GetRelativeMouseState(&mouse_delta_.x, &mouse_delta_.y);
+    const auto clear_edges = [&] {
+        keys_pressed_.reset();
+        keys_released_.reset();
+        buttons_pressed_ = 0;
+        buttons_released_ = 0;
+    };
+    clear_edges();
+    auto* window = window_.GetNativeWindow();
     const bool had_focus = focused_;
-    focused_ = SDL_GetKeyboardFocus() == window_.GetNativeWindow();
-    buttons_ = focused_ ? buttons : 0;
-    if (!focused_ || !had_focus) {
+    focused_ = SDL_GetKeyboardFocus() == window;
+    bool lost_focus = false;
+    for (const auto& event : window_.input_events_) {
+        switch (event.type) {
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            lost_focus = true;
+            focused_ = false;
+            clear_edges();
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            focused_ = true;
+            break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            if (focused_ && !event.key.repeat) {
+                auto& edges = event.type == SDL_EVENT_KEY_DOWN ? keys_pressed_ : keys_released_;
+                edges.set(event.key.scancode);
+            }
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (focused_ && event.button.button >= SDL_BUTTON_LEFT &&
+                event.button.button <= SDL_BUTTON_RIGHT) {
+                auto& edges = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? buttons_pressed_
+                                                                        : buttons_released_;
+                edges |= SDL_BUTTON_MASK(event.button.button);
+            }
+            break;
+        }
+    }
+
+    // SDL consumes relative motion on read. Share one sample across the frame.
+    SDL_GetRelativeMouseState(&mouse_delta_.x, &mouse_delta_.y);
+    if (!focused_ || !had_focus || lost_focus) {
         mouse_delta_ = {};
     }
-    if (!focused_) {
+    if (!focused_ || lost_focus) {
         SetMouseCapture(false);
     }
+
+    glm::vec2 cursor{};
+    const auto buttons = SDL_GetMouseState(&cursor.x, &cursor.y);
+    buttons_ = focused_ ? buttons : 0;
+    const glm::vec2 logical{window_.GetWidth(), window_.GetHeight()};
+    const glm::vec2 drawable = window_.GetDrawableSize();
+    mouse_focus_ = focused_ && SDL_GetMouseFocus() == window && !IsMouseCaptured() &&
+                   logical.x > 0 && logical.y > 0 && drawable.x > 0 && drawable.y > 0;
+    mouse_position_ = mouse_focus_ ? cursor * (drawable / logical) : glm::vec2{};
 }
 
 bool SDLInput::GetKeyDown(Key key) const {
-    constexpr std::array scancodes{SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,
-                                   SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R, SDL_SCANCODE_L};
-    return focused_ && SDL_GetKeyboardState(nullptr)[scancodes.at(std::to_underlying(key))];
+    return focused_ && SDL_GetKeyboardState(nullptr)[Scancode(key)];
 }
 
+bool SDLInput::GetKeyPressed(Key key) const { return keys_pressed_.test(Scancode(key)); }
+bool SDLInput::GetKeyReleased(Key key) const { return keys_released_.test(Scancode(key)); }
+
 bool SDLInput::GetMouseButtonDown(MouseButton button) const {
-    constexpr std::array masks{SDL_BUTTON_LMASK, SDL_BUTTON_MMASK, SDL_BUTTON_RMASK};
-    return (buttons_ & masks.at(std::to_underlying(button))) != 0;
+    return (buttons_ & ButtonMask(button)) != 0;
+}
+
+bool SDLInput::GetMouseButtonPressed(MouseButton button) const {
+    return (buttons_pressed_ & ButtonMask(button)) != 0;
+}
+
+bool SDLInput::GetMouseButtonReleased(MouseButton button) const {
+    return (buttons_released_ & ButtonMask(button)) != 0;
 }
 
 bool SDLInput::IsMouseCaptured() const {
