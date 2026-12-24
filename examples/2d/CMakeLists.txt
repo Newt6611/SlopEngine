@@ -4,7 +4,7 @@ configure_example(example_2d sprite.slang)
 add_custom_target(example_2d_textures
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:example_2d>/textures"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${PROJECT_SOURCE_DIR}/sandbox/textures/checker.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/textures/tiny_dungeon.png"
         "$<TARGET_FILE_DIR:example_2d>/textures"
     VERBATIM
 )

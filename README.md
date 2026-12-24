@@ -70,33 +70,38 @@ cmake --build build --target example_2d
 ./build/examples/2d/example_2d
 ```
 
-The example in `examples/2d/main.cpp` draws 55 rotating tiles with an
-orthographic camera. Each entity has a `Transform` and a `SpriteRenderer`.
-Solid and textured tiles alternate. The textured tiles show the full
-8×8 checker in the center and its top-left 4×4 and 2×2 regions farther out.
+The example in `examples/2d/main.cpp` displays Kenney's
+[Tiny Dungeon](https://kenney-assets.itch.io/tiny-dungeon) on the left
+and four enlarged regions on the right. The [packed PNG](https://github.com/giobi/sgravoquest-assets/blob/main/tilesets/tiny-dungeon.png)
+is distributed under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+The 192×176 image contains 12 columns and 11 rows of 16×16 cells.
+`GetSprite(column, row)` counts from (0, 0) at the top left.
 
 ```cpp
-const auto& checker = assets.LoadSprite("textures/checker.png");
+const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");
+const slop::SpriteSheet sheet(*atlas.Texture, 12, 11);
+const auto& wizard = sheet.GetSprite(0, 7);
+const auto& slime = sheet.GetSprite(0, 9);
+const auto& chest = sheet.GetSprite(5, 7);
+const slop::Sprite tracks(*atlas.Texture, {144, 80, 48, 48});
 assets.UploadPending();
 
 auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
-renderer.Sprite = &checker;
-renderer.Size = {0.96f, 0.96f};
-renderer.Color.a = 0.65f;
+renderer.Sprite = &wizard;
+renderer.Size = {128, 128};
 ```
 
-`LoadSprite` caches a full-image sprite and shares its texture with
-`LoadTexture`. The asset manager owns both. A renderer borrows its sprite,
-so keep the manager and any custom sprites alive while entities use them.
+The tracks span three columns and three rows starting at cell (9, 5).
+The pixel rectangle `{X, Y, Width, Height}` selects all nine cells as one
+sprite. X increases to the right and Y increases downward. A rectangle
+must fit inside the texture and have positive dimensions. For a regular
+grid, the column and row counts must divide the image dimensions evenly.
 
-A sprite selects a region of a texture. UVs run from (0, 0) at the top left
-to (1, 1) at the bottom right. For example, this sprite uses the top-left
-quarter of the checker without another upload.
-
-```cpp
-const slop::Sprite cropped{.Texture = checker.Texture, .UVMax = {0.5f, 0.5f}};
-renderer.Sprite = &cropped;
-```
+`LoadSprite` caches the full image and shares its texture with `LoadTexture`.
+The sheet owns the individual cells. Keep the manager, sheet and custom
+sprites alive while renderers use them. All five sprites share one texture
+slot and one upload.
 
 `Size` controls the quad in local units. The shader multiplies the sampled
 color by `Color` in linear space. Leave `renderer.Sprite` null for a solid tile.
@@ -119,8 +124,8 @@ swapchain blends encoded colors, so overlaps can appear darker.
 `RenderSystem` collects the sprites into `RenderScene::Sprites`.
 `SpriteBatch::Init()` reserves space for 10,000 quads and uploads a shared
 16-bit index buffer once. Each quad repeats the pattern `0 1 2 2 3 0` with
-a base of four more vertices. The example transforms 220 vertices on the
-CPU, uploads just those vertices and issues one `DrawIndexed(330)`.
+a base of four more vertices. The example transforms 20 vertices on the
+CPU, uploads just those vertices and issues one `DrawIndexed(30)`.
 
 Each vertex buffer holds up to 10,000 sprites. All copies are recorded
 before the render pass. A frame with 25,000 sprites sharing one texture

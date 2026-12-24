@@ -55,7 +55,7 @@ const Texture& AssetManager::LoadTexture(const std::filesystem::path& path) {
 
 const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path) {
     const auto& texture = LoadTexture(path);
-    return sprites_.try_emplace(&texture, Sprite{.Texture = &texture}).first->second;
+    return sprites_.try_emplace(&texture, texture).first->second;
 }
 
 void AssetManager::UploadPending() {

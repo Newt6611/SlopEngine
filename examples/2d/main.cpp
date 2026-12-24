@@ -1,4 +1,5 @@
 #include "engine/assets/asset_manager.h"
+#include "engine/assets/sprite_sheet.h"
 #include "engine/camera/camera.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
@@ -14,41 +15,18 @@
 #include <SDL3/SDL_main.h>
 
 #include <chrono>
-#include <cmath>
 #include <exception>
 #include <memory>
 #include <thread>
 
 namespace {
 
-void CreateSprites(slop::World& world, const slop::Sprite& checker, const slop::Sprite& half,
-                   const slop::Sprite& quarter) {
-    const glm::vec4 mint{0.05f, 0.92f, 0.72f, 1.0f};
-    const glm::vec4 violet{0.40f, 0.18f, 1.0f, 1.0f};
-    const glm::vec4 coral{1.0f, 0.22f, 0.12f, 1.0f};
-
-    for (int y = -2; y <= 2; ++y) {
-        for (int x = -5; x <= 5; ++x) {
-            auto tile = world.AddEntity();
-            tile.AddComponent<slop::Transform>().Position = {x, y, 0.0f};
-            auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
-            renderer.Size = {0.96f, 0.96f};
-            // Alternate solid tiles with three regions of the same texture.
-            if ((x + y) % 2 == 0) {
-                const int column = std::abs(x);
-                renderer.Sprite = &checker;
-                if (column >= 4) {
-                    renderer.Sprite = &quarter;
-                } else if (column >= 2) {
-                    renderer.Sprite = &half;
-                }
-            }
-
-            const float t = (x + 0.5f * y) / 6.0f;
-            renderer.Color = t < 0 ? glm::mix(violet, mint, -t) : glm::mix(violet, coral, t);
-            renderer.Color.a = 0.65f;
-        }
-    }
+void AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position, glm::vec2 size) {
+    auto entity = world.AddEntity();
+    entity.AddComponent<slop::Transform>().Position = {position, 0.0f};
+    auto& renderer = entity.AddComponent<slop::SpriteRenderer>();
+    renderer.Sprite = &sprite;
+    renderer.Size = size;
 }
 
 } // namespace
@@ -56,7 +34,7 @@ void CreateSprites(slop::World& world, const slop::Sprite& checker, const slop::
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .Title = "Slop Engine | 2D Sprite Batch",
+            .Title = "Slop Engine | Tiny Dungeon Sprite Sheet",
             .Width = 1280,
             .Height = 720,
             .Resizable = true,
@@ -64,9 +42,9 @@ int main(int, char**) {
         auto device = slop::CreateDevice(slop::Backend::SDL);
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
-        const auto& checker = assets.LoadSprite("textures/checker.png");
-        const slop::Sprite half{.Texture = checker.Texture, .UVMax = {0.5f, 0.5f}};
-        const slop::Sprite quarter{.Texture = checker.Texture, .UVMax = {0.25f, 0.25f}};
+        const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");
+        const slop::SpriteSheet sheet(*atlas.Texture, 12, 11);
+        const slop::Sprite tracks(*atlas.Texture, {144, 80, 48, 48});
         assets.UploadPending();
 
         slop::Renderer renderer(*device, *swapchain, assets,
@@ -74,28 +52,24 @@ int main(int, char**) {
 
         slop::World world;
         auto& rendering = world.AddSystem<slop::RenderSystem>();
-        CreateSprites(world, checker, half, quarter);
+        // Show the source sheet beside enlarged selections from the same texture.
+        AddSprite(world, atlas, {-272, 0}, {576, 528});
+        AddSprite(world, sheet.GetSprite(0, 7), {160, 160}, {128, 128});
+        AddSprite(world, sheet.GetSprite(0, 9), {320, 160}, {128, 128});
+        AddSprite(world, sheet.GetSprite(5, 7), {480, 160}, {128, 128});
+        AddSprite(world, tracks, {320, -96}, {288, 288});
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});
-        camera.SetOrthographic(7.5f, 0.1f, 100.0f);
+        camera.SetOrthographic(720.0f, 0.1f, 100.0f);
 
         slop::Timer timer;
-        float time = 0.0f;
         while (true) {
             window.PollEvents();
             if (window.ShouldClose()) {
                 break;
             }
             timer.Tick();
-            time += timer.GetDeltaTime();
-            world.Each<slop::Transform, const slop::SpriteRenderer>(
-                [&](slop::Transform& transform, const slop::SpriteRenderer&) {
-                    const auto& p = transform.Position;
-                    const float angle = 0.78f * std::sin(2.0f * time - 0.45f * p.x + 0.3f * p.y);
-                    transform.Rotation = glm::angleAxis(angle, glm::vec3{0, 0, 1});
-                });
-
             world.Update(timer.GetDeltaTime());
             renderer.Render(rendering.GetScene(), camera);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
