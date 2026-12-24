@@ -1,6 +1,8 @@
 add_library(engine STATIC
     assets/asset_manager.h
     assets/asset_manager.cpp
+    assets/shader_compiler.h
+    assets/shader_compiler.cpp
     core/logger.h
     core/logger.cpp
     core/timer.h
@@ -85,5 +87,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE SDL3::SDL3-static stb_image cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE slang SDL3::SDL3-static stb_image cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

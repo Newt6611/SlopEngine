@@ -1,15 +1,13 @@
 #include "engine/assets/asset_manager.h"
 
+#include "engine/assets/shader_compiler.h"
 #include "engine/core/logger.h"
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/upload_batch.h"
-#include "engine/rhi/device.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_iostream.h>
 
-#include <span>
 #include <utility>
 
 namespace slop {
@@ -21,6 +19,8 @@ AssetManager::AssetManager(Device& device) : device_(device) {
     }
     base_path_ = base;
 }
+
+AssetManager::~AssetManager() = default;
 
 const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
     const auto key = (base_path_ / path).lexically_normal();
@@ -54,35 +54,13 @@ const Shader& AssetManager::LoadShader(const std::string& name, ShaderStage stag
         return *it->second;
     }
 
-    ShaderFormat format;
-    const char* extension;
-    if (device_.SupportsShaderFormat(ShaderFormat::MSL)) {
-        format = ShaderFormat::MSL;
-        extension = "msl";
-    } else if (device_.SupportsShaderFormat(ShaderFormat::DXIL)) {
-        format = ShaderFormat::DXIL;
-        extension = "dxil";
-    } else if (device_.SupportsShaderFormat(ShaderFormat::SPIRV)) {
-        format = ShaderFormat::SPIRV;
-        extension = "spv";
-    } else {
-        log::Fatal("No supported shader format for {}", name);
+    if (!compiler_) {
+        compiler_ = std::make_unique<ShaderCompiler>(device_);
     }
-
-    const bool vertex = stage == ShaderStage::VERTEX;
-    const auto filename = name + (vertex ? ".vert." : ".frag.") + extension;
-    const auto path = (base_path_ / "shaders" / filename).string();
-    std::size_t size = 0;
-    std::unique_ptr<void, decltype(&SDL_free)> file(SDL_LoadFile(path.c_str(), &size), SDL_free);
-    if (!file) {
-        log::Fatal("Cannot load {}: {}", path, SDL_GetError());
-    }
-
-    const std::span code(static_cast<const std::uint8_t*>(file.get()), size);
-    auto shader = device_.CreateShader(stage, format, code, vertex ? "VertexMain" : "FragmentMain",
-                                       resources);
+    const auto path = base_path_ / "shaders" / (name + ".slang");
+    auto shader = compiler_->Compile(path, stage, resources);
     if (!shader) {
-        log::Fatal("Cannot create shader from {}", path);
+        log::Fatal("Cannot create shader from {}", path.string());
     }
     return *shaders_.emplace(std::move(key), std::move(shader)).first->second;
 }

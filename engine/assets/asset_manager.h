@@ -15,10 +15,12 @@
 namespace slop {
 
 class Device;
+class ShaderCompiler;
 
 class AssetManager final {
 public:
     explicit AssetManager(Device& device);
+    ~AssetManager();
 
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
@@ -49,6 +51,7 @@ private:
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
     std::vector<PendingUpload> pending_;
+    std::unique_ptr<ShaderCompiler> compiler_;
     std::map<ShaderKey, std::unique_ptr<Shader>> shaders_;
 };
 

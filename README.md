@@ -32,12 +32,12 @@ whenever the sandbox has focus.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the seven library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the eight library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 EnTT 3.16.0 stores entities and components, GLM 1.0.3 supplies math headers,
 stb supplies `stb_image.h` 2.34, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
-spdlog 1.17.0 provides console logging.
+spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
 For an existing checkout, run the following from the project root after
@@ -47,11 +47,10 @@ pulling changes to the pinned revisions.
 git submodule update --init --recursive
 ```
 
-Install [DXC](https://github.com/microsoft/DirectXShaderCompiler) with SPIR-V
-support. macOS also requires [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross).
-CMake searches PATH and the Vulkan SDK bin directory for `dxc` and
-`spirv-cross`. For a custom installation, pass `-Ddxc_executable=/path/to/dxc`
-and, on macOS, `-Dspirv_cross_executable=/path/to/spirv-cross` at configure time.
+CMake builds the Slang compiler library from the pinned submodule. The first
+build takes longer because it builds the compiler itself. No separate
+shader CLI is required. On Windows, Slang also fetches the DXC libraries
+for Direct3D 12.
 
 Run these commands from the project root.
 
@@ -261,7 +260,7 @@ Each instance of a mesh uses the same primitive materials. The renderer
 pushes view-projection once per frame into vertex uniform slot 0. Slots 1
 and 2 hold matching model and normal matrices for up to 64 instances
 per batch. Each array uses up to 4 KiB. C++ and
-HLSL share this limit in `engine/renderer/shaders/mesh_limits.h`. A larger group
+Slang share this limit in `engine/renderer/shaders/mesh_limits.h`. A larger group
 continues in another batch, with instance IDs starting at zero again.
 
 The vertex shader uses `SV_InstanceID` to select a transform. Both rings
@@ -331,12 +330,12 @@ covers 10 × 10 world units regardless of the window size. Holding L uses
 the window aspect ratio for the color preview only.
 
 The shadow pipeline has zero color targets. SDL requires a fragment shader,
-so `shadow.hlsl` supplies an empty one. Depth testing keeps the closest
+so `shadow.slang` supplies an empty one. Depth testing keeps the closest
 surface at each texel. The pass clears depth to 1 and stores the result for
 the main pass. The main pass binds the shadow map at fragment sampler
 slot 1, leaving slot 0 for the material's base color.
 
-In `mesh.hlsl`, `SunVisibility` projects each world position using the
+In `mesh.slang`, `SunVisibility` projects each world position using the
 same light matrix as the depth pass. It flips Y when mapping to texture
 coordinates. A 3×3 percentage-closer filter (PCF) compares the projected
 depth with nine shadow texels and averages the visibility results.
@@ -348,9 +347,15 @@ treated as lit. Samples at the edge clamp to the nearest border texel.
 
 ## Mesh shaders
 
-CMake compiles `VertexMain` and `FragmentMain` separately for both
-`mesh.hlsl` and `shadow.hlsl` in `engine/renderer/shaders/`. Rebuild after edits.
-The generated stages go under `shaders/` beside the executable.
+Edit `mesh.slang` and `shadow.slang` in `engine/renderer/shaders/`. Build
+again to copy them and the shared `mesh_limits.h` into `shaders/` beside the
+executable. Restart the sandbox to pick up changes.
+
+On the first request for each shader, `AssetManager` calls the Slang C++ API.
+The compiler session shares the parsed module between `VertexMain` and
+`FragmentMain`. Each stage is linked separately and passed directly to the
+GPU device in memory. Shader errors appear in the application log at load time.
+
 Include `engine/assets/asset_manager.h` to load a shader inside a pipeline.
 
 ```cpp
@@ -363,15 +368,14 @@ shader immediately, so no `UploadPending()` call is needed. Pipelines share
 the cached shader when the name, stage, uniform buffer count and sampler
 count match. Each pipeline still builds its own graphics state.
 
-| Backend | Build steps | File |
-| --- | --- | --- |
-| Vulkan | DXC to SPIR-V | `.spv` |
-| Direct3D 12 on Windows | DXC to DXIL | `.dxil` |
-| Metal on macOS | DXC to SPIR-V, then SPIRV-Cross to MSL | `.msl` |
+| Backend | In-memory output |
+| --- | --- |
+| Vulkan | SPIR-V 1.3 |
+| Direct3D 12 on Windows | DXIL via the DXC library |
+| Metal on macOS | Metal Shading Language source |
 
-The Metal driver compiles the generated MSL source when the shader is
-created. DXC and SPIRV-Cross are only needed at build time. Keep the
-generated shader directory with the executable when moving it.
+Keep the Slang shared library accessible to the executable along with the
+shader sources. Windows builds copy the required DLLs beside the sandbox.
 
 ## Device and resource ownership
 

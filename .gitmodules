@@ -19,3 +19,7 @@
 [submodule "submodule/entt"]
 	path = submodule/entt
 	url = https://github.com/skypjack/entt.git
+[submodule "submodule/slang"]
+	path = submodule/slang
+	url = https://github.com/shader-slang/slang.git
+	shallow = true

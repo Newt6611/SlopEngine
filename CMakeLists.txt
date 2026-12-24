@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES C CXX)
 
-foreach(dependency IN ITEMS sdl/CMakeLists.txt glm/CMakeLists.txt entt/CMakeLists.txt stb/stb_image.h cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt)
+foreach(dependency IN ITEMS
+        sdl/CMakeLists.txt glm/CMakeLists.txt entt/CMakeLists.txt stb/stb_image.h
+        cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
+        slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
         message(FATAL_ERROR "Missing submodule/${dependency}. Run git submodule update --init --recursive")
     endif()
@@ -30,6 +33,25 @@ add_library(mikktspace STATIC submodule/mikktspace/mikktspace.c)
 target_include_directories(mikktspace SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/submodule/mikktspace")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Build the Slang compiler library without the CLI, sample apps or download-only tools.
+set(SLANG_SLANG_LLVM_FLAVOR DISABLE CACHE STRING "")
+set(SLANG_EXCLUDE_TINT ON)
+if(NOT WIN32)
+    set(SLANG_ENABLE_DXIL OFF)
+endif()
+set(SLANG_ENABLE_GFX OFF)
+set(SLANG_ENABLE_SLANG_RHI OFF)
+set(SLANG_ENABLE_SLANG_GLSLANG OFF)
+set(SLANG_ENABLE_SLANGC OFF)
+set(SLANG_ENABLE_SLANGI OFF)
+set(SLANG_ENABLE_SLANGRT OFF)
+set(SLANG_ENABLE_REPLAYER OFF)
+set(SLANG_ENABLE_SLANGD OFF)
+set(SLANG_ENABLE_TESTS OFF)
+set(SLANG_ENABLE_EXAMPLES OFF)
+add_subdirectory(submodule/slang EXCLUDE_FROM_ALL)
+set_target_properties(slang-dispatcher PROPERTIES EXCLUDE_FROM_ALL ON)
 
 add_subdirectory(engine)
 add_subdirectory(sandbox)

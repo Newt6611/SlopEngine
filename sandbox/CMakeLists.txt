@@ -5,11 +5,6 @@ add_executable(sandbox
 )
 target_link_libraries(sandbox PRIVATE engine SDL3::SDL3-static)
 
-find_program(dxc_executable NAMES dxc HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
-if(APPLE)
-    find_program(spirv_cross_executable NAMES spirv-cross HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
-endif()
-
 set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
     set(output_dir "${output_dir}/$<CONFIG>")
@@ -37,47 +32,27 @@ add_custom_command(
 add_custom_target(sandbox_model DEPENDS ${model_outputs})
 add_dependencies(sandbox sandbox_model)
 
-function(CompileShader name stage profile entry_point)
-    set(source "${shader_source_dir}/${name}.hlsl")
-    set(output "${shader_dir}/${name}.${stage}")
+set(shader_sources
+    "${shader_source_dir}/mesh.slang"
+    "${shader_source_dir}/shadow.slang"
+    "${shader_source_dir}/mesh_limits.h"
+)
+add_custom_target(sandbox_shaders
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shader_sources} "${shader_dir}"
+    SOURCES ${shader_sources}
+    VERBATIM
+)
+add_dependencies(sandbox sandbox_shaders)
 
-    # Vulkan consumes SPIR-V directly. On Metal it is the input to SPIRV-Cross.
-    add_custom_command(
-        OUTPUT "${output}.spv"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
-        COMMAND "${dxc_executable}" -spirv -T "${profile}" -E "${entry_point}"
-                -Fo "${output}.spv" "${source}"
-        DEPENDS "${source}" "${shader_source_dir}/mesh_limits.h"
+if(WIN32)
+    add_dependencies(sandbox copy-dxcompiler copy-dxil)
+    add_custom_command(TARGET sandbox POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:slang>"
+            "$<TARGET_FILE_DIR:slang>/dxcompiler.dll"
+            "$<TARGET_FILE_DIR:slang>/dxil.dll"
+            "$<TARGET_FILE_DIR:sandbox>"
         VERBATIM
     )
-    set(outputs "${output}.spv")
-
-    if(APPLE)
-        add_custom_command(
-            OUTPUT "${output}.msl"
-            COMMAND "${spirv_cross_executable}" "${output}.spv" --msl --msl-version 20100
-                    --output "${output}.msl"
-            DEPENDS "${output}.spv"
-            VERBATIM
-        )
-        list(APPEND outputs "${output}.msl")
-    elseif(WIN32)
-        add_custom_command(
-            OUTPUT "${output}.dxil"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
-            COMMAND "${dxc_executable}" -T "${profile}" -E "${entry_point}"
-                    -Fo "${output}.dxil" "${source}"
-            DEPENDS "${source}" "${shader_source_dir}/mesh_limits.h"
-            VERBATIM
-        )
-        list(APPEND outputs "${output}.dxil")
-    endif()
-
-    add_custom_target(${name}_${stage} DEPENDS ${outputs})
-    add_dependencies(sandbox ${name}_${stage})
-endfunction()
-
-CompileShader(mesh vert vs_6_0 VertexMain)
-CompileShader(mesh frag ps_6_0 FragmentMain)
-CompileShader(shadow vert vs_6_0 VertexMain)
-CompileShader(shadow frag ps_6_0 FragmentMain)
+endif()

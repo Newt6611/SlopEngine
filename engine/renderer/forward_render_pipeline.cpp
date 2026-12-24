@@ -168,7 +168,7 @@ void DrawModel(CommandBuffer& commands, RenderPass& pass, const Model& model,
     model.Bind(pass);
     auto instances = model.GetInstances();
     std::array<glm::mat4, max_instances_per_draw> model_matrices;
-    // Use float4x4 for both arrays so C++ and HLSL agree on column padding.
+    // Use float4x4 for both arrays so C++ and Slang agree on column padding.
     std::array<glm::mat4, max_instances_per_draw> normal_matrices;
     while (!instances.empty()) {
         const auto mesh_index = instances.front().MeshIndex;

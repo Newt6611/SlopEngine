@@ -17,18 +17,22 @@ struct VertexOutput {
     float4 WorldTangent : TEXCOORD3;
 };
 
+[[vk::binding(0, 1)]]
 cbuffer CameraUniform : register(b0, space1) {
     column_major float4x4 ViewProjection;
 };
 
+[[vk::binding(1, 1)]]
 cbuffer ModelUniform : register(b1, space1) {
     column_major float4x4 ModelMatrices[max_instances_per_draw];
 };
 
+[[vk::binding(2, 1)]]
 cbuffer NormalUniform : register(b2, space1) {
     column_major float4x4 NormalMatrices[max_instances_per_draw];
 };
 
+[shader("vertex")]
 VertexOutput VertexMain(VertexInput input, uint instance_id : SV_InstanceID) {
     VertexOutput output;
     float4 world_position = mul(ModelMatrices[instance_id], float4(input.Position, 1.0f));
@@ -56,6 +60,7 @@ struct SpotLightUniform {
     float4 CutoffCos;
 };
 
+[[vk::binding(0, 3)]]
 cbuffer LightingUniform : register(b0, space3) {
     float4 CameraPosition;
     float4 SurfaceToSun;
@@ -69,13 +74,21 @@ cbuffer LightingUniform : register(b0, space3) {
     column_major float4x4 LightViewProjection;
 };
 
-Texture2D<float4> BaseColorTexture : register(t0, space2);
-SamplerState BaseColorSampler : register(s0, space2);
-Texture2D<float> ShadowMap : register(t1, space2);
-SamplerState ShadowSampler : register(s1, space2);
-Texture2D<float4> NormalTexture : register(t2, space2);
-SamplerState NormalSampler : register(s2, space2);
+// Vulkan combines each texture/sampler pair. WGSL assigns two consecutive bindings.
+#ifdef SLOP_WEBGPU
+static const int sampler_stride = 2;
+#else
+static const int sampler_stride = 1;
+#endif
 
+[[vk::binding(0, 2)]]
+Sampler2D<float4> BaseColorTexture : register(t0, space2) : register(s0, space2);
+[[vk::binding(sampler_stride, 2)]]
+Sampler2D<float> ShadowMap : register(t1, space2) : register(s1, space2);
+[[vk::binding(2 * sampler_stride, 2)]]
+Sampler2D<float4> NormalTexture : register(t2, space2) : register(s2, space2);
+
+[[vk::binding(1, 3)]]
 cbuffer MaterialUniform : register(b1, space3) {
     float4 BaseColorFactor;
     float Shininess;
@@ -142,7 +155,8 @@ float SunVisibility(float3 world_position, float3 normal) {
     float bias = max(0.005f * (1.0f - facing), 0.0005f);
 
     uint width, height;
-    ShadowMap.GetDimensions(width, height);
+    // Query the texture alone so Slang does not emit the sampler as a dimension argument.
+    ShadowMap.__getTexture().GetDimensions(width, height);
     float2 texel_size = 1.0f / float2(width, height);
 
     // PCF averages visibility after each depth comparison.
@@ -150,7 +164,7 @@ float SunVisibility(float3 world_position, float3 normal) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             float2 sample_uv = uv + float2(x, y) * texel_size;
-            float closest_depth = ShadowMap.SampleLevel(ShadowSampler, sample_uv, 0.0f);
+            float closest_depth = ShadowMap.SampleLevel(sample_uv, 0.0f);
             visibility += current_depth > closest_depth + bias ? 0.0f : 1.0f;
         }
     }
@@ -169,7 +183,7 @@ float3 SurfaceNormal(VertexOutput input, float3 normal) {
         return normal;
     }
 
-    float3 mapped = NormalTexture.Sample(NormalSampler, input.UV).rgb * 2.0f - 1.0f;
+    float3 mapped = NormalTexture.Sample(input.UV).rgb * 2.0f - 1.0f;
     mapped.xy *= NormalScale;
 
     // Restore perpendicular axes after interpolation.
@@ -183,11 +197,12 @@ float3 SurfaceNormal(VertexOutput input, float3 normal) {
     return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
 }
 
+[shader("fragment")]
 float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 geometric_normal = normalize(input.WorldNormal);
     float3 normal = SurfaceNormal(input, geometric_normal);
     float3 surface_to_camera = normalize(CameraPosition.xyz - input.WorldPosition);
-    float3 texel = BaseColorTexture.Sample(BaseColorSampler, input.UV).rgb;
+    float3 texel = BaseColorTexture.Sample(input.UV).rgb;
     float3 base_color = input.Color * BaseColorFactor.rgb * texel;
     float3 ambient = base_color * 0.2f;
 
