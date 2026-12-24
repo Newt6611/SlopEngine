@@ -58,12 +58,17 @@ const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path) {
     return sprites_.try_emplace(&texture, texture).first->second;
 }
 
-void AssetManager::UploadPending() {
-    if (pending_models_.empty() && pending_textures_.empty()) {
-        return;
-    }
+Font& AssetManager::LoadFont(const std::filesystem::path& path, int pixel_height) {
+    const auto file = (base_path_ / path).lexically_normal();
+    return fonts_.try_emplace(std::pair{file, pixel_height}, device_, file, pixel_height)
+        .first->second;
+}
 
+void AssetManager::UploadPending() {
     UploadBatch batch;
+    for (auto& [key, font] : fonts_) {
+        font.QueueUpload(batch);
+    }
     for (const auto& upload : pending_models_) {
         upload.Destination.QueueUpload(batch, upload.Data);
     }

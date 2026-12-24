@@ -1,8 +1,9 @@
 #include "engine/renderer/canvas_2d.h"
 
-#include "engine/assets/sprite.h"
+#include "engine/assets/font.h"
 #include "engine/core/logger.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -47,6 +48,33 @@ std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
         return std::nullopt;
     }
     return point;
+}
+
+void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, glm::vec4 color,
+                        float scale) {
+    auto cursor = text.data();
+    auto remaining = text.size();
+    glm::vec2 pen{0.0f};
+    while (remaining) {
+        const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
+        if (!codepoint) {
+            break;
+        }
+        if (codepoint == '\r') {
+            continue;
+        }
+        if (codepoint == '\n') {
+            pen.x = 0;
+            pen.y += font.GetLineHeight();
+            continue;
+        }
+        const auto& glyph = font.GetGlyph(codepoint);
+        if (glyph.Image.Texture) {
+            DrawSprite(glyph.Image, position + (glm::round(pen) + glyph.Offset) * scale,
+                       glyph.Image.PixelSize * scale, color);
+        }
+        pen.x += glyph.Advance;
+    }
 }
 
 void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,

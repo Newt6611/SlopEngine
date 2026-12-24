@@ -49,7 +49,7 @@ Use `GetMouseDelta()` for relative camera controls.
 Use CMake 3.24 or newer and a C++23 compiler. Git pins the eight library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 EnTT 3.16.0 stores entities and components, GLM 1.0.3 supplies math headers,
-stb supplies `stb_image.h` 2.34, cgltf
+stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
@@ -234,6 +234,33 @@ With mouse focus, use `canvas.ToCanvas(input.GetMousePosition())` for
 hit testing. It returns an empty optional in the margins or when the
 drawable has zero size. Drawing outside the logical area is not clipped
 to its edges.
+
+### Canvas text
+
+Place a trusted TTF file beside the executable under `fonts/`. Each path and
+pixel height has its own glyph cache. Prewarm known characters during setup
+to avoid rasterizing them on their first visible frame.
+
+```cpp
+auto& font = assets.LoadFont("fonts/Nunito-650.ttf", 24);
+font.Prewarm("0123456789");
+assets.UploadPending();
+
+// Each frame
+canvas.Begin(window.GetDrawableSize());
+canvas.DrawText(font, "Score 120", {16, 16});
+assets.UploadPending();
+renderer.Render(scene, camera, canvas);
+```
+
+`DrawText` reads UTF-8 and positions the top of the first line at the given
+canvas coordinates. A visible glyph adds one sprite. Spaces advance the pen
+and a newline starts another line. Choose a font covering the requested text.
+Automatic fallback, shaping, kerning and wrapping are still pending.
+
+New glyphs fill 1024 × 1024 RGBA8 pages. Full pages keep their original UVs.
+After preparing the canvas, call `UploadPending()` before rendering. It uploads
+each modified page in full once and skips GPU submission if nothing changed.
 
 ## Sprite animation
 

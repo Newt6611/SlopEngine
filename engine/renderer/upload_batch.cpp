@@ -61,6 +61,9 @@ void UploadBatch::Record(Device& device, CopyPass& pass) {
 }
 
 void UploadBatch::Submit(Device& device) {
+    if (copies_.empty()) {
+        return;
+    }
     auto commands = device.CreateCommandBuffer();
     {
         auto pass = commands->BeginCopyPass();

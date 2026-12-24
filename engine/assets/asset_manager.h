@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
 #include "engine/renderer/model.h"
 #include "engine/rhi/shader.h"
@@ -11,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace slop {
@@ -29,7 +31,8 @@ public:
     [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path);
     // The full-image sprite shares its texture with LoadTexture().
     [[nodiscard]] const Sprite& LoadSprite(const std::filesystem::path& path);
-    // Call before drawing any newly loaded models, sprites or textures.
+    [[nodiscard]] Font& LoadFont(const std::filesystem::path& path, int pixel_height);
+    // Call after preparing text and before rendering any new assets or glyphs.
     void UploadPending();
 
     // Shaders are ready immediately and stay cached for this device.
@@ -62,6 +65,7 @@ private:
     std::unordered_map<std::filesystem::path, Model> models_;
     std::unordered_map<std::filesystem::path, std::unique_ptr<Texture>> textures_;
     std::unordered_map<const Texture*, Sprite> sprites_;
+    std::map<std::pair<std::filesystem::path, int>, Font> fonts_;
     std::vector<PendingModel> pending_models_;
     std::vector<PendingTexture> pending_textures_;
     std::unique_ptr<ShaderCompiler> compiler_;

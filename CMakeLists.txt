@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
-        sdl/CMakeLists.txt glm/CMakeLists.txt entt/CMakeLists.txt stb/stb_image.h
+        sdl/CMakeLists.txt glm/CMakeLists.txt entt/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
         cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
@@ -23,8 +23,8 @@ add_subdirectory(submodule/entt EXCLUDE_FROM_ALL)
 set(SPDLOG_USE_STD_FORMAT ON)
 add_subdirectory(submodule/spdlog EXCLUDE_FROM_ALL)
 
-add_library(stb_image INTERFACE)
-target_include_directories(stb_image SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/stb")
+add_library(stb_headers INTERFACE)
+target_include_directories(stb_headers SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/stb")
 
 add_library(cgltf INTERFACE)
 target_include_directories(cgltf SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/submodule/cgltf")

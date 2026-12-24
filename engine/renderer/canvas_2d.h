@@ -4,9 +4,11 @@
 #include "engine/renderer/render_scene.h"
 
 #include <optional>
+#include <string_view>
 
 namespace slop {
 
+class Font;
 struct Sprite;
 
 // Positions are measured from the top left of the logical canvas, with Y increasing down.
@@ -18,6 +20,8 @@ public:
     void Begin(glm::ivec2 drawable_size);
     [[nodiscard]] std::optional<glm::vec2> ToCanvas(glm::vec2 drawable_position) const;
 
+    void DrawText(Font& font, std::string_view text, glm::vec2 position,
+                  glm::vec4 color = glm::vec4{1.0f}, float scale = 1.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                     glm::vec4 tint = glm::vec4{1.0f});
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
