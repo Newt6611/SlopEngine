@@ -281,6 +281,38 @@ a `Control` are skipped. Parents draw before their children, and sibling
 subtrees draw in attachment order. Use a common root when order matters.
 Manual canvas commands after `world.Update()` draw on top.
 
+### UI labels
+
+With the same layout and render systems, add a `Label` from
+`engine/components/label.h` to an entity with a `Control`.
+
+```cpp
+auto caption = world.AddEntity();
+caption.AddComponent<slop::Control>(slop::Control{
+    .AnchorMax = {0, 0},
+    .OffsetMin = {16, 16},
+    .OffsetMax = {216, 96},
+});
+auto& label = caption.AddComponent<slop::Label>();
+label.Font = &assets.LoadFont("fonts/Nunito-650.ttf", 24);
+label.Text = "Select a training level";
+label.Align = slop::TextAlign::CENTER;
+label.Wrap = true;
+
+// Each frame, upload any glyphs first requested during the UI update.
+canvas.Begin(window.GetDrawableSize());
+world.Update(delta_time);
+assets.UploadPending();
+renderer.Render(scene, camera, canvas);
+```
+
+`UIRenderSystem` draws the label above the same entity's `UIImage`.
+It snaps the text anchor to drawable pixels and aligns each line within
+the control. Text starts at the top. `Wrap` defaults to false. Enabling it
+uses the control width without clipping vertically or resizing the control.
+Change `Text`, `Color` or `Scale` before the update. Empty labels, missing
+fonts and zero-size rectangles produce no text.
+
 ### Canvas text
 
 Place a trusted TTF file beside the executable under `fonts/`. Each path and

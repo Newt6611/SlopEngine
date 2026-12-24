@@ -23,6 +23,7 @@ add_library(engine STATIC
     ecs/world.h
     ecs/world.cpp
     components/control.h
+    components/label.h
     components/ui_image.h
     components/sprite_animator.h
     components/sprite_animator.cpp
@@ -48,6 +49,7 @@ add_library(engine STATIC
     renderer/render_pipeline.h
     renderer/render_pipeline_2d.h
     renderer/render_pipeline_2d.cpp
+    renderer/text_align.h
     renderer/canvas_2d.h
     renderer/canvas_2d.cpp
     renderer/canvas_renderer.h

@@ -2,6 +2,7 @@
 
 #include "engine/camera/camera.h"
 #include "engine/renderer/render_scene.h"
+#include "engine/renderer/text_align.h"
 
 #include <optional>
 #include <string_view>
@@ -11,8 +12,6 @@ namespace slop {
 class Font;
 struct Sprite;
 
-enum class TextAlign { LEFT, CENTER, RIGHT };
-
 // Positions are measured from the top left of the logical canvas, with Y increasing down.
 class Canvas2D final {
 public:
@@ -20,6 +19,7 @@ public:
 
     // Clear the previous draw list and fit the canvas into the current drawable.
     void Begin(glm::ivec2 drawable_size);
+    [[nodiscard]] glm::vec2 SnapToPixel(glm::vec2 position) const;
     [[nodiscard]] std::optional<glm::vec2> ToCanvas(glm::vec2 drawable_position) const;
 
     // Position anchors each line horizontally and the first line at its top.

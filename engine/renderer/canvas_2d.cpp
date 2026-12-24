@@ -39,6 +39,13 @@ void Canvas2D::Begin(glm::ivec2 drawable_size) {
     camera_.SetOrthographic(pixels.y / scale_, 0.0f, 2.0f);
 }
 
+glm::vec2 Canvas2D::SnapToPixel(glm::vec2 position) const {
+    if (scale_ == 0.0f) {
+        return position;
+    }
+    return (glm::round(position * scale_ + offset_) - offset_) / scale_;
+}
+
 std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
     if (scale_ == 0.0f) {
         return std::nullopt;
