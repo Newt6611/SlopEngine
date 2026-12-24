@@ -19,7 +19,8 @@ void RenderPipeline2D::Init(RenderContext& context) {
     const auto& fragment = context.Assets.LoadShader("sprite", ShaderStage::FRAGMENT,
                                                      {.UniformBuffers = 1, .Samplers = 1});
     pipeline_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment,
-                                                      SpriteBatch::GetLayout());
+                                                      SpriteBatch::GetLayout(),
+                                                      {.BlendMode = BlendMode::STRAIGHT_ALPHA});
     batch_.Init(context);
     sampler_ = context.Device.CreateSampler(
         {.Filter = Filter::NEAREST, .AddressMode = AddressMode::CLAMP_TO_EDGE});

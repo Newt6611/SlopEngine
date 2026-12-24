@@ -21,6 +21,7 @@ enum class CompareOp {
     ALWAYS
 };
 enum class CullMode { NONE, FRONT, BACK };
+enum class BlendMode { OPAQUE, STRAIGHT_ALPHA };
 enum class FillMode { FILL, LINE };
 
 struct DepthState {
@@ -33,6 +34,7 @@ struct DepthState {
 struct GraphicsPipelineState {
     slop::CullMode CullMode = slop::CullMode::NONE;
     slop::FillMode FillMode = slop::FillMode::FILL;
+    slop::BlendMode BlendMode = slop::BlendMode::OPAQUE;
     std::optional<DepthState> Depth = std::nullopt;
 };
 

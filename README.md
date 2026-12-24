@@ -90,9 +90,15 @@ UVs run from (0, 0) at the top left to (1, 1) at the bottom right.
 color by `Color` in linear space. The asset manager owns the texture and
 must outlive its use by sprites.
 
-The 2D pipeline currently draws opaque sprites that share one texture
-across the scene. Leave every sprite's `Texture` unset to draw solid
-colors using the built-in white texture.
+All sprites in a scene currently share one texture. Leave every sprite's
+`Texture` unset to draw solid colors using the built-in white texture.
+
+The 2D pipeline uses straight alpha. Supply unpremultiplied PNGs and set
+`Color.a` to control opacity. The shader multiplies texture alpha by
+`Color.a`. The GPU then blends each sprite over the previous result in
+`RenderScene::Sprites` order, including across batch boundaries.
+On an sRGB swapchain this happens in linear space. The fallback SDR
+swapchain blends encoded colors, so overlaps can appear darker.
 
 `RenderSystem` collects the sprites into `RenderScene::Sprites`.
 `SpriteBatch::Init()` reserves space for 10,000 quads and uploads a shared

@@ -78,6 +78,17 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
         if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID) {
             log::Fatal("Cannot get swapchain format: {}", SDL_GetError());
         }
+        if (state.BlendMode == BlendMode::STRAIGHT_ALPHA) {
+            auto& blend = target.blend_state;
+            blend.enable_blend = true;
+            blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            // Source alpha already represents coverage. Multiplying it again would square it.
+            blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        }
     } else if (!state.Depth) {
         log::Fatal("A pipeline without a color target requires a depth target");
     }

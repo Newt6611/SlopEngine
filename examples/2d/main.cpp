@@ -31,7 +31,7 @@ void CreateSprites(slop::World& world, const slop::Texture& checker) {
             auto tile = world.AddEntity();
             tile.AddComponent<slop::Transform>().Position = {x, y, 0.0f};
             auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
-            sprite.Size = {0.62f, 0.62f};
+            sprite.Size = {0.96f, 0.96f};
             sprite.Texture = &checker;
             // Sample the full 8x8 image in the center and smaller regions farther out.
             const int column = std::abs(x);
@@ -43,6 +43,7 @@ void CreateSprites(slop::World& world, const slop::Texture& checker) {
 
             const float t = (x + 0.5f * y) / 6.0f;
             sprite.Color = t < 0 ? glm::mix(violet, mint, -t) : glm::mix(violet, coral, t);
+            sprite.Color.a = 0.65f;
         }
     }
 }
