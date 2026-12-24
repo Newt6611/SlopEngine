@@ -1,5 +1,6 @@
 #include "engine/systems/render_system.h"
 
+#include "engine/assets/sprite.h"
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
@@ -24,8 +25,9 @@ void RenderSystem::OnUpdate(float) {
         scene_.Items.push_back({mesh.Model.get(), transform.GetMatrix()});
     });
     world.Each<Transform, SpriteRenderer>(
-        [&](const Transform& transform, const SpriteRenderer& sprite) {
-            scene_.Sprites.push_back({transform.GetMatrix(), sprite.Size, sprite.Color,
+        [&](const Transform& transform, const SpriteRenderer& renderer) {
+            const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
+            scene_.Sprites.push_back({transform.GetMatrix(), renderer.Size, renderer.Color,
                                       sprite.Texture, sprite.UVMin, sprite.UVMax});
         });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {

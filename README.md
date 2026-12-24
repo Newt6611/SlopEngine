@@ -76,19 +76,30 @@ Solid and textured tiles alternate. The textured tiles show the full
 8×8 checker in the center and its top-left 4×4 and 2×2 regions farther out.
 
 ```cpp
-const auto& checker = assets.LoadTexture("textures/checker.png");
+const auto& checker = assets.LoadSprite("textures/checker.png");
 assets.UploadPending();
 
-auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
-sprite.Texture = &checker;
-sprite.UVMin = {0.0f, 0.0f};
-sprite.UVMax = {0.5f, 0.5f};
+auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
+renderer.Sprite = &checker;
+renderer.Size = {0.96f, 0.96f};
+renderer.Color.a = 0.65f;
 ```
 
-UVs run from (0, 0) at the top left to (1, 1) at the bottom right.
+`LoadSprite` caches a full-image sprite and shares its texture with
+`LoadTexture`. The asset manager owns both. A renderer borrows its sprite,
+so keep the manager and any custom sprites alive while entities use them.
+
+A sprite selects a region of a texture. UVs run from (0, 0) at the top left
+to (1, 1) at the bottom right. For example, this sprite uses the top-left
+quarter of the checker without another upload.
+
+```cpp
+const slop::Sprite cropped{.Texture = checker.Texture, .UVMax = {0.5f, 0.5f}};
+renderer.Sprite = &cropped;
+```
+
 `Size` controls the quad in local units. The shader multiplies the sampled
-color by `Color` in linear space. The asset manager owns the texture and
-must outlive its use by sprites.
+color by `Color` in linear space. Leave `renderer.Sprite` null for a solid tile.
 
 One draw can use up to 16 distinct textures. Each vertex carries a slot number
 alongside its UVs. A sprite with no `Texture` uses the built-in white

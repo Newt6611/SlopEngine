@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/assets/sprite.h"
 #include "engine/renderer/model.h"
 #include "engine/rhi/shader.h"
 
@@ -26,7 +27,9 @@ public:
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
     // Color textures use sRGB. The manager owns the returned texture.
     [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path);
-    // Call before drawing any newly loaded models or textures.
+    // The full-image sprite shares its texture with LoadTexture().
+    [[nodiscard]] const Sprite& LoadSprite(const std::filesystem::path& path);
+    // Call before drawing any newly loaded models, sprites or textures.
     void UploadPending();
 
     // Shaders are ready immediately and stay cached for this device.
@@ -58,6 +61,7 @@ private:
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
     std::unordered_map<std::filesystem::path, std::unique_ptr<Texture>> textures_;
+    std::unordered_map<const Texture*, Sprite> sprites_;
     std::vector<PendingModel> pending_models_;
     std::vector<PendingTexture> pending_textures_;
     std::unique_ptr<ShaderCompiler> compiler_;

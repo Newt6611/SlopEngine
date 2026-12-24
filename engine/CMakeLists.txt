@@ -3,6 +3,7 @@ add_library(engine STATIC
     assets/asset_manager.cpp
     assets/shader_compiler.h
     assets/shader_compiler.cpp
+    assets/sprite.h
     core/logger.h
     core/logger.cpp
     core/timer.h

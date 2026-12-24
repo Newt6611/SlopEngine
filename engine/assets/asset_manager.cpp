@@ -53,6 +53,11 @@ const Texture& AssetManager::LoadTexture(const std::filesystem::path& path) {
     return cached;
 }
 
+const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path) {
+    const auto& texture = LoadTexture(path);
+    return sprites_.try_emplace(&texture, Sprite{.Texture = &texture}).first->second;
+}
+
 void AssetManager::UploadPending() {
     if (pending_models_.empty() && pending_textures_.empty()) {
         return;

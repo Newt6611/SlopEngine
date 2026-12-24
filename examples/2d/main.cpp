@@ -21,7 +21,8 @@
 
 namespace {
 
-void CreateSprites(slop::World& world, const slop::Texture& checker) {
+void CreateSprites(slop::World& world, const slop::Sprite& checker, const slop::Sprite& half,
+                   const slop::Sprite& quarter) {
     const glm::vec4 mint{0.05f, 0.92f, 0.72f, 1.0f};
     const glm::vec4 violet{0.40f, 0.18f, 1.0f, 1.0f};
     const glm::vec4 coral{1.0f, 0.22f, 0.12f, 1.0f};
@@ -30,21 +31,22 @@ void CreateSprites(slop::World& world, const slop::Texture& checker) {
         for (int x = -5; x <= 5; ++x) {
             auto tile = world.AddEntity();
             tile.AddComponent<slop::Transform>().Position = {x, y, 0.0f};
-            auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
-            sprite.Size = {0.96f, 0.96f};
-            // Alternate solid and textured sprites in the same draw.
-            sprite.Texture = (x + y) % 2 == 0 ? &checker : nullptr;
-            // Sample the full 8x8 image in the center and smaller regions farther out.
-            const int column = std::abs(x);
-            if (column >= 4) {
-                sprite.UVMax = {0.25f, 0.25f};
-            } else if (column >= 2) {
-                sprite.UVMax = {0.5f, 0.5f};
+            auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
+            renderer.Size = {0.96f, 0.96f};
+            // Alternate solid tiles with three regions of the same texture.
+            if ((x + y) % 2 == 0) {
+                const int column = std::abs(x);
+                renderer.Sprite = &checker;
+                if (column >= 4) {
+                    renderer.Sprite = &quarter;
+                } else if (column >= 2) {
+                    renderer.Sprite = &half;
+                }
             }
 
             const float t = (x + 0.5f * y) / 6.0f;
-            sprite.Color = t < 0 ? glm::mix(violet, mint, -t) : glm::mix(violet, coral, t);
-            sprite.Color.a = 0.65f;
+            renderer.Color = t < 0 ? glm::mix(violet, mint, -t) : glm::mix(violet, coral, t);
+            renderer.Color.a = 0.65f;
         }
     }
 }
@@ -62,7 +64,9 @@ int main(int, char**) {
         auto device = slop::CreateDevice(slop::Backend::SDL);
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
-        const auto& checker = assets.LoadTexture("textures/checker.png");
+        const auto& checker = assets.LoadSprite("textures/checker.png");
+        const slop::Sprite half{.Texture = checker.Texture, .UVMax = {0.5f, 0.5f}};
+        const slop::Sprite quarter{.Texture = checker.Texture, .UVMax = {0.25f, 0.25f}};
         assets.UploadPending();
 
         slop::Renderer renderer(*device, *swapchain, assets,
@@ -70,7 +74,7 @@ int main(int, char**) {
 
         slop::World world;
         auto& rendering = world.AddSystem<slop::RenderSystem>();
-        CreateSprites(world, checker);
+        CreateSprites(world, checker, half, quarter);
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});
