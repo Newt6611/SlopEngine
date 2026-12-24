@@ -22,6 +22,7 @@ add_library(engine STATIC
     ecs/system.cpp
     ecs/world.h
     ecs/world.cpp
+    components/control.h
     components/sprite_animator.h
     components/sprite_animator.cpp
     components/transform.h
@@ -33,6 +34,8 @@ add_library(engine STATIC
     systems/sprite_animation_system.cpp
     systems/transform_system.h
     systems/transform_system.cpp
+    systems/ui_layout_system.h
+    systems/ui_layout_system.cpp
     systems/render_system.h
     systems/render_system.cpp
     input/input.h

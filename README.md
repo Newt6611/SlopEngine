@@ -235,6 +235,42 @@ hit testing. It returns an empty optional in the margins or when the
 drawable has zero size. Drawing outside the logical area is not clipped
 to its edges.
 
+### Control layout
+
+A world sprite needs both `SpriteRenderer` and `Transform`. Without a transform
+the render system skips it. For screen-space sprites, use a `Control` to
+calculate a rectangle and draw the sprite through the canvas.
+
+```cpp
+#include "engine/components/control.h"
+#include "engine/systems/ui_layout_system.h"
+
+// The canvas must outlive the layout system.
+slop::Canvas2D canvas({1280, 720});
+slop::World world;
+world.AddSystem<slop::UILayoutSystem>(canvas);
+auto icon = world.AddEntity();
+icon.AddComponent<slop::Control>(slop::Control{
+    .AnchorMin = {1, 0},
+    .AnchorMax = {1, 0},
+    .OffsetMin = {-80, 16},
+    .OffsetMax = {-16, 80},
+});
+
+// Each frame
+canvas.Begin(window.GetDrawableSize());
+world.Update(delta_time);
+const auto& rect = icon.GetComponent<slop::Control>();
+canvas.DrawSprite(sprite, rect.Position, rect.Size);
+```
+
+The icon is 64 × 64 logical units with a 16-unit margin at the top right.
+Each corner is the parent position plus its size times the anchor, plus the
+offset. Anchors run from (0, 0) at the top left to (1, 1) at the bottom right.
+Matching anchors keep a fixed size. The default corners stretch to fill the
+nearest ancestor control or the logical canvas. Resizing the window scales
+the canvas and preserves its logical dimensions. Layout alone draws nothing.
+
 ### Canvas text
 
 Place a trusted TTF file beside the executable under `fonts/`. Each path and

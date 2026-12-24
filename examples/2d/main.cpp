@@ -3,6 +3,7 @@
 #include "engine/assets/sprite_animation_library.h"
 #include "engine/assets/sprite_sheet.h"
 #include "engine/camera/camera.h"
+#include "engine/components/control.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
@@ -16,6 +17,7 @@
 #include "engine/systems/render_system.h"
 #include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
+#include "engine/systems/ui_layout_system.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
@@ -74,9 +76,11 @@ int main(int, char**) {
         slop::Renderer renderer(*device, *swapchain, assets,
                                 std::make_unique<slop::RenderPipeline2D>());
 
+        slop::Canvas2D canvas({1280, 720});
         slop::World world;
         world.AddSystem<slop::SpriteAnimationSystem>();
         world.AddSystem<slop::TransformSystem>();
+        world.AddSystem<slop::UILayoutSystem>(canvas);
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
         AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
@@ -109,7 +113,21 @@ int main(int, char**) {
         camera.SetPosition({0.0f, 0.0f, 10.0f});
         camera.SetOrthographic(11.25f, 0.1f, 100.0f);
 
-        slop::Canvas2D canvas({1280, 720});
+        // Anchor the strip at bottom center, 24 canvas units above the edge.
+        auto strip = world.AddEntity();
+        strip.AddComponent<slop::Control>(slop::Control{
+            .AnchorMin = {0.5f, 1.0f},
+            .AnchorMax = {0.5f, 1.0f},
+            .OffsetMin = {-128, -88},
+            .OffsetMax = {128, -24},
+        });
+        for (int i = 0; i < 4; ++i) {
+            strip.AddChild().AddComponent<slop::Control>(slop::Control{
+                .AnchorMin = {i * 0.25f, 0},
+                .AnchorMax = {(i + 1) * 0.25f, 1},
+            });
+        }
+
         slop::Timer timer;
         while (true) {
             window.PollEvents();
@@ -117,17 +135,18 @@ int main(int, char**) {
                 break;
             }
             timer.Tick();
+            canvas.Begin(window.GetDrawableSize());
             world.Update(timer.GetDeltaTime());
 
             // Screen-space frame strip follows the middle chest, independently of the camera.
-            canvas.Begin(window.GetDrawableSize());
             const auto* current = middle_chest.GetComponent<slop::SpriteRenderer>().Sprite;
-            for (int i = 0; i < 4; ++i) {
-                const auto& sprite = sheet.GetSprite(5 + i, 7);
-                const glm::vec2 position{512 + 64 * i, 632};
-                canvas.DrawSprite(sprite, position, {64, 64});
+            int column = 5;
+            for (auto child : strip.GetChildren()) {
+                const auto& cell = child.GetComponent<slop::Control>();
+                const auto& sprite = sheet.GetSprite(column++, 7);
+                canvas.DrawSprite(sprite, cell.Position, cell.Size);
                 if (&sprite == current) {
-                    canvas.DrawRect(position, {64, 64}, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
+                    canvas.DrawRect(cell.Position, cell.Size, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
                 }
             }
             renderer.Render(rendering.GetScene(), camera, canvas);

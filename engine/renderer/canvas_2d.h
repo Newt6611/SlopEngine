@@ -32,6 +32,7 @@ public:
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);
     void DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness = 1.0f);
 
+    [[nodiscard]] glm::vec2 GetLogicalSize() const { return size_; }
     [[nodiscard]] const RenderScene& GetScene() const { return scene_; }
     [[nodiscard]] const Camera& GetCamera() const { return camera_; }
 
