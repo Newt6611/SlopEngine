@@ -21,16 +21,20 @@ public:
     SDLCopyPass(const SDLCopyPass&) = delete;
     SDLCopyPass& operator=(const SDLCopyPass&) = delete;
 
-    void Upload(const TransferBuffer& source, std::uint32_t offset,
-                const VertexBuffer& destination) override;
-    void Upload(const TransferBuffer& source, std::uint32_t offset,
-                const IndexBuffer& destination) override;
+    using CopyPass::Upload;
+    void Upload(const TransferBuffer& source, std::uint32_t source_offset,
+                const VertexBuffer& destination, std::uint32_t destination_offset,
+                std::uint32_t size, bool discard = false) override;
+    void Upload(const TransferBuffer& source, std::uint32_t source_offset,
+                const IndexBuffer& destination, std::uint32_t destination_offset,
+                std::uint32_t size, bool discard = false) override;
     void Upload(const TransferBuffer& source, std::uint32_t offset,
                 const Texture& destination) override;
 
 private:
-    void UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t offset,
-                        SDL_GPUBuffer* destination, std::uint32_t size);
+    void UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t source_offset,
+                        SDL_GPUBuffer* destination, std::uint32_t capacity,
+                        std::uint32_t destination_offset, std::uint32_t size, bool discard);
 
     SDLDevice& device_;
     SDL_GPUCopyPass* pass_;

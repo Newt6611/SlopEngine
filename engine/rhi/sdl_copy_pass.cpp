@@ -25,35 +25,40 @@ SDLCopyPass::~SDLCopyPass() {
     pass_active_ = false;
 }
 
-void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
-                         const VertexBuffer& destination) {
+void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t source_offset,
+                         const VertexBuffer& destination, std::uint32_t destination_offset,
+                         std::uint32_t size, bool discard) {
     const auto& buffer = SDLResource<SDLVertexBuffer>(destination, device_);
-    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), offset,
-                   buffer.GetNativeBuffer(), buffer.GetSize());
+    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), source_offset,
+                   buffer.GetNativeBuffer(), buffer.GetSize(), destination_offset, size, discard);
 }
 
-void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
-                         const IndexBuffer& destination) {
+void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t source_offset,
+                         const IndexBuffer& destination, std::uint32_t destination_offset,
+                         std::uint32_t size, bool discard) {
     const auto& buffer = SDLResource<SDLIndexBuffer>(destination, device_);
-    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), offset,
-                   buffer.GetNativeBuffer(), buffer.GetSize());
+    UploadToBuffer(SDLResource<SDLTransferBuffer>(source, device_), source_offset,
+                   buffer.GetNativeBuffer(), buffer.GetSize(), destination_offset, size, discard);
 }
 
-void SDLCopyPass::UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t offset,
-                                 SDL_GPUBuffer* destination, std::uint32_t size) {
-    if (offset % 4 != 0 || offset > source.GetSize() || size > source.GetSize() - offset) {
-        log::Fatal("Invalid transfer buffer range");
+void SDLCopyPass::UploadToBuffer(const SDLTransferBuffer& source, std::uint32_t source_offset,
+                                 SDL_GPUBuffer* destination, std::uint32_t capacity,
+                                 std::uint32_t destination_offset, std::uint32_t size,
+                                 bool discard) {
+    if (size == 0 || source_offset % 4 != 0 || destination_offset % 4 != 0 ||
+        source_offset > source.GetSize() || size > source.GetSize() - source_offset ||
+        destination_offset > capacity || size > capacity - destination_offset) {
+        log::Fatal("Invalid buffer upload range");
     }
 
     SDL_GPUTransferBufferLocation from{};
-    from.offset = offset;
+    from.offset = source_offset;
     from.transfer_buffer = source.GetNativeBuffer();
     SDL_GPUBufferRegion to{};
     to.buffer = destination;
+    to.offset = destination_offset;
     to.size = size;
-
-    // Full replacements can cycle to fresh storage while earlier frames still read the buffer.
-    SDL_UploadToGPUBuffer(pass_, &from, &to, true);
+    SDL_UploadToGPUBuffer(pass_, &from, &to, discard);
 }
 
 void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,

@@ -15,6 +15,8 @@ void RenderPipeline2D::Init(RenderContext& context) {
     const auto& fragment = context.Assets.LoadShader("sprite", ShaderStage::FRAGMENT);
     pipeline_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment,
                                                       SpriteBatch::GetLayout());
+    batch_.Init(context);
+
     const glm::vec3 background{0.06f, 0.08f, 0.16f};
     const auto clear =
         context.Swapchain.EncodesSRGB() ? glm::convertSRGBToLinear(background) : background;

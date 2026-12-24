@@ -76,12 +76,17 @@ with an orthographic camera. Each entity has a `Transform` and a
 This first version draws opaque sprites on the XY plane.
 
 `RenderSystem` collects the sprites into `RenderScene::Sprites`.
-`RenderPipeline2D` uses `SpriteBatch` to transform four corners per sprite
-on the CPU and upload one vertex buffer before the render pass. The index
-buffer repeats the pattern `0 1 2 2 3 0` with a base of four more vertices
-per tile. The example draws all 220 vertices with one `DrawIndexed(330)`.
-A draw fits 16,384 quads with 16-bit indices. Larger batches reuse the
-same index buffer and advance the base vertex.
+`SpriteBatch::Init()` reserves space for 10,000 quads and uploads a shared
+16-bit index buffer once. Each quad repeats the pattern `0 1 2 2 3 0` with
+a base of four more vertices. The example transforms 220 vertices on the
+CPU, uploads just those vertices and issues one `DrawIndexed(330)`.
+
+Larger scenes use one vertex buffer per batch. All copies are recorded
+before the render pass, so each draw needs its own vertex data. A frame
+with 25,000 sprites uploads 10,000, 10,000 and 5,000 quads in one copy
+pass, then issues three draws. The pipeline keeps the buffers for reuse
+until it is destroyed. SDL can cycle the transfer and vertex storage
+while earlier GPU commands still reference it.
 
 ## World and entities
 

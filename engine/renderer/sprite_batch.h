@@ -2,6 +2,7 @@
 
 #include "engine/rhi/graphics_pipeline.h"
 #include "engine/rhi/index_buffer.h"
+#include "engine/rhi/transfer_buffer.h"
 #include "engine/rhi/vertex_buffer.h"
 
 #include <glm/vec2.hpp>
@@ -21,6 +22,7 @@ struct SpriteRenderItem;
 class SpriteBatch final {
 public:
     [[nodiscard]] static VertexLayout GetLayout();
+    void Init(RenderContext& context);
     void Upload(RenderContext& context, CommandBuffer& commands,
                 std::span<const SpriteRenderItem> sprites);
     void Draw(RenderPass& pass) const;
@@ -32,7 +34,9 @@ private:
     };
 
     std::vector<SpriteVertex> vertices_;
-    std::unique_ptr<VertexBuffer> vertex_buffer_;
+    std::vector<std::unique_ptr<VertexBuffer>> vertex_buffers_;
+    std::size_t sprite_count_ = 0;
+    std::unique_ptr<TransferBuffer> transfer_;
     std::unique_ptr<IndexBuffer> index_buffer_;
 };
 

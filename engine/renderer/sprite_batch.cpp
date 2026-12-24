@@ -1,6 +1,5 @@
 #include "engine/renderer/sprite_batch.h"
 
-#include "engine/core/logger.h"
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/upload_batch.h"
@@ -12,13 +11,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace slop {
 namespace {
 
-// A 16-bit index can address 65,536 vertices. Larger scenes reuse the same
-// index pattern with a different base vertex for each draw.
-constexpr std::uint32_t max_quads_per_draw = 65536 / 4;
+constexpr std::uint32_t max_sprites = 10000;
+constexpr std::uint32_t max_vertices = max_sprites * 4;
+constexpr std::uint32_t max_indices = max_sprites * 6;
+static_assert(max_vertices - 1 <= UINT16_MAX);
 
 } // namespace
 
@@ -30,66 +31,75 @@ VertexLayout SpriteBatch::GetLayout() {
     return {sizeof(SpriteVertex), attributes};
 }
 
+void SpriteBatch::Init(RenderContext& context) {
+    vertices_.reserve(max_vertices);
+    transfer_ = context.Device.CreateTransferBuffer(max_vertices * sizeof(SpriteVertex));
+    vertex_buffers_.push_back(context.Device.CreateVertexBuffer(transfer_->GetSize()));
+    index_buffer_ = context.Device.CreateIndexBuffer(max_indices * sizeof(std::uint16_t));
+
+    // Every batch starts at vertex zero and shares the same index pattern.
+    std::vector<std::uint16_t> indices;
+    indices.reserve(max_indices);
+    for (std::uint32_t i = 0; i < max_sprites; ++i) {
+        for (auto corner : {0, 1, 2, 2, 3, 0}) {
+            indices.push_back(static_cast<std::uint16_t>(4 * i + corner));
+        }
+    }
+    UploadBatch upload;
+    upload.Add(std::as_bytes(std::span(indices)), *index_buffer_);
+    upload.Submit(context.Device);
+}
+
 void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
                          std::span<const SpriteRenderItem> sprites) {
-    vertices_.clear();
+    sprite_count_ = sprites.size();
     if (sprites.empty()) {
         return;
-    }
-    if (sprites.size() > UINT32_MAX / (4 * sizeof(SpriteVertex))) {
-        log::Fatal("Sprite vertices exceed the RHI buffer size limit");
     }
 
     constexpr std::array<glm::vec2, 4> corners{
         {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}}};
-    vertices_.reserve(sprites.size() * 4);
-    for (const auto& sprite : sprites) {
-        auto color = sprite.Color;
-        if (!context.Swapchain.EncodesSRGB()) {
-            color = glm::convertLinearToSRGB(color);
+    const bool encode_srgb = !context.Swapchain.EncodesSRGB();
+    auto pass = commands.BeginCopyPass();
+    std::size_t batch = 0;
+    while (!sprites.empty()) {
+        // All copies precede the render pass, so each draw needs its own destination.
+        if (batch == vertex_buffers_.size()) {
+            vertex_buffers_.push_back(context.Device.CreateVertexBuffer(transfer_->GetSize()));
         }
-        for (const auto& corner : corners) {
-            const auto world = sprite.ModelToWorld * glm::vec4(corner * sprite.Size, 0.0f, 1.0f);
-            vertices_.push_back({glm::vec2(world), color});
-        }
-    }
-
-    UploadBatch upload;
-    const auto vertex_bytes = std::as_bytes(std::span(vertices_));
-    if (!vertex_buffer_ || vertex_buffer_->GetSize() != vertex_bytes.size()) {
-        vertex_buffer_ =
-            context.Device.CreateVertexBuffer(static_cast<std::uint32_t>(vertex_bytes.size()));
-    }
-    upload.Add(vertex_bytes, *vertex_buffer_);
-
-    const auto quads = std::min(static_cast<std::uint32_t>(sprites.size()), max_quads_per_draw);
-    std::vector<std::uint16_t> indices;
-    if (!index_buffer_ || index_buffer_->GetSize() < quads * 6 * sizeof(std::uint16_t)) {
-        indices.reserve(quads * 6);
-        for (std::uint32_t i = 0; i < quads; ++i) {
-            for (auto corner : {0, 1, 2, 2, 3, 0}) {
-                indices.push_back(static_cast<std::uint16_t>(4 * i + corner));
+        const auto count = std::min<std::size_t>(sprites.size(), max_sprites);
+        vertices_.clear();
+        for (const auto& sprite : sprites.first(count)) {
+            const auto color = encode_srgb ? glm::convertLinearToSRGB(sprite.Color) : sprite.Color;
+            for (const auto& corner : corners) {
+                const auto world =
+                    sprite.ModelToWorld * glm::vec4(corner * sprite.Size, 0.0f, 1.0f);
+                vertices_.push_back({glm::vec2(world), color});
             }
         }
-        const auto bytes = std::as_bytes(std::span(indices));
-        index_buffer_ = context.Device.CreateIndexBuffer(static_cast<std::uint32_t>(bytes.size()));
-        upload.Add(bytes, *index_buffer_);
-    }
 
-    auto pass = commands.BeginCopyPass();
-    upload.Record(context.Device, *pass);
+        const auto bytes = std::as_bytes(std::span(vertices_));
+        auto mapped = transfer_->Map();
+        std::memcpy(mapped.data(), bytes.data(), bytes.size());
+        transfer_->Unmap();
+        pass->Upload(*transfer_, 0, *vertex_buffers_[batch], 0,
+                     static_cast<std::uint32_t>(bytes.size()), true);
+        sprites = sprites.subspan(count);
+        ++batch;
+    }
 }
 
 void SpriteBatch::Draw(RenderPass& pass) const {
-    if (vertices_.empty()) {
+    if (sprite_count_ == 0) {
         return;
     }
-    pass.BindVertexBuffer(*vertex_buffer_);
     pass.BindIndexBuffer(*index_buffer_);
-    const auto count = static_cast<std::uint32_t>(vertices_.size() / 4);
-    for (std::uint32_t first = 0; first < count; first += max_quads_per_draw) {
-        const auto quads = std::min(count - first, max_quads_per_draw);
-        pass.DrawIndexed(quads * 6, 0, first * 4);
+    std::size_t remaining = sprite_count_;
+    for (std::size_t batch = 0; remaining > 0; ++batch) {
+        const auto count = std::min<std::size_t>(remaining, max_sprites);
+        pass.BindVertexBuffer(*vertex_buffers_[batch]);
+        pass.DrawIndexed(static_cast<std::uint32_t>(count * 6));
+        remaining -= count;
     }
 }
 

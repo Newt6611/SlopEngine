@@ -28,7 +28,7 @@ std::span<std::byte> SDLTransferBuffer::Map() {
     if (mapped_) {
         log::Fatal("Transfer buffer is already mapped");
     }
-    auto* data = SDL_MapGPUTransferBuffer(device_.GetNativeDevice(), buffer_, false);
+    auto* data = SDL_MapGPUTransferBuffer(device_.GetNativeDevice(), buffer_, true);
     if (!data) {
         log::Fatal("Transfer buffer mapping failed: {}", SDL_GetError());
     }
