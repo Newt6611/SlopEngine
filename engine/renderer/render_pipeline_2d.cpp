@@ -16,8 +16,9 @@ namespace slop {
 void RenderPipeline2D::Init(RenderContext& context) {
     const auto& vertex =
         context.Assets.LoadShader("sprite", ShaderStage::VERTEX, {.UniformBuffers = 1});
-    const auto& fragment = context.Assets.LoadShader("sprite", ShaderStage::FRAGMENT,
-                                                     {.UniformBuffers = 1, .Samplers = 1});
+    const auto& fragment =
+        context.Assets.LoadShader("sprite", ShaderStage::FRAGMENT,
+                                  {.UniformBuffers = 1, .Samplers = SpriteBatch::texture_slots});
     pipeline_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment,
                                                       SpriteBatch::GetLayout(),
                                                       {.BlendMode = BlendMode::STRAIGHT_ALPHA});
@@ -49,16 +50,13 @@ void RenderPipeline2D::Render(RenderContext& context, RenderFrame& frame, const 
         return;
     }
     pass->BindGraphicsPipeline(*pipeline_);
-    const auto* texture = scene.Sprites.front().Texture;
-    const TextureBinding binding{texture ? *texture : *white_texture_, *sampler_};
-    pass->BindFragmentSamplers(0, std::span{&binding, 1});
     const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
     frame.Commands.PushFragmentUniformData(0, std::as_bytes(std::span{&encode_srgb, 1}));
     auto view = camera;
     view.SetAspectRatio(pass->GetAspectRatio());
     const auto view_projection = view.GetViewProjectionMatrix();
     frame.Commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
-    batch_.Draw(*pass);
+    batch_.Draw(*pass, *sampler_, *white_texture_);
 }
 
 } // namespace slop

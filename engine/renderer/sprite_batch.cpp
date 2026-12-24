@@ -1,6 +1,5 @@
 #include "engine/renderer/sprite_batch.h"
 
-#include "engine/core/logger.h"
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/upload_batch.h"
@@ -11,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 namespace slop {
 namespace {
@@ -26,7 +26,7 @@ VertexLayout SpriteBatch::GetLayout() {
     static constexpr VertexAttribute attributes[] = {
         {0, VertexFormat::FLOAT2, offsetof(SpriteVertex, Position)},
         {1, VertexFormat::FLOAT4, offsetof(SpriteVertex, Color)},
-        {2, VertexFormat::FLOAT2, offsetof(SpriteVertex, UV)},
+        {2, VertexFormat::FLOAT3, offsetof(SpriteVertex, UVAndSlot)},
     };
     return {sizeof(SpriteVertex), attributes};
 }
@@ -52,14 +52,13 @@ void SpriteBatch::Init(RenderContext& context) {
 
 void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
                          std::span<const SpriteRenderItem> sprites) {
-    sprite_count_ = sprites.size();
+    draws_.clear();
     if (sprites.empty()) {
         return;
     }
 
     constexpr std::array<glm::vec2, 4> corners{
         {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}}};
-    const auto* texture = sprites.front().Texture;
     auto pass = commands.BeginCopyPass();
     std::size_t batch = 0;
     while (!sprites.empty()) {
@@ -69,17 +68,35 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         }
         const auto count = std::min<std::size_t>(sprites.size(), max_sprites);
         vertices_.clear();
+        draws_.push_back({batch, 0});
         for (const auto& sprite : sprites.first(count)) {
-            if (sprite.Texture != texture) {
-                log::Fatal("All sprites must share one texture in this pipeline");
+            // Preserve alpha order. A full table can still draw any texture already in it.
+            auto& current = draws_.back();
+            std::uint32_t slot = 0;
+            while (slot < current.TextureCount && current.Textures[slot] != sprite.Texture) {
+                ++slot;
             }
+            if (slot == texture_slots) {
+                const auto first_index = current.FirstIndex + current.IndexCount;
+                draws_.push_back({batch, first_index});
+                slot = 0;
+            }
+            auto& draw = draws_.back();
+            if (slot == draw.TextureCount) {
+                draw.Textures[slot] = sprite.Texture;
+                ++draw.TextureCount;
+            }
+            draw.IndexCount += 6;
+
             for (const auto& corner : corners) {
                 const auto world =
                     sprite.ModelToWorld * glm::vec4(corner * sprite.Size, 0.0f, 1.0f);
                 // World Y points up, while the first image row is at V = 0.
                 const glm::vec2 uv{corner.x + 0.5f, 0.5f - corner.y};
                 vertices_.push_back(
-                    {glm::vec2(world), sprite.Color, glm::mix(sprite.UVMin, sprite.UVMax, uv)});
+                    {glm::vec2(world),
+                     sprite.Color,
+                     {glm::mix(sprite.UVMin, sprite.UVMax, uv), static_cast<float>(slot)}});
             }
         }
 
@@ -94,17 +111,26 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
     }
 }
 
-void SpriteBatch::Draw(RenderPass& pass) const {
-    if (sprite_count_ == 0) {
+void SpriteBatch::Draw(RenderPass& pass, const Sampler& sampler,
+                       const Texture& white_texture) const {
+    if (draws_.empty()) {
         return;
     }
     pass.BindIndexBuffer(*index_buffer_);
-    std::size_t remaining = sprite_count_;
-    for (std::size_t batch = 0; remaining > 0; ++batch) {
-        const auto count = std::min<std::size_t>(remaining, max_sprites);
-        pass.BindVertexBuffer(*vertex_buffers_[batch]);
-        pass.DrawIndexed(static_cast<std::uint32_t>(count * 6));
-        remaining -= count;
+    for (const auto& draw : draws_) {
+        if (draw.FirstIndex == 0) {
+            pass.BindVertexBuffer(*vertex_buffers_[draw.Buffer]);
+        }
+        // Bind every declared slot, including unused ones and solid-color sprites.
+        const auto binding = [&](std::size_t slot) -> TextureBinding {
+            const auto* texture = draw.Textures[slot];
+            return {texture ? *texture : white_texture, sampler};
+        };
+        const auto bindings = [&]<std::size_t... slots>(std::index_sequence<slots...>) {
+            return std::array{binding(slots)...};
+        }(std::make_index_sequence<texture_slots>{});
+        pass.BindFragmentSamplers(0, bindings);
+        pass.DrawIndexed(draw.IndexCount, draw.FirstIndex);
     }
 }
 

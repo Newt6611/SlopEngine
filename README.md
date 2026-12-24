@@ -72,8 +72,8 @@ cmake --build build --target example_2d
 
 The example in `examples/2d/main.cpp` draws 55 rotating tiles with an
 orthographic camera. Each entity has a `Transform` and a `SpriteRenderer`.
-The center columns show the full 8×8 checker. Moving outward, the tiles
-show the top-left 4×4 and then 2×2 texels.
+Solid and textured tiles alternate. The textured tiles show the full
+8×8 checker in the center and its top-left 4×4 and 2×2 regions farther out.
 
 ```cpp
 const auto& checker = assets.LoadTexture("textures/checker.png");
@@ -90,8 +90,13 @@ UVs run from (0, 0) at the top left to (1, 1) at the bottom right.
 color by `Color` in linear space. The asset manager owns the texture and
 must outlive its use by sprites.
 
-All sprites in a scene currently share one texture. Leave every sprite's
-`Texture` unset to draw solid colors using the built-in white texture.
+One draw can use up to 16 distinct textures. Each vertex carries a slot number
+alongside its UVs. A sprite with no `Texture` uses the built-in white
+texture, which also counts as one slot. Repeated textures reuse their slot.
+
+For example, after textures A through P fill all 16 slots, another A
+still fits. Texture Q starts a new draw in the same vertex buffer.
+Keeping the original order preserves the appearance of overlapping sprites.
 
 The 2D pipeline uses straight alpha. Supply unpremultiplied PNGs and set
 `Color.a` to control opacity. The shader multiplies texture alpha by
@@ -106,9 +111,9 @@ swapchain blends encoded colors, so overlaps can appear darker.
 a base of four more vertices. The example transforms 220 vertices on the
 CPU, uploads just those vertices and issues one `DrawIndexed(330)`.
 
-Larger scenes use one vertex buffer per batch. All copies are recorded
-before the render pass, so each draw needs its own vertex data. A frame
-with 25,000 sprites uploads 10,000, 10,000 and 5,000 quads in one copy
+Each vertex buffer holds up to 10,000 sprites. All copies are recorded
+before the render pass. A frame with 25,000 sprites sharing one texture
+uploads 10,000, 10,000 and 5,000 quads in one copy
 pass, then issues three draws. The pipeline keeps the buffers for reuse
 until it is destroyed. SDL can cycle the transfer and vertex storage
 while earlier GPU commands still reference it.

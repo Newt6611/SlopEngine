@@ -3,8 +3,25 @@ cbuffer CameraUniform : register(b0, space1) {
     column_major float4x4 ViewProjection;
 };
 
-[[vk::binding(0, 2)]]
-Sampler2D<float4> SpriteTexture : register(t0, space2) : register(s0, space2);
+#ifdef SLOP_WEBGPU
+static const int sampler_stride = 2;
+#else
+static const int sampler_stride = 1;
+#endif
+
+// SDL GPU expects separate bindings. Generate declarations and cases from one list.
+#define FOR_EACH_SLOT(X) \
+    X(0) X(1) X(2) X(3) \
+    X(4) X(5) X(6) X(7) \
+    X(8) X(9) X(10) X(11) \
+    X(12) X(13) X(14) X(15)
+
+#define DECLARE_TEXTURE(i) \
+    [[vk::binding(i * sampler_stride, 2)]] \
+    Sampler2D<float4> SpriteTexture##i : register(t##i, space2) : register(s##i, space2);
+
+FOR_EACH_SLOT(DECLARE_TEXTURE)
+#undef DECLARE_TEXTURE
 
 [[vk::binding(0, 3)]]
 cbuffer OutputUniform : register(b0, space3) {
@@ -15,14 +32,16 @@ struct VertexOutput {
     float4 Position : SV_Position;
     float4 Color : COLOR0;
     float2 UV : TEXCOORD0;
+    nointerpolation uint Slot : TEXCOORD1;
 };
 
 [shader("vertex")]
-VertexOutput VertexMain(float2 position : TEXCOORD0, float4 color : TEXCOORD1, float2 uv : TEXCOORD2) {
+VertexOutput VertexMain(float2 position : TEXCOORD0, float4 color : TEXCOORD1, float3 uv_and_slot : TEXCOORD2) {
     VertexOutput output;
     output.Position = mul(ViewProjection, float4(position, 0.0f, 1.0f));
     output.Color = color;
-    output.UV = uv;
+    output.UV = uv_and_slot.xy;
+    output.Slot = uint(uv_and_slot.z);
     return output;
 }
 
@@ -33,9 +52,20 @@ float LinearToSRGB(float value) {
     return 1.055f * pow(value, 1.0f / 2.4f) - 0.055f;
 }
 
+// Sprites use a single mip level. Explicit LOD avoids derivatives inside the switch.
+float4 SampleSprite(uint slot, float2 uv) {
+    switch (slot) {
+#define SAMPLE_TEXTURE(i) case i: return SpriteTexture##i.SampleLevel(uv, 0.0f);
+        FOR_EACH_SLOT(SAMPLE_TEXTURE)
+#undef SAMPLE_TEXTURE
+    }
+    return float4(1.0f, 0.0f, 1.0f, 1.0f);
+}
+#undef FOR_EACH_SLOT
+
 [shader("fragment")]
 float4 FragmentMain(VertexOutput input) : SV_Target0 {
-    float4 color = SpriteTexture.Sample(input.UV) * input.Color;
+    float4 color = SampleSprite(input.Slot, input.UV) * input.Color;
     if (EncodeSRGB != 0) {
         color.rgb = saturate(color.rgb);
         color.rgb = float3(LinearToSRGB(color.r), LinearToSRGB(color.g), LinearToSRGB(color.b));

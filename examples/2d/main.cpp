@@ -32,7 +32,8 @@ void CreateSprites(slop::World& world, const slop::Texture& checker) {
             tile.AddComponent<slop::Transform>().Position = {x, y, 0.0f};
             auto& sprite = tile.AddComponent<slop::SpriteRenderer>();
             sprite.Size = {0.96f, 0.96f};
-            sprite.Texture = &checker;
+            // Alternate solid and textured sprites in the same draw.
+            sprite.Texture = (x + y) % 2 == 0 ? &checker : nullptr;
             // Sample the full 8x8 image in the center and smaller regions farther out.
             const int column = std::abs(x);
             if (column >= 4) {
