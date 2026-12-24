@@ -1,6 +1,7 @@
 #include "engine/renderer/renderer.h"
 
 #include "engine/core/logger.h"
+#include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/forward_render_pipeline.h"
 #include "engine/rhi/device.h"
 
@@ -14,6 +15,7 @@ Renderer::Renderer(Device& device, const Swapchain& swapchain, AssetManager& ass
 Renderer::Renderer(Device& device, const Swapchain& swapchain, AssetManager& assets,
                    std::unique_ptr<RenderPipeline> pipeline)
     : context_{device, swapchain, assets} {
+    sprite_pass_.Init(context_);
     SetPipeline(std::move(pipeline));
 }
 
@@ -26,11 +28,24 @@ void Renderer::SetPipeline(std::unique_ptr<RenderPipeline> pipeline) {
 }
 
 void Renderer::Render(const RenderScene& scene, const Camera& camera, bool preview_light) {
+    RenderInternal(scene, camera, preview_light, nullptr);
+}
+
+void Renderer::Render(const RenderScene& scene, const Camera& camera, const Canvas2D& canvas,
+                      bool preview_light) {
+    RenderInternal(scene, camera, preview_light, &canvas);
+}
+
+void Renderer::RenderInternal(const RenderScene& scene, const Camera& camera, bool preview_light,
+                              const Canvas2D* canvas) {
     auto commands = context_.Device.CreateCommandBuffer();
     const auto size = commands->AcquireSwapchainTexture(context_.Swapchain);
     if (size.Width && size.Height) {
-        RenderFrame frame{*commands, size, preview_light};
+        RenderFrame frame{*commands, size, preview_light, sprite_pass_};
         pipeline_->Render(context_, frame, scene, camera);
+        if (canvas) {
+            canvas_renderer_.Render(context_, frame, *canvas);
+        }
     }
     commands->Submit();
 }

@@ -4,6 +4,7 @@ add_executable(sandbox
     camera_controller.cpp
 )
 configure_example(sandbox
+    sprite.slang
     mesh.slang
     shadow.slang
     mesh_limits.h

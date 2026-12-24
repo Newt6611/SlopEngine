@@ -1,10 +1,14 @@
 #pragma once
 
+#include "engine/renderer/canvas_renderer.h"
 #include "engine/renderer/render_pipeline.h"
+#include "engine/renderer/sprite_pass.h"
 
 #include <memory>
 
 namespace slop {
+
+class Canvas2D;
 
 class Renderer final {
 public:
@@ -15,9 +19,16 @@ public:
 
     void SetPipeline(std::unique_ptr<RenderPipeline> pipeline);
     void Render(const RenderScene& scene, const Camera& camera, bool preview_light = false);
+    void Render(const RenderScene& scene, const Camera& camera, const Canvas2D& canvas,
+                bool preview_light = false);
 
 private:
+    void RenderInternal(const RenderScene& scene, const Camera& camera, bool preview_light,
+                        const Canvas2D* canvas);
+
     RenderContext context_;
+    SpritePass sprite_pass_;
+    CanvasRenderer canvas_renderer_;
     std::unique_ptr<RenderPipeline> pipeline_;
 };
 

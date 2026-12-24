@@ -148,27 +148,28 @@ Keeping the original order preserves the appearance of overlapping sprites.
 The 2D pipeline uses straight alpha. Supply unpremultiplied PNGs and set
 `Color.a` to control opacity. The shader multiplies texture alpha by
 `Color.a`. The GPU then blends each sprite over the previous result in
-`RenderScene::Sprites` order, including across batch boundaries.
+`RenderScene::SpriteItems` order, including across batch boundaries.
 On an sRGB swapchain this happens in linear space. The fallback SDR
 swapchain blends encoded colors, so overlaps can appear darker.
 
-`RenderSystem` collects the sprites into `RenderScene::Sprites`.
+`RenderSystem` collects the sprites into `RenderScene::SpriteItems`.
 `SpriteBatch::Init()` reserves space for 10,000 quads and uploads a shared
 16-bit index buffer once. Each quad repeats the pattern `0 1 2 2 3 0` with
-a base of four more vertices. The example transforms 20 vertices on the
-CPU, uploads just those vertices and issues one `DrawIndexed(30)`.
+a base of four more vertices. The example draws the five scene sprites with
+`DrawIndexed(30)`. A second pass draws the four-frame strip and its
+highlight with `DrawIndexed(48)`. The outline follows the middle chest.
 
 Each vertex buffer holds up to 10,000 sprites. All copies are recorded
 before the render pass. A frame with 25,000 sprites sharing one texture
 uploads 10,000, 10,000 and 5,000 quads in one copy
-pass, then issues three draws. The pipeline keeps the buffers for reuse
+pass, then issues three draws. The renderer keeps the buffers for reuse
 until it is destroyed. SDL can cycle the transfer and vertex storage
 while earlier GPU commands still reference it.
 
 ## Canvas2D
 
-Use `engine/renderer/canvas_2d.h` with a renderer configured for
-`RenderPipeline2D`. Create the canvas once and call `Begin` each frame
+Include `engine/renderer/canvas_2d.h` and ship `sprite.slang` with the
+application. Create the canvas once and call `Begin` each frame
 to clear its draw list and fit the logical resolution into the drawable.
 Positions start at the top left, with positive Y pointing down.
 
@@ -181,8 +182,20 @@ canvas.FillRect({16, 16}, {160, 48}, {0.08f, 0.09f, 0.12f, 1});
 canvas.DrawRect({16, 16}, {160, 48}, {1, 1, 1, 0.5f}, 2);
 canvas.DrawSprite(wizard, {24, 24}, {32, 32});
 canvas.DrawLine({64, 40}, {160, 40}, {0, 1, 0, 1}, 4);
-renderer.Render(canvas.GetScene(), canvas.GetCamera());
+renderer.Render(rendering.GetScene(), camera, canvas);
 ```
+
+One call draws the world first, then loads the same color target and
+blends the canvas over it without depth testing. The canvas uses its
+own camera. Empty canvases skip the extra pass. Scene pipelines must store
+their final swapchain color for the overlay.
+
+`Renderer` initializes one `SpritePass` at construction. `RenderPipeline2D`
+and `CanvasRenderer` share it across pipeline changes. Ship `sprite.slang`
+even for 3D-only applications.
+
+To draw only the canvas with `RenderPipeline2D`, use
+`renderer.Render(canvas.GetScene(), canvas.GetCamera())`.
 
 Sprites and rectangles use the top-left position and size. Outlines
 extend inward. Lines run between two endpoints. The canvas submits
@@ -361,7 +374,8 @@ You can also build a scene directly without a world. Each item borrows its model
 back-face culling and two-sided drawing, creates the shadow map and samplers,
 and uploads a white fallback pixel. The window-sized depth texture is created
 on the first visible frame and replaced when the size changes.
-Pass `true` as the third argument to `Render` for the light camera preview.
+Pass `true` as the third argument to `Render` for the light camera preview,
+or use `renderer.Render(scene, camera, canvas, true)` with an overlay.
 
 To start with 2D, pass the pipeline directly to the constructor. This skips
 all 3D initialization.
@@ -401,7 +415,7 @@ renderer.Render({}, camera);
 Call `SetPipeline` between frames. The renderer keeps the current pipeline
 until the new one finishes initialization. `RenderContext` provides the
 device, swapchain and assets. `RenderFrame` provides the command buffer,
-size and light preview flag for this call only. End every pass before
+size, light preview flag and access to the shared sprite pass. End every pass before
 returning and leave submission to the renderer.
 To switch back, include `engine/renderer/forward_render_pipeline.h` and call
 `renderer.SetPipeline(std::make_unique<slop::ForwardRenderPipeline>())`.

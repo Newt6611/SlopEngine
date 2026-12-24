@@ -278,7 +278,7 @@ void ForwardRenderPipeline::RenderShadows(CommandBuffer& commands, const Graphic
     }
     pass->BindGraphicsPipeline(pipeline);
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&light_view_projection, 1}));
-    for (const auto& item : scene.Items) {
+    for (const auto& item : scene.MeshItems) {
         DrawModel(commands, *pass, item.Model, item.ModelToWorld, nullptr);
     }
 }
@@ -294,7 +294,7 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
     camera.SetAspectRatio(pass->GetAspectRatio());
     PushFrameUniforms(commands, camera, light_view_projection, scene, encode_srgb_);
     const TextureBinding fallback{*white_texture_, *sampler_};
-    for (const auto& item : scene.Items) {
+    for (const auto& item : scene.MeshItems) {
         DrawModel(commands, *pass, item.Model, item.ModelToWorld, &fallback);
     }
 }
@@ -302,7 +302,7 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
 void ForwardRenderPipeline::Render(RenderContext& context, RenderFrame& frame,
                                    const RenderScene& scene, const Camera& camera) {
     // Both passes must agree on winding, including mirrored entity transforms.
-    const bool mirrored = std::ranges::any_of(scene.Items, [](const RenderItem& item) {
+    const bool mirrored = std::ranges::any_of(scene.MeshItems, [](const MeshRenderItem& item) {
         return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
                std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
     });

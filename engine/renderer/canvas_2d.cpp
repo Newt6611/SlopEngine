@@ -25,7 +25,7 @@ Canvas2D::Canvas2D(glm::vec2 logical_size) : size_(logical_size) {
 }
 
 void Canvas2D::Begin(glm::ivec2 drawable_size) {
-    scene_.Sprites.clear();
+    scene_.SpriteItems.clear();
     if (drawable_size.x <= 0 || drawable_size.y <= 0) {
         scale_ = 0.0f;
         return;
@@ -54,7 +54,7 @@ void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 si
     if (size.x <= 0 || size.y <= 0) {
         return;
     }
-    scene_.Sprites.push_back(
+    scene_.SpriteItems.push_back(
         {At(position + size * 0.5f), size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
 }
 
@@ -87,7 +87,7 @@ void Canvas2D::DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thi
     }
     const auto transform =
         glm::rotate(At((from + to) * 0.5f), std::atan2(-delta.y, delta.x), glm::vec3{0, 0, 1});
-    scene_.Sprites.push_back({transform, {length, thickness}, color});
+    scene_.SpriteItems.push_back({transform, {length, thickness}, color});
 }
 
 } // namespace slop

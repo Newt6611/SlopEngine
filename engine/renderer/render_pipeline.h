@@ -8,6 +8,7 @@ class AssetManager;
 class Camera;
 class Device;
 struct RenderScene;
+class SpritePass;
 
 struct RenderContext {
     slop::Device& Device;
@@ -19,6 +20,7 @@ struct RenderFrame {
     CommandBuffer& Commands;
     TextureSize Size;
     bool PreviewLight;
+    slop::SpritePass& SpritePass;
 };
 
 class RenderPipeline {

@@ -9,6 +9,7 @@
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
+#include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
@@ -95,15 +96,17 @@ int main(int, char**) {
                 chest.GetComponent<slop::SpriteAnimator>().Play("open");
             });
             animator.Play("open");
+            return chest;
         };
         add_chest(2.5f, 0.5f);
-        add_chest(5.0f, 1.0f);
+        const auto middle_chest = add_chest(5.0f, 1.0f);
         add_chest(7.5f, 2.0f);
 
         slop::Camera camera;
         camera.SetPosition({0.0f, 0.0f, 10.0f});
         camera.SetOrthographic(11.25f, 0.1f, 100.0f);
 
+        slop::Canvas2D canvas({1280, 720});
         slop::Timer timer;
         while (true) {
             window.PollEvents();
@@ -112,7 +115,19 @@ int main(int, char**) {
             }
             timer.Tick();
             world.Update(timer.GetDeltaTime());
-            renderer.Render(rendering.GetScene(), camera);
+
+            // Screen-space frame strip follows the middle chest, independently of the camera.
+            canvas.Begin(window.GetDrawableSize());
+            const auto* current = middle_chest.GetComponent<slop::SpriteRenderer>().Sprite;
+            for (int i = 0; i < 4; ++i) {
+                const auto& sprite = sheet.GetSprite(5 + i, 7);
+                const glm::vec2 position{512 + 64 * i, 632};
+                canvas.DrawSprite(sprite, position, {64, 64});
+                if (&sprite == current) {
+                    canvas.DrawRect(position, {64, 64}, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
+                }
+            }
+            renderer.Render(rendering.GetScene(), camera, canvas);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }
     } catch (const slop::log::FatalError&) {

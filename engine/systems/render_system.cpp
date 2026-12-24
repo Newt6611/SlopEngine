@@ -12,8 +12,8 @@
 namespace slop {
 
 void RenderSystem::OnUpdate(float) {
-    scene_.Items.clear();
-    scene_.Sprites.clear();
+    scene_.MeshItems.clear();
+    scene_.SpriteItems.clear();
     scene_.Sun.reset();
     scene_.PointLights.clear();
     scene_.SpotLights.clear();
@@ -24,24 +24,24 @@ void RenderSystem::OnUpdate(float) {
         if (transform.Scale.x == 0 || transform.Scale.y == 0 || transform.Scale.z == 0) {
             return;
         }
-        scene_.Items.push_back({mesh.Model.get(), transform.GetMatrix()});
+        scene_.MeshItems.push_back({mesh.Model.get(), transform.GetMatrix()});
     });
-    world.Each<Transform, SpriteRenderer>(
-        [&](const Transform& transform, const SpriteRenderer& renderer) {
-            const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
-            glm::vec2 size{1.0f};
-            if (renderer.Size) {
-                size = *renderer.Size;
-            } else if (sprite.Texture) {
-                const float ppu = renderer.PixelsPerUnit;
-                if (!std::isfinite(ppu) || ppu <= 0.0f) {
-                    log::Fatal("Sprite PixelsPerUnit must be finite and positive");
-                }
-                size = sprite.PixelSize / ppu;
+    world.Each<Transform, SpriteRenderer>([&](const Transform& transform,
+                                              const SpriteRenderer& renderer) {
+        const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
+        glm::vec2 size{1.0f};
+        if (renderer.Size) {
+            size = *renderer.Size;
+        } else if (sprite.Texture) {
+            const float ppu = renderer.PixelsPerUnit;
+            if (!std::isfinite(ppu) || ppu <= 0.0f) {
+                log::Fatal("Sprite PixelsPerUnit must be finite and positive");
             }
-            scene_.Sprites.push_back({transform.GetMatrix(), size, renderer.Color, sprite.Texture,
+            size = sprite.PixelSize / ppu;
+        }
+        scene_.SpriteItems.push_back({transform.GetMatrix(), size, renderer.Color, sprite.Texture,
                                       sprite.UVMin, sprite.UVMax, renderer.Pivot});
-        });
+    });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {
             log::Fatal("The renderer supports at most one directional light");

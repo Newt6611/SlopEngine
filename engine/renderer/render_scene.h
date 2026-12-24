@@ -14,7 +14,7 @@ namespace slop {
 class Model;
 class Texture;
 
-struct RenderItem {
+struct MeshRenderItem {
     // The caller keeps the model alive through rendering.
     const slop::Model& Model;
     glm::mat4 ModelToWorld;
@@ -31,8 +31,8 @@ struct SpriteRenderItem {
 };
 
 struct RenderScene {
-    std::vector<SpriteRenderItem> Sprites;
-    std::vector<RenderItem> Items;
+    std::vector<SpriteRenderItem> SpriteItems;
+    std::vector<MeshRenderItem> MeshItems;
     std::optional<DirectionalLight> Sun;
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
