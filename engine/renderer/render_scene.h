@@ -27,6 +27,7 @@ struct SpriteRenderItem {
     const slop::Texture* Texture = nullptr;
     glm::vec2 UVMin{0.0f};
     glm::vec2 UVMax{1.0f};
+    glm::vec2 Pivot{0.5f};
 };
 
 struct RenderScene {

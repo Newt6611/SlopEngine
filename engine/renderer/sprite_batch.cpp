@@ -57,8 +57,7 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         return;
     }
 
-    constexpr std::array<glm::vec2, 4> corners{
-        {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}}};
+    constexpr std::array<glm::vec2, 4> corners{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
     auto pass = commands.BeginCopyPass();
     std::size_t batch = 0;
     while (!sprites.empty()) {
@@ -89,10 +88,11 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
             draw.IndexCount += 6;
 
             for (const auto& corner : corners) {
-                const auto world =
-                    sprite.ModelToWorld * glm::vec4(corner * sprite.Size, 0.0f, 1.0f);
+                // Put the pivot at the local origin before applying scale and rotation.
+                const auto local = (corner - sprite.Pivot) * sprite.Size;
+                const auto world = sprite.ModelToWorld * glm::vec4(local, 0.0f, 1.0f);
                 // World Y points up, while the first image row is at V = 0.
-                const glm::vec2 uv{corner.x + 0.5f, 0.5f - corner.y};
+                const glm::vec2 uv{corner.x, 1.0f - corner.y};
                 vertices_.push_back(
                     {glm::vec2(world),
                      sprite.Color,

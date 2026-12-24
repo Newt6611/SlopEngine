@@ -21,12 +21,15 @@
 
 namespace {
 
-void AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position, float scale) {
+void AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position, float scale,
+               glm::vec2 pivot = {0.5f, 0.5f}) {
     auto entity = world.AddEntity();
     auto& transform = entity.AddComponent<slop::Transform>();
     transform.Position = {position, 0.0f};
     transform.Scale = {scale, scale, 1.0f};
-    entity.AddComponent<slop::SpriteRenderer>().Sprite = &sprite;
+    auto& renderer = entity.AddComponent<slop::SpriteRenderer>();
+    renderer.Sprite = &sprite;
+    renderer.Pivot = pivot;
 }
 
 } // namespace
@@ -54,9 +57,11 @@ int main(int, char**) {
         auto& rendering = world.AddSystem<slop::RenderSystem>();
         // Show the source sheet beside enlarged selections from the same texture.
         AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
-        AddSprite(world, sheet.GetSprite(0, 7), {2.5f, 2.5f}, 2.0f);
-        AddSprite(world, sheet.GetSprite(0, 9), {5.0f, 2.5f}, 2.0f);
-        AddSprite(world, sheet.GetSprite(5, 7), {7.5f, 2.5f}, 2.0f);
+        // Align the three tiles along their bottom edges.
+        const glm::vec2 bottom_center{0.5f, 0.0f};
+        AddSprite(world, sheet.GetSprite(0, 7), {2.5f, 1.5f}, 2.0f, bottom_center);
+        AddSprite(world, sheet.GetSprite(0, 9), {5.0f, 1.5f}, 2.0f, bottom_center);
+        AddSprite(world, sheet.GetSprite(5, 7), {7.5f, 1.5f}, 2.0f, bottom_center);
         AddSprite(world, tracks, {5.0f, -1.5f}, 1.5f);
 
         slop::Camera camera;

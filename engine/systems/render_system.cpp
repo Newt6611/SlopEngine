@@ -40,7 +40,7 @@ void RenderSystem::OnUpdate(float) {
                 size = sprite.PixelSize / ppu;
             }
             scene_.Sprites.push_back({transform.GetMatrix(), size, renderer.Color, sprite.Texture,
-                                      sprite.UVMin, sprite.UVMax});
+                                      sprite.UVMin, sprite.UVMax, renderer.Pivot});
         });
     world.Each<DirectionalLight>([&](const DirectionalLight& light) {
         if (scene_.Sun) {

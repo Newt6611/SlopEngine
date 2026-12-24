@@ -114,6 +114,15 @@ Set `renderer.Size` to override the local dimensions, or call
 a solid 1×1 quad by default. The shader multiplies the sampled color by
 `Color` in linear space.
 
+`SpriteRenderer::Pivot` selects the point placed at `Transform.Position`.
+Scale and rotation act around that point. Local Y increases upward, so
+(0, 0) is the bottom left, (0.5, 0.5) is the default center and (1, 1)
+is the top right. Pixel rectangles and UVs still start at the top left.
+
+```cpp
+renderer.Pivot = {0.5f, 0.0f}; // Keep the bottom center fixed as the sprite grows.
+```
+
 One draw can use up to 16 distinct textures. Each vertex carries a slot number
 alongside its UVs. A sprite with no `Texture` uses the built-in white
 texture, which also counts as one slot. Repeated textures reuse their slot.
