@@ -24,6 +24,7 @@ add_library(engine STATIC
     ecs/world.cpp
     components/button.h
     components/control.h
+    components/draggable.h
     components/label.h
     components/stack_layout.h
     components/ui_image.h

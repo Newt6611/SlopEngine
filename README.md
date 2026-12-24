@@ -204,6 +204,7 @@ a base of four more vertices. The example draws the five scene sprites with
 `DrawIndexed(30)`. A second pass draws the four-frame strip and its
 highlight with `DrawIndexed(48)` when idle. The outline follows the middle chest.
 Hover adds one tinted quad. Click the strip to pause or resume that chest.
+Drag the strip to reposition it. Press Escape while dragging to undo the move.
 
 Each vertex buffer holds up to 10,000 sprites. All copies are recorded
 before the render pass. A frame with 25,000 sprites sharing one texture
@@ -356,14 +357,34 @@ canvas.Begin(window.GetDrawableSize());
 world.Update(delta_time);
 ```
 
-A button uses its control rectangle. Images and labels without buttons
-let clicks through. The last button in paint order wins, including disabled
+A button uses its control rectangle. Images and labels without a
+`Button` or `Draggable` let clicks through. The last interactive control in
+paint order wins, including disabled
 buttons, which block clicks without activating. Use a common parent to set
 sibling priority. `Hovered` tracks the current hit. `Pressed`, `Released`
 and `Clicked` last one update. `Down` stays on the original button during a drag.
 Releasing over that same button fires `OnClick` once. Losing mouse focus or
 disabling the button cancels the press. Registering another handler replaces
 the old one. Pass `{}` to clear it.
+
+### Dragging a control
+
+Add `slop::Draggable` from `engine/components/draggable.h` to a `Control`.
+The same `UIInputSystem` handles both clicks and drags. A left-button press
+starts a drag once either axis moves by `Threshold` (default 3 canvas units).
+Once dragging starts, releasing cannot trigger `Button::OnClick`.
+
+- `OnDragStart` fires once when the pointer reaches the threshold.
+- `OnDrag` reports movement while held, even outside the original control.
+- `OnDragEnd` reports the final release position inside the canvas.
+- `OnDragCancel` fires on Escape, leaving the canvas, losing mouse focus,
+  enabling mouse capture, or disabling the associated button during a drag.
+
+Each handler receives a `const slop::DragEvent&` with the press position
+`Start`, current `Position`, and movement since the previous update `Delta`,
+all in canvas units. Use `Position - Start` for the full displacement.
+The application decides what moves and which drops are valid. See
+`examples/2d/main.cpp` for a strip that restores its offsets on cancellation.
 
 ### UI labels
 

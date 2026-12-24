@@ -5,6 +5,7 @@
 #include "engine/camera/camera.h"
 #include "engine/components/button.h"
 #include "engine/components/control.h"
+#include "engine/components/draggable.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/stack_layout.h"
@@ -27,6 +28,7 @@
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
+#include <glm/common.hpp>
 
 #include <chrono>
 #include <exception>
@@ -139,6 +141,28 @@ int main(int, char**) {
                 animator.Resume();
             }
         });
+
+        glm::vec2 start_offset{};
+        auto& drag = strip.AddComponent<slop::Draggable>();
+        drag.OnDragStart([&](const slop::DragEvent&) {
+            start_offset = strip.GetComponent<slop::Control>().OffsetMin;
+        });
+        const auto move_strip = [&](const slop::DragEvent& event) {
+            auto& rect = strip.GetComponent<slop::Control>();
+            const auto size = canvas.GetLogicalSize();
+            const auto anchor = size * rect.AnchorMin;
+            rect.OffsetMin = glm::clamp(start_offset + (event.Position - event.Start), -anchor,
+                                        size - anchor - rect.Size);
+            rect.OffsetMax = rect.OffsetMin + rect.Size;
+        };
+        drag.OnDrag(move_strip);
+        drag.OnDragEnd(move_strip);
+        drag.OnDragCancel([&](const slop::DragEvent&) {
+            auto& rect = strip.GetComponent<slop::Control>();
+            rect.OffsetMin = start_offset;
+            rect.OffsetMax = start_offset + rect.Size;
+        });
+
         for (int i = 0; i < 4; ++i) {
             auto cell = strip.AddChild();
             cell.AddComponent<slop::Control>();
