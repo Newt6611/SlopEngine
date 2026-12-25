@@ -77,22 +77,21 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\sandbox\Debug\sandbox.exe` after building.
 
-## Bravrook migration preview
+## Using a local checkout
 
-The optional `bravrook` target renders the static King Hunt training formation.
-It reads five PNGs from `games/bravrook/assets/pieces/`
-and copies them beside the executable. The default build skips this target.
+A game in a sibling directory can build Slop from source. After defining its own
+CMake project, the game can link the engine and copy its sprite shader with
+the following setup.
 
-```sh
-cmake -S . -B build
-cmake --build build --target bravrook
-./build/games/bravrook/bravrook
+```cmake
+set(slop_path "${CMAKE_CURRENT_SOURCE_DIR}/../slop" CACHE PATH "Local Slop Engine source directory")
+add_subdirectory("${slop_path}" "${CMAKE_CURRENT_BINARY_DIR}/slop" EXCLUDE_FROM_ALL)
+add_executable(my_game main.cpp)
+slop_configure_game(my_game sprite.slang)
 ```
 
-Hover over the board to highlight a tile. Hold the left mouse button
-for a stronger highlight. A click logs the column and row, starting at
-(1, 1) in the top left. Piece movement is still pending. See [TODO.md](TODO.md)
-for the migration milestones.
+Pass `-Dslop_path=/path/to/slop` when configuring to use a different checkout.
+The sandbox and examples are available only when building Slop directly.
 
 ## UI example
 

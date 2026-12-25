@@ -3,7 +3,7 @@ add_executable(sandbox
     camera_controller.h
     camera_controller.cpp
 )
-configure_example(sandbox
+slop_configure_game(sandbox
     sprite.slang
     mesh.slang
     shadow.slang

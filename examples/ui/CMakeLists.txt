@@ -1,5 +1,5 @@
 add_executable(ui_example main.cpp)
-configure_example(ui_example sprite.slang)
+slop_configure_game(ui_example sprite.slang)
 
 add_custom_target(ui_example_fonts
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:ui_example>/fonts"
