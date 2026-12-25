@@ -37,9 +37,16 @@ public:
 
     void Update(float delta_time);
 
-    template <typename Func> void EachEntity(Func&& callback) {
-        for (auto [id] : registry_.storage<entt::entity>().each()) {
-            callback(Entity(entt::handle{registry_, id}));
+    // Use the entity handle when the callback needs to remove a component from the current entity.
+    template <typename... Components, typename Func> void EachEntity(Func&& callback) {
+        if constexpr (sizeof...(Components) == 0) {
+            for (auto [id] : registry_.storage<entt::entity>().each()) {
+                callback(Entity(entt::handle{registry_, id}));
+            }
+        } else {
+            registry_.view<Components...>().each([&](entt::entity id, auto&... components) {
+                callback(Entity(entt::handle{registry_, id}), components...);
+            });
         }
     }
 
