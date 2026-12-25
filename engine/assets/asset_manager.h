@@ -25,6 +25,8 @@ public:
     explicit AssetManager(Device& device);
     ~AssetManager();
 
+    [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
+
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
     // Color textures use sRGB. The manager owns the returned texture.

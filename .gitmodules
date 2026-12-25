@@ -23,3 +23,6 @@
 	path = submodule/slang
 	url = https://github.com/shader-slang/slang.git
 	shallow = true
+[submodule "submodule/json"]
+	path = submodule/json
+	url = https://github.com/nlohmann/json.git

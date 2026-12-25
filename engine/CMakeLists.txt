@@ -26,6 +26,9 @@ add_library(engine STATIC
     components/control.h
     components/draggable.h
     components/label.h
+    components/localized_text.h
+    localization/localization.h
+    localization/localization.cpp
     components/stack_layout.h
     components/ui_image.h
     components/sprite_animator.h
@@ -42,6 +45,8 @@ add_library(engine STATIC
     systems/ui_input_system.h
     systems/ui_input_system.cpp
     systems/ui_traversal.h
+    systems/localization_system.h
+    systems/localization_system.cpp
     systems/ui_layout_system.h
     systems/ui_layout_system.cpp
     systems/ui_render_system.h
@@ -128,5 +133,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
