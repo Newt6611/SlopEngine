@@ -1,3 +1,4 @@
+#include "engine/app/app.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/assets/sprite_animation_library.h"
@@ -12,7 +13,6 @@
 #include "engine/components/transform.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
-#include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
@@ -25,10 +25,8 @@
 #include <SDL3/SDL_main.h>
 #include <glm/common.hpp>
 
-#include <chrono>
 #include <exception>
 #include <memory>
-#include <thread>
 
 namespace {
 
@@ -75,13 +73,13 @@ int main(int, char**) {
         slop::SpriteAnimationLibrary animations;
         animations.AddClip("open", open_chest);
         animations.AddClip("close", close_chest);
-        assets.UploadPending();
 
         slop::Renderer renderer(*device, *swapchain, assets,
                                 std::make_unique<slop::RenderPipeline2D>());
 
         slop::Canvas2D canvas({1280, 720});
-        slop::World world;
+        slop::App app(window, input, assets, renderer);
+        auto& world = app.GetWorld();
         auto& rendering = world.Import<slop::RenderModule>().Rendering;
         world.Import<slop::UIModule>(canvas, input);
         world.Import<slop::AnimationModule>();
@@ -158,17 +156,7 @@ int main(int, char**) {
             cell.AddComponent<slop::UIImage>(&sheet.GetSprite(5 + i, 7));
         }
 
-        slop::Timer timer;
-        while (true) {
-            window.PollEvents();
-            if (window.ShouldClose()) {
-                break;
-            }
-            input.Update();
-            timer.Tick();
-            canvas.Begin(window.GetDrawableSize());
-            world.Update(timer.GetDeltaTime());
-
+        const auto draw_overlay = [&] {
             const auto& button = strip.GetComponent<slop::Button>();
             if (button.Hovered) {
                 const auto& rect = strip.GetComponent<slop::Control>();
@@ -183,14 +171,18 @@ int main(int, char**) {
                     canvas.DrawRect(cell.Position, cell.Size, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
                 }
             }
-            renderer.Render(rendering.GetScene(), camera, canvas);
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        }
+        };
+
+        return app.Run({
+            .Scene = rendering.GetScene(),
+            .View = camera,
+            .Canvas = &canvas,
+            .DrawOverlay = draw_overlay,
+        });
     } catch (const slop::log::FatalError&) {
         return 1;
     } catch (const std::exception& error) {
         slop::log::Error("{}", error.what());
         return 1;
     }
-    return 0;
 }

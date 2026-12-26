@@ -32,7 +32,8 @@ whenever the sandbox has focus.
 
 ## Frame input
 
-Call `window.PollEvents()` and then `input.Update()` once per frame.
+`App::Run()` polls window events and updates input once per frame.
+For a manual loop, call `window.PollEvents()` and then `input.Update()`.
 `GetKeyDown` and `GetMouseButtonDown` report held state. Use
 `GetKeyPressed` / `GetKeyReleased` and `GetMouseButtonPressed` /
 `GetMouseButtonReleased` for transitions. A quick tap can report both
@@ -652,12 +653,36 @@ without input. Avoid registering the same pass both directly and via a module.
 zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
-Gameplay → Localization → Animation → Transform
-         → UILayout → UIInput → RenderExtract → UIRender
+BeginFrame → Gameplay → Localization → Animation → Transform
+           → UILayout → UIInput → RenderExtract → UIRender → RenderSubmit
 ```
 
-The application still polls events, begins the canvas, uploads assets and
-submits the resulting scene to the renderer.
+### Desktop main loop
+
+Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its
+world and borrows the SDL window, SDL input, asset manager and renderer.
+Create those resources and any borrowed animation libraries before the app.
+
+```cpp
+slop::App app(window, input, assets, renderer);
+auto& world = app.GetWorld();
+auto& rendering = world.Import<slop::RenderModule>().Rendering;
+// Populate the world here.
+return app.Run({.Scene = rendering.GetScene(), .View = camera});
+```
+
+`Run()` polls events and exits on close before starting another frame.
+It measures elapsed seconds and optionally clamps them to `MaxDeltaTime`.
+The BeginFrame system updates input, begins the optional `Canvas` at the
+drawable size and calls `BeforeUpdate(dt)` before gameplay. RenderSubmit
+calls `DrawOverlay()` after UI drawing, uploads pending assets and glyphs,
+then renders the scene. A canvas supplied as the main scene is drawn once.
+See `examples/2d/main.cpp` for a separate overlay and `examples/ui/main.cpp`
+for a canvas-only scene.
+
+Keep the scene, camera, canvas and callback captures alive throughout
+`Run()`. The loop retains the examples' 16 ms delay after each frame.
+Standalone worlds can still call `World::Update(seconds)` without SDL or a GPU.
 
 ### Update components with a system
 

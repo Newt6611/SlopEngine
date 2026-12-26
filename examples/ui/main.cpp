@@ -1,3 +1,4 @@
+#include "engine/app/app.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/components/button.h"
 #include "engine/components/control.h"
@@ -5,7 +6,6 @@
 #include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
-#include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
@@ -18,11 +18,9 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
-#include <chrono>
 #include <exception>
 #include <format>
 #include <memory>
-#include <thread>
 #include <utility>
 
 namespace {
@@ -51,7 +49,8 @@ int main(int, char**) {
                                 std::make_unique<slop::RenderPipeline2D>());
 
         slop::Canvas2D canvas({960, 600});
-        slop::World world;
+        slop::App app(window, input, assets, renderer);
+        auto& world = app.GetWorld();
         world.Import<slop::UIModule>(canvas, input);
 
         auto root = world.AddEntity();
@@ -131,17 +130,7 @@ int main(int, char**) {
         reset_text.AddComponent<slop::Label>(
             slop::Label{.Font = &font, .Text = "Reset", .Align = slop::TextAlign::CENTER});
 
-        slop::Timer timer;
-        while (true) {
-            window.PollEvents();
-            if (window.ShouldClose()) {
-                break;
-            }
-            timer.Tick();
-            input.Update();
-            canvas.Begin(window.GetDrawableSize());
-            world.Update(timer.GetDeltaTime());
-
+        const auto draw_overlay = [&] {
             const auto& stack = preview.GetComponent<slop::StackLayout>();
             // Manual canvas commands draw over the controls submitted by UIRenderSystem.
             int stripe = 0;
@@ -178,16 +167,18 @@ int main(int, char**) {
                                         {1, 1, 1, button.Down ? 0.25f : 0.1f});
                     }
                 });
+        };
 
-            assets.UploadPending();
-            renderer.Render(canvas.GetScene(), canvas.GetCamera());
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        }
+        return app.Run({
+            .Scene = canvas.GetScene(),
+            .View = canvas.GetCamera(),
+            .Canvas = &canvas,
+            .DrawOverlay = draw_overlay,
+        });
     } catch (const slop::log::FatalError&) {
         return 1;
     } catch (const std::exception& error) {
         slop::log::Error("{}", error.what());
         return 1;
     }
-    return 0;
 }

@@ -11,14 +11,16 @@
 namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
-    auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase);
+    auto begin = ecs.entity<phase::BeginFrame>().add(flecs::Phase);
+    auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase).depends_on(begin);
     auto localization = ecs.entity<phase::Localization>().add(flecs::Phase).depends_on(gameplay);
     auto animation = ecs.entity<phase::Animation>().add(flecs::Phase).depends_on(localization);
     auto transform = ecs.entity<phase::Transform>().add(flecs::Phase).depends_on(animation);
     auto layout = ecs.entity<phase::UILayout>().add(flecs::Phase).depends_on(transform);
     auto input = ecs.entity<phase::UIInput>().add(flecs::Phase).depends_on(layout);
     auto extract = ecs.entity<phase::RenderExtract>().add(flecs::Phase).depends_on(input);
-    ecs.entity<phase::UIRender>().add(flecs::Phase).depends_on(extract);
+    auto ui = ecs.entity<phase::UIRender>().add(flecs::Phase).depends_on(extract);
+    ecs.entity<phase::RenderSubmit>().add(flecs::Phase).depends_on(ui);
 }
 
 TransformModule::TransformModule(flecs::world& ecs) {

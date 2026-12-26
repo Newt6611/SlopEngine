@@ -123,7 +123,7 @@ private:
         if constexpr (requires { instance.Register(world_); }) {
             return instance.Register(world_);
         } else {
-            // UI and render extraction run once per update, even for an empty scene.
+            // Frame tasks run once per update, even for an empty scene.
             return world_.system<>().kind<typename T::Phase>().immediate().run(
                 [this, &instance](flecs::iter& it) {
                     detail::InvokeSystem(it, [&] { instance.Update(*this); });

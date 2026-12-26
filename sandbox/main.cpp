@@ -1,10 +1,10 @@
+#include "engine/app/app.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/components/light.h"
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
-#include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
@@ -15,10 +15,7 @@
 
 #include <SDL3/SDL_main.h>
 
-#include <algorithm>
-#include <chrono>
 #include <exception>
-#include <thread>
 
 int main(int, char**) {
     try {
@@ -36,10 +33,10 @@ int main(int, char**) {
         slop::AssetManager assets(*device);
         const auto& model = assets.LoadModel("models/shader_ball.glb");
         const auto& ground = assets.LoadModel("models/ground.glb");
-        assets.UploadPending();
 
         slop::Renderer renderer(*device, *swapchain, assets);
-        slop::World world;
+        slop::App app(window, input, assets, renderer);
+        auto& world = app.GetWorld();
         auto& rendering = world.Import<slop::RenderModule>().Rendering;
 
         auto ball = world.AddEntity();
@@ -66,17 +63,9 @@ int main(int, char**) {
 
         slop::Camera camera;
         slop::CameraController controller(camera, input);
-        slop::Timer timer;
-        while (true) {
-            window.PollEvents();
-            if (window.ShouldClose()) {
-                break;
-            }
-
-            timer.Tick();
-            input.Update();
-            const float delta_time = std::min(timer.GetDeltaTime(), 0.1f);
+        const auto before_update = [&](float delta_time) {
             const bool preview_light = input.GetKeyDown(slop::Key::L);
+            app.SetLightPreview(preview_light);
             if (preview_light) {
                 if (input.IsMouseCaptured()) {
                     input.SetMouseCapture(false);
@@ -89,19 +78,18 @@ int main(int, char**) {
             auto& spot = flashlight.GetComponent<slop::SpotLight>();
             spot.Position = camera.GetPosition();
             spot.Forward = camera.GetForward();
-            world.Update(delta_time);
+        };
 
-            renderer.Render(rendering.GetScene(), camera, preview_light);
-
-            // Limit polling even when a minimized window has no texture.
-            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        }
+        return app.Run({
+            .Scene = rendering.GetScene(),
+            .View = camera,
+            .MaxDeltaTime = 0.1f,
+            .BeforeUpdate = before_update,
+        });
     } catch (const slop::log::FatalError&) {
         return 1;
     } catch (const std::exception& error) {
         slop::log::Error("{}", error.what());
         return 1;
     }
-
-    return 0;
 }

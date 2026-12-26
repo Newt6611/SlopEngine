@@ -1,6 +1,7 @@
 #pragma once
 
 namespace slop::phase {
+struct BeginFrame {};
 struct Gameplay {};
 struct Localization {};
 struct Animation {};
@@ -9,4 +10,5 @@ struct UILayout {};
 struct UIInput {};
 struct RenderExtract {};
 struct UIRender {};
+struct RenderSubmit {};
 } // namespace slop::phase
