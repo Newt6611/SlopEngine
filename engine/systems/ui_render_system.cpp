@@ -42,10 +42,9 @@ void DrawControl(Canvas2D& canvas, const Entity& entity, const Control& rect) {
 
 } // namespace
 
-void UIRenderSystem::OnUpdate(float) {
-    detail::ForEachControlInPaintOrder(GetWorld(), [&](Entity entity, const Control& rect) {
-        DrawControl(canvas_, entity, rect);
-    });
+void UIRenderSystem::Update(World& world) {
+    detail::ForEachControlInPaintOrder(
+        world, [&](Entity entity, const Control& rect) { DrawControl(canvas_, entity, rect); });
 }
 
 } // namespace slop

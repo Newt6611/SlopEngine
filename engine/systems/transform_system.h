@@ -1,12 +1,15 @@
 #pragma once
 
-#include "engine/ecs/system.h"
+#include <flecs.h>
 
 namespace slop {
 
-class TransformSystem final : public System {
+class World;
+class TransformSystem final {
 private:
-    void OnUpdate(float delta_time) override;
+    friend class World;
+    flecs::system Register(flecs::world& ecs);
+    static void Update(flecs::iter& it);
 };
 
 } // namespace slop

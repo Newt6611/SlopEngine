@@ -663,8 +663,12 @@ void MoveExample() {
 }
 ```
 
-Each world owns its systems. Before the first update, it calls `OnStart()`
-once per system, then calls `OnUpdate(delta_time)` in registration order.
+Each world owns its systems. Built-in systems register with Flecs. Animation,
+localization and transforms use queries. UI and render extraction run once per
+update, even when the scene is empty. `World::Update()` runs built-in and custom
+systems in registration order. For custom systems derived from `slop::System`,
+it calls `OnStart()` once before the first update and `OnUpdate(delta_time)`
+each frame.
 The caller supplies seconds. Systems registered inside a callback join on
 the next update. Use `GetWorld()` in lifecycle callbacks, after construction.
 On teardown, `OnDestroy()` runs in reverse registration order while entities

@@ -1,17 +1,17 @@
 #pragma once
 
-#include "engine/ecs/system.h"
-
 namespace slop {
 
+class World;
 class Canvas2D;
 
-class UILayoutSystem final : public System {
+class UILayoutSystem final {
 public:
     explicit UILayoutSystem(const Canvas2D& canvas) : canvas_(canvas) {}
 
 private:
-    void OnUpdate(float delta_time) override;
+    friend class World;
+    void Update(World& world);
 
     const Canvas2D& canvas_;
 };

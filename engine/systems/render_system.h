@@ -1,17 +1,18 @@
 #pragma once
 
-#include "engine/ecs/system.h"
 #include "engine/renderer/render_scene.h"
 
 namespace slop {
 
-class RenderSystem final : public System {
+class World;
+class RenderSystem final {
 public:
     // The next world update rebuilds this scene in place.
     [[nodiscard]] const RenderScene& GetScene() const { return scene_; }
 
 private:
-    void OnUpdate(float delta_time) override;
+    friend class World;
+    void Update(const World& world);
 
     RenderScene scene_;
 };

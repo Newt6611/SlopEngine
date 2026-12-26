@@ -12,14 +12,14 @@
 
 namespace slop {
 
-void SpriteAnimationSystem::OnUpdate(float delta_time) {
-    if (!std::isfinite(delta_time) || delta_time < 0.0f) {
-        log::Fatal("Animation delta time must be finite and non-negative");
-    }
+flecs::system SpriteAnimationSystem::Register(flecs::world& ecs) {
+    return ecs.system<SpriteAnimator, SpriteRenderer>().kind(0).run(Update);
+}
 
+void SpriteAnimationSystem::Update(flecs::iter& it) {
+    const auto delta_time = it.delta_time();
     std::vector<std::shared_ptr<SpriteAnimator::Callback>> pending;
-    GetWorld().Each<SpriteAnimator, SpriteRenderer>([&](SpriteAnimator& animator,
-                                                        SpriteRenderer& renderer) {
+    const auto advance = [&](SpriteAnimator& animator, SpriteRenderer& renderer) {
         if (!animator.current_) {
             return;
         }
@@ -65,12 +65,28 @@ void SpriteAnimationSystem::OnUpdate(float delta_time) {
             }
         }
         renderer.Sprite = &clip.Frames[animator.frame_].Sprite;
+    };
+
+    detail::InvokeQuery(it, [&](flecs::iter& rows) {
+        if (!std::isfinite(delta_time) || delta_time < 0.0f) {
+            log::Fatal("Animation delta time must be finite and non-negative");
+        }
+
+        while (rows.next()) {
+            auto animators = rows.field<SpriteAnimator>(0);
+            auto renderers = rows.field<SpriteRenderer>(1);
+            for (auto row : rows) {
+                advance(animators[row], renderers[row]);
+            }
+        }
     });
 
     // User code may add or remove entities. Finish the ECS iteration first.
-    for (const auto& callback : pending) {
-        (*callback)();
-    }
+    detail::InvokeSystem(it, [&] {
+        for (const auto& callback : pending) {
+            (*callback)();
+        }
+    });
 }
 
 } // namespace slop

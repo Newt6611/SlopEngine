@@ -1,10 +1,20 @@
+#include "engine/assets/sprite_animation_clip.h"
+#include "engine/components/label.h"
+#include "engine/components/localized_text.h"
+#include "engine/components/sprite_animator.h"
+#include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/world.h"
+#include "engine/localization/localization.h"
+#include "engine/systems/localization_system.h"
+#include "engine/systems/render_system.h"
+#include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -202,6 +212,74 @@ private:
     char id_;
 };
 
+void NativeSystems() {
+    Sprite first, second;
+    SpriteAnimationClip clip({{first, 0.25}, {second, 0.25}});
+    SpriteAnimationLibrary library;
+    library.AddClip("play", clip);
+    Localization localization;
+    std::string trace;
+    World world;
+    world.AddSystem<LocalizationSystem>(localization);
+    world.AddSystem<SpriteAnimationSystem>();
+    world.AddSystem<TransformSystem>();
+    auto& rendering = world.AddSystem<RenderSystem>();
+    world.Update(0);
+
+    auto label = world.AddEntity();
+    label.AddComponent<LocalizedText>("score");
+    label.AddComponent<Label>();
+    auto sprite = world.AddEntity();
+    sprite.AddComponent<Transform>();
+    sprite.AddComponent<SpriteRenderer>();
+    auto& animator = sprite.AddComponent<SpriteAnimator>(library);
+    animator.OnFrame("play", 1, [&] {
+        CHECK(label.GetComponent<Label>().Text == "score");
+        CHECK(sprite.GetComponent<SpriteRenderer>().Sprite == &second);
+        CHECK(sprite.RemoveComponent<SpriteAnimator>());
+        sprite.GetComponent<Transform>().Position.x = 7;
+        world.AddSystem<TraceSystem>(trace, 'D');
+    });
+    animator.OnComplete("play", [&] { trace += 'C'; });
+    animator.Play("play");
+    world.Update(0.5f);
+    CHECK(trace == "C");
+    CHECK(!sprite.HasComponent<SpriteAnimator>());
+    CHECK(rendering.GetScene().SpriteItems.size() == 1);
+    CHECK(rendering.GetScene().SpriteItems.front().ModelToWorld[3].x == 7);
+    CHECK(world.DestroyEntity(sprite));
+    world.Update(0);
+    CHECK(trace == "C+DD");
+    CHECK(rendering.GetScene().SpriteItems.empty());
+}
+
+void CallbackFailure() {
+    Sprite frame;
+    SpriteAnimationClip clip({{frame, 0.25}});
+    SpriteAnimationLibrary library;
+    library.AddClip("play", clip);
+    World world;
+    world.AddSystem<SpriteAnimationSystem>();
+    auto sprite = world.AddEntity();
+    sprite.AddComponent<SpriteRenderer>();
+    auto& animator = sprite.AddComponent<SpriteAnimator>(library);
+    try {
+        world.Update(-1);
+        CHECK(false);
+    } catch (const log::FatalError&) {
+        CHECK(sprite.IsValid());
+    }
+    animator.OnComplete("play", [] { throw std::runtime_error("animation failed"); });
+    animator.Play("play");
+    try {
+        world.Update(0.25f);
+        CHECK(false);
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string(error.what()) == "animation failed");
+    }
+    world.Update(0);
+}
+
 void SystemLifetime() {
     std::string trace;
     {
@@ -227,4 +305,6 @@ int main() {
     OrderedChildrenAndDeletion();
     TransformHierarchy();
     SystemLifetime();
+    NativeSystems();
+    CallbackFailure();
 }

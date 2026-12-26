@@ -11,14 +11,13 @@
 
 namespace slop {
 
-void RenderSystem::OnUpdate(float) {
+void RenderSystem::Update(const World& world) {
     scene_.MeshItems.clear();
     scene_.SpriteItems.clear();
     scene_.Sun.reset();
     scene_.PointLights.clear();
     scene_.SpotLights.clear();
 
-    const auto& world = GetWorld();
     world.Each<Transform, MeshRenderer>([&](const Transform& transform, const MeshRenderer& mesh) {
         // A collapsed axis makes the normal matrix singular.
         if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {

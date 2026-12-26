@@ -61,8 +61,7 @@ void UIInputSystem::CancelPress() {
     }
 }
 
-void UIInputSystem::OnUpdate(float) {
-    auto& world = GetWorld();
+void UIInputSystem::Update(World& world) {
     const bool active = HasActivePress();
     world.Each<Button>([](Button& button) {
         button.Hovered = button.Down = button.Pressed = button.Released = button.Clicked = false;

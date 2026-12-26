@@ -5,12 +5,40 @@
 
 #include <concepts>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 namespace slop {
+
+namespace detail {
+// Flecs runs the callback in a noexcept runner destructor. Report failures
+// after it has finished the iteration and flushed its command queue.
+template <typename Func> void InvokeSystem(flecs::iter& it, Func&& callback) {
+    auto& failure = *it.param<std::exception_ptr>();
+    if (!failure) {
+        try {
+            callback();
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    }
+}
+
+// A run callback owns its iterator until next() returns false.
+template <typename Func> void InvokeQuery(flecs::iter& it, Func&& callback) {
+    InvokeSystem(it, [&] {
+        try {
+            callback(it);
+        } catch (...) {
+            it.fini();
+            throw;
+        }
+    });
+}
+} // namespace detail
 
 class World {
 public:
@@ -25,12 +53,16 @@ public:
     [[nodiscard]] Entity AddEntity();
     bool DestroyEntity(Entity entity);
 
-    template <std::derived_from<System> T, typename... Args> T& AddSystem(Args&&... args) {
-        auto system = std::make_unique<T>(std::forward<Args>(args)...);
-        auto& result = *system;
-        system->world_ = this;
-        systems_.push_back(std::move(system));
-        return result;
+    template <typename T, typename... Args> T& AddSystem(Args&&... args) {
+        auto instance = std::make_shared<T>(std::forward<Args>(args)...);
+        if constexpr (std::derived_from<T, System>) {
+            instance->world_ = this;
+            systems_.push_back({instance, instance.get(), flecs::system{}});
+        } else {
+            auto handle = RegisterNative(*instance);
+            systems_.push_back({instance, nullptr, handle});
+        }
+        return *instance;
     }
 
     void Update(float delta_time);
@@ -60,6 +92,17 @@ public:
     }
 
 private:
+    template <typename T> flecs::system RegisterNative(T& instance) {
+        if constexpr (requires { instance.Register(world_); }) {
+            return instance.Register(world_);
+        } else {
+            // UI and render extraction run once per update, even for an empty scene.
+            return world_.system<>().kind(0).run([this, &instance](flecs::iter& it) {
+                detail::InvokeSystem(it, [&] { instance.Update(*this); });
+            });
+        }
+    }
+
     // Slop uses empty tags as filters and omits them from callback arguments.
     template <typename T> static auto ComponentRef(Entity entity) {
         if constexpr (std::is_empty_v<T>) {
@@ -82,7 +125,13 @@ private:
     }
 
     flecs::world world_;
-    std::vector<std::unique_ptr<System>> systems_;
+    // Keep instances stable for callbacks and references returned by AddSystem.
+    struct Registration {
+        std::shared_ptr<void> Instance;
+        System* Custom;
+        flecs::system Native;
+    };
+    std::vector<Registration> systems_;
     std::size_t started_count_ = 0;
 };
 

@@ -82,7 +82,7 @@ void ArrangeStack(const Entity& entity, const Control& parent, const StackMetric
 
 } // namespace
 
-void UILayoutSystem::OnUpdate(float) {
+void UILayoutSystem::Update(World& world) {
     struct Node {
         Entity Handle;
         Control& Rect;
@@ -91,7 +91,7 @@ void UILayoutSystem::OnUpdate(float) {
         std::optional<StackMetrics> Stack;
     };
     std::vector<Node> nodes;
-    detail::ForEachControlInPaintOrder(GetWorld(), [&](Entity entity, Control& rect) {
+    detail::ForEachControlInPaintOrder(world, [&](Entity entity, Control& rect) {
         auto parent = entity.GetParent();
         const bool managed =
             parent && parent->HasComponent<Control>() && parent->HasComponent<StackLayout>();

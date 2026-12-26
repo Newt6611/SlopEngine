@@ -2,21 +2,22 @@
 
 #include "engine/components/draggable.h"
 #include "engine/ecs/entity.h"
-#include "engine/ecs/system.h"
 
 #include <optional>
 
 namespace slop {
 
+class World;
 class Canvas2D;
 class Input;
 
-class UIInputSystem final : public System {
+class UIInputSystem final {
 public:
     UIInputSystem(const Canvas2D& canvas, const Input& input) : canvas_(canvas), input_(input) {}
 
 private:
-    void OnUpdate(float delta_time) override;
+    friend class World;
+    void Update(World& world);
 
     bool HasActivePress() const;
     void CancelPress();

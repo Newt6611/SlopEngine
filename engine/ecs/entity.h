@@ -86,6 +86,7 @@ public:
 
 private:
     friend class World;
+    friend class TransformSystem;
 
     // Flecs also stores component definitions and other internal entities.
     struct SceneEntity {};
