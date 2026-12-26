@@ -2,16 +2,8 @@
 
 #include "engine/components/transform.h"
 
-#include <vector>
-
 namespace slop {
 namespace {
-
-// Only Entity can edit these links, so both sides always agree.
-struct Hierarchy {
-    std::optional<Entity> Parent;
-    std::vector<Entity> Children;
-};
 
 // Reparenting may happen before the first update or after local changes this frame.
 glm::mat4 CurrentWorldMatrix(Entity entity) {
@@ -44,13 +36,12 @@ bool Entity::SetParent(Entity parent, ParentMode mode) {
         handle_.world().c_ptr() != parent.handle_.world().c_ptr() || parent == *this) {
         return false;
     }
-    const auto previous = GetParent();
-    if (previous == parent) {
+    if (GetParent() == parent) {
         return true;
     }
 
     // Only a node with descendants can create a cycle by moving under one of them.
-    if (!GetChildren().empty()) {
+    if (!ChildIds().empty()) {
         for (auto ancestor = parent.GetParent(); ancestor; ancestor = ancestor->GetParent()) {
             if (*ancestor == *this) {
                 return false;
@@ -69,11 +60,9 @@ bool Entity::SetParent(Entity parent, ParentMode mode) {
         }
     }
 
-    parent.handle_.ensure<Hierarchy>().Children.push_back(*this);
-    if (previous) {
-        RemoveParent();
-    }
-    handle_.ensure<Hierarchy>().Parent = parent;
+    // Set this before the first attachment so table moves preserve sibling order.
+    parent.handle_.add(flecs::OrderedChildren);
+    handle_.child_of(parent.handle_);
     return true;
 }
 
@@ -89,47 +78,31 @@ bool Entity::RemoveParent(ParentMode mode) {
         return false;
     }
 
-    auto& links = parent->handle_.get_mut<Hierarchy>();
-    std::erase(links.Children, *this);
-    if (links.Children.empty() && !links.Parent) {
-        parent->handle_.remove<Hierarchy>();
-    }
-
-    auto& self = handle_.get_mut<Hierarchy>();
-    self.Parent.reset();
-    if (self.Children.empty()) {
-        handle_.remove<Hierarchy>();
-    }
+    handle_.remove(flecs::ChildOf, parent->handle_);
     return true;
 }
 
 std::optional<Entity> Entity::GetParent() const {
-    if (const auto* links = IsValid() ? handle_.try_get<Hierarchy>() : nullptr) {
-        return links->Parent;
+    if (IsValid()) {
+        if (auto parent = handle_.parent()) {
+            return Entity(parent);
+        }
     }
     return std::nullopt;
 }
 
-std::span<const Entity> Entity::GetChildren() const {
-    if (const auto* links = IsValid() ? handle_.try_get<Hierarchy>() : nullptr) {
-        return links->Children;
+std::span<const flecs::entity_t> Entity::ChildIds() const {
+    if (!IsValid() || !handle_.has(flecs::OrderedChildren)) {
+        return {};
     }
-    return {};
+    const auto children = ecs_get_ordered_children(handle_.world().c_ptr(), handle_.id());
+    return {children.ids, static_cast<std::size_t>(children.count)};
 }
 
 void Entity::DetachChildren() {
-    auto* parent = handle_.try_get_mut<Hierarchy>();
-    if (!parent) {
-        return;
-    }
-    // Removing a child's component can relocate the parent's storage.
-    auto children = std::move(parent->Children);
-    for (auto child : children) {
-        auto& links = child.handle_.get_mut<Hierarchy>();
-        links.Parent.reset();
-        if (links.Children.empty()) {
-            child.handle_.remove<Hierarchy>();
-        }
+    // ChildOf cascades deletion. Detach from the back, refreshing the view after each edit.
+    for (auto children = GetChildren(); !children.empty(); children = GetChildren()) {
+        children.back().RemoveParent();
     }
 }
 

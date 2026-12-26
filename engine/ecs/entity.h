@@ -5,6 +5,7 @@
 #include <flecs.h>
 
 #include <optional>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -27,7 +28,12 @@ public:
     bool RemoveParent(ParentMode mode = ParentMode::KEEP_LOCAL);
     [[nodiscard]] std::optional<Entity> GetParent() const;
     // Borrowed in attachment order. Copy handles before changing the hierarchy.
-    [[nodiscard]] std::span<const Entity> GetChildren() const;
+    [[nodiscard]] auto GetChildren() const {
+        auto* world = handle_.world().c_ptr();
+        return ChildIds() | std::views::transform([world](flecs::entity_t id) {
+                   return Entity(flecs::entity(world, id));
+               });
+    }
 
     template <typename T, typename... Args> decltype(auto) AddComponent(Args&&... args) {
         if (!IsValid()) {
@@ -84,6 +90,7 @@ private:
     // Flecs also stores component definitions and other internal entities.
     struct SceneEntity {};
     explicit Entity(flecs::entity handle);
+    [[nodiscard]] std::span<const flecs::entity_t> ChildIds() const;
     void DetachChildren();
 
     flecs::entity handle_;

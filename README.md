@@ -574,8 +574,8 @@ use a handle after its world is destroyed.
 
 ### Entity hierarchy
 
-Use entity handles to create or change relationships. The engine adds an
-internal hierarchy component only while an entity has a parent or children.
+Use entity handles to create or change relationships. Slop stores parent links
+with Flecs `ChildOf` and preserves attachment order with `OrderedChildren`.
 Grouping entities can have children without a transform.
 
 ```cpp
@@ -590,7 +590,7 @@ button.RemoveParent();   // The button is now a root.
 ```
 
 `GetParent()` returns an optional handle. `GetChildren()` returns a borrowed
-span of direct children in attachment order. Copy any handles you need before
+range of direct children in attachment order. Copy any handles you need before
 changing the hierarchy. Setting the same parent twice preserves sibling order.
 `SetParent()` returns false for invalid handles, links across worlds, and
 cycles, leaving the previous relationship intact.

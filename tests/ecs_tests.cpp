@@ -108,6 +108,34 @@ void Hierarchy() {
     CHECK(leaf.GetParent() == a);
 }
 
+void OrderedChildrenAndDeletion() {
+    World world;
+    auto root = world.AddEntity();
+    auto first = root.AddChild();
+    auto middle = root.AddChild();
+    auto last = root.AddChild();
+    auto child = middle.AddChild();
+    auto leaf = child.AddChild();
+    child.AddComponent<Transform>().Position.x = 3;
+    first.AddComponent<Health>(1);
+    last.AddComponent<Selected>();
+    CHECK(first.RemoveComponent<Health>());
+    CHECK(root.GetChildren().size() == 3);
+    CHECK(root.GetChildren()[0] == first);
+    CHECK(root.GetChildren()[1] == middle);
+    CHECK(root.GetChildren()[2] == last);
+
+    CHECK(world.DestroyEntity(middle));
+    CHECK(!middle.GetParent() && middle.GetChildren().empty());
+    CHECK(root.GetChildren().size() == 2);
+    CHECK(root.GetChildren()[0] == first && root.GetChildren()[1] == last);
+    CHECK(child.IsValid() && !child.GetParent());
+    CHECK(child.GetComponent<Transform>().Position.x == 3);
+    CHECK(leaf.GetParent() == child);
+    CHECK(child.SetParent(root));
+    CHECK(root.GetChildren().back() == child);
+}
+
 void CheckMatrix(const glm::mat4& actual, const glm::mat4& expected) {
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {
@@ -196,6 +224,7 @@ int main() {
     ComponentsAndQueries();
     TagsAndSceneEntities();
     Hierarchy();
+    OrderedChildrenAndDeletion();
     TransformHierarchy();
     SystemLifetime();
 }

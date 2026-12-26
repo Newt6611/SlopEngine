@@ -3,6 +3,7 @@
 #include "engine/components/control.h"
 #include "engine/ecs/world.h"
 
+#include <ranges>
 #include <vector>
 
 namespace slop::detail {
@@ -24,7 +25,8 @@ template <typename Visitor> void ForEachControlInPaintOrder(World& world, Visito
 
             // Reverse the push order so siblings paint in attachment order over their parent.
             const auto children = entity.GetChildren();
-            pending.insert(pending.end(), children.rbegin(), children.rend());
+            pending.insert(pending.end(), std::ranges::rbegin(children),
+                           std::ranges::rend(children));
         }
     });
 }
