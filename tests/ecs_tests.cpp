@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace {
 using namespace slop;
@@ -49,6 +50,14 @@ void ComponentsAndQueries() {
         health.Value -= 3;
     });
     CHECK(matches == 1);
+    const World& read_only = world;
+    read_only.Each<Health, Transform>([&](flecs::entity handle, auto& health, const Transform&) {
+        static_assert(std::is_const_v<std::remove_reference_t<decltype(health)>>);
+        CHECK(Entity(handle) == player);
+        CHECK(health.Value == 7);
+        ++matches;
+    });
+    CHECK(matches == 2);
     CHECK(copy.GetComponent<Health>().Value == 7);
     CHECK(player.RemoveComponent<Health>());
     CHECK(!player.HasComponent<Health>());

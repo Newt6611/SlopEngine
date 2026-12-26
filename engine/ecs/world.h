@@ -107,6 +107,10 @@ public:
         world_.query_builder<Components...>().each(std::forward<Func>(callback));
     }
 
+    template <typename... Components, typename Func> void Each(Func&& callback) const {
+        world_.query_builder<const Components...>().each(std::forward<Func>(callback));
+    }
+
 private:
     template <typename T> flecs::system RegisterNative(T& instance) {
         if constexpr (requires { instance.Register(world_); }) {

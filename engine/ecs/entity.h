@@ -17,6 +17,8 @@ enum class ParentMode { KEEP_LOCAL, KEEP_WORLD };
 // Copies refer to the same entity. The owning World must outlive every use of this handle.
 class Entity {
 public:
+    // Preserve the stage of a Flecs query handle so deferred writes stay deferred.
+    explicit Entity(flecs::entity handle);
     [[nodiscard]] bool IsValid() const;
     bool operator==(const Entity& other) const {
         return handle_.world().c_ptr() == other.handle_.world().c_ptr() &&
@@ -90,7 +92,6 @@ private:
 
     // Flecs also stores component definitions and other internal entities.
     struct SceneEntity {};
-    explicit Entity(flecs::entity handle);
     [[nodiscard]] std::span<const flecs::entity_t> ChildIds() const;
     void DetachChildren();
 
