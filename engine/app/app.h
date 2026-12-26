@@ -32,10 +32,13 @@ public:
 
     [[nodiscard]] World& GetWorld() { return world_; }
     int Run(const RunConfig& config);
+    // A menu or system can request exit after the current frame is submitted.
+    void RequestQuit() { quit_requested_ = true; }
 
 private:
     struct BeginFrame;
     struct RenderSubmit;
+    bool quit_requested_ = false;
     const RunConfig* active_ = nullptr;
     SDLWindow& window_;
     SDLInput& input_;

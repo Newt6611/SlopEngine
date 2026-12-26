@@ -19,6 +19,8 @@ public:
 
     // Clear the previous draw list and fit the canvas into the current drawable.
     void Begin(glm::ivec2 drawable_size);
+    // Restore a saved draw list without replacing the current viewport or camera.
+    void RestoreSprites(const RenderScene& snapshot) { scene_.SpriteItems = snapshot.SpriteItems; }
     [[nodiscard]] glm::vec2 SnapToPixel(glm::vec2 position) const;
     [[nodiscard]] std::optional<glm::vec2> ToCanvas(glm::vec2 drawable_position) const;
 

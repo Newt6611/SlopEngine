@@ -72,6 +72,7 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
 }
 
 int App::Run(const RunConfig& config) {
+    quit_requested_ = false;
     Timer timer;
     while (true) {
         window_.PollEvents();
@@ -87,6 +88,8 @@ int App::Run(const RunConfig& config) {
             throw;
         }
         active_ = nullptr;
+        if (quit_requested_)
+            return 0;
         // Avoid busy polling when a minimized window has no swapchain texture.
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
