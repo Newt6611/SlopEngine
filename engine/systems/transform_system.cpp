@@ -9,7 +9,8 @@ namespace slop {
 
 flecs::system TransformSystem::Register(flecs::world& ecs) {
     return ecs.system<>()
-        .kind(0)
+        .kind<phase::Transform>()
+        .immediate()
         .with<Entity::SceneEntity>()
         .without(flecs::ChildOf, flecs::Wildcard)
         .run([](flecs::iter& it) { detail::InvokeQuery(it, Update); });

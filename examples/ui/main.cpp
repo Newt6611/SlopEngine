@@ -8,13 +8,11 @@
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
-#include "engine/systems/ui_input_system.h"
-#include "engine/systems/ui_layout_system.h"
-#include "engine/systems/ui_render_system.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
@@ -54,9 +52,7 @@ int main(int, char**) {
 
         slop::Canvas2D canvas({960, 600});
         slop::World world;
-        world.AddSystem<slop::UILayoutSystem>(canvas);
-        world.AddSystem<slop::UIInputSystem>(canvas, input);
-        world.AddSystem<slop::UIRenderSystem>(canvas);
+        world.Import<slop::UIModule>(canvas, input);
 
         auto root = world.AddEntity();
         root.AddComponent<slop::Control>();

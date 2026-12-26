@@ -6,8 +6,7 @@
 #include "engine/components/transform.h"
 #include "engine/ecs/world.h"
 #include "engine/localization/localization.h"
-#include "engine/systems/localization_system.h"
-#include "engine/systems/render_system.h"
+#include "engine/modules/modules.h"
 #include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
 
@@ -220,10 +219,12 @@ void NativeSystems() {
     Localization localization;
     std::string trace;
     World world;
-    world.AddSystem<LocalizationSystem>(localization);
-    world.AddSystem<SpriteAnimationSystem>();
-    world.AddSystem<TransformSystem>();
-    auto& rendering = world.AddSystem<RenderSystem>();
+    // Import in reverse execution order and check that repeated imports are idempotent.
+    auto& rendering = world.Import<RenderModule>().Rendering;
+    CHECK(&world.Import<RenderModule>().Rendering == &rendering);
+    world.Import<AnimationModule>();
+    world.Import<AnimationModule>();
+    world.Import<LocalizationModule>(localization);
     world.Update(0);
 
     auto label = world.AddEntity();
@@ -234,7 +235,7 @@ void NativeSystems() {
     sprite.AddComponent<SpriteRenderer>();
     auto& animator = sprite.AddComponent<SpriteAnimator>(library);
     animator.OnFrame("play", 1, [&] {
-        CHECK(label.GetComponent<Label>().Text == "score");
+        CHECK(label.GetComponent<Label>().Text == "changed");
         CHECK(sprite.GetComponent<SpriteRenderer>().Sprite == &second);
         CHECK(sprite.RemoveComponent<SpriteAnimator>());
         sprite.GetComponent<Transform>().Position.x = 7;
@@ -242,7 +243,12 @@ void NativeSystems() {
     });
     animator.OnComplete("play", [&] { trace += 'C'; });
     animator.Play("play");
-    world.Update(0.5f);
+    world.Update(0);
+    CHECK(sprite.GetComponent<SpriteRenderer>().Sprite == &first);
+    world.Update(0.125f);
+    CHECK(sprite.GetComponent<SpriteRenderer>().Sprite == &first);
+    label.GetComponent<LocalizedText>().SetKey("changed");
+    world.Update(0.375f);
     CHECK(trace == "C");
     CHECK(!sprite.HasComponent<SpriteAnimator>());
     CHECK(rendering.GetScene().SpriteItems.size() == 1);
@@ -253,6 +259,32 @@ void NativeSystems() {
     CHECK(rendering.GetScene().SpriteItems.empty());
 }
 
+class SpawnSystem final : public System {
+public:
+    RenderSystem* Rendering = nullptr;
+    void OnUpdate(float) override {
+        if (!Rendering) {
+            auto& world = GetWorld();
+            auto sprite = world.AddEntity();
+            sprite.AddComponent<Transform>().Position.x = 4;
+            sprite.AddComponent<SpriteRenderer>();
+            Rendering = &world.Import<RenderModule>().Rendering;
+        }
+    }
+};
+
+void LateModuleImport() {
+    World world;
+    auto& spawn = world.AddSystem<SpawnSystem>();
+    world.Update(0);
+    CHECK(spawn.Rendering != nullptr);
+    CHECK(spawn.Rendering->GetScene().SpriteItems.empty());
+    world.Update(0);
+    const auto& items = spawn.Rendering->GetScene().SpriteItems;
+    CHECK(items.size() == 1);
+    CHECK(items.front().ModelToWorld[3].x == 4);
+}
+
 void CallbackFailure() {
     Sprite frame;
     SpriteAnimationClip clip({{frame, 0.25}});
@@ -260,6 +292,7 @@ void CallbackFailure() {
     library.AddClip("play", clip);
     World world;
     world.AddSystem<SpriteAnimationSystem>();
+    world.Import<RenderModule>();
     auto sprite = world.AddEntity();
     sprite.AddComponent<SpriteRenderer>();
     auto& animator = sprite.AddComponent<SpriteAnimator>(library);
@@ -306,5 +339,6 @@ int main() {
     TransformHierarchy();
     SystemLifetime();
     NativeSystems();
+    LateModuleImport();
     CallbackFailure();
 }

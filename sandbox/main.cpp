@@ -7,10 +7,9 @@
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
-#include "engine/systems/render_system.h"
-#include "engine/systems/transform_system.h"
 #include "engine/window/sdl_window.h"
 #include "sandbox/camera_controller.h"
 
@@ -41,8 +40,7 @@ int main(int, char**) {
 
         slop::Renderer renderer(*device, *swapchain, assets);
         slop::World world;
-        world.AddSystem<slop::TransformSystem>();
-        auto& rendering = world.AddSystem<slop::RenderSystem>();
+        auto& rendering = world.Import<slop::RenderModule>().Rendering;
 
         auto ball = world.AddEntity();
         ball.AddComponent<slop::Transform>();

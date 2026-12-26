@@ -15,16 +15,11 @@
 #include "engine/core/timer.h"
 #include "engine/ecs/world.h"
 #include "engine/input/sdl_input.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
-#include "engine/systems/render_system.h"
-#include "engine/systems/sprite_animation_system.h"
-#include "engine/systems/transform_system.h"
-#include "engine/systems/ui_input_system.h"
-#include "engine/systems/ui_layout_system.h"
-#include "engine/systems/ui_render_system.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
@@ -87,15 +82,9 @@ int main(int, char**) {
 
         slop::Canvas2D canvas({1280, 720});
         slop::World world;
-        world.AddSystem<slop::SpriteAnimationSystem>();
-        world.AddSystem<slop::TransformSystem>();
-        world.AddSystem<slop::UILayoutSystem>(canvas);
-        world.AddSystem<slop::UIInputSystem>(canvas, input);
-        world.AddSystem<slop::UIRenderSystem>(canvas);
-        auto& rendering = world.AddSystem<slop::RenderSystem>();
-        // Show the source sheet beside enlarged selections from the same texture.
-        AddSprite(world, atlas, {-4.25f, 0}, 0.75f);
-        AddSprite(world, tracks, {5.0f, -1.5f}, 1.5f);
+        auto& rendering = world.Import<slop::RenderModule>().Rendering;
+        world.Import<slop::UIModule>(canvas, input);
+        world.Import<slop::AnimationModule>();
 
         // Each chest borrows the same library and advances its own clock.
         const auto add_chest = [&](float x, float speed) {

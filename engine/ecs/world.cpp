@@ -1,10 +1,29 @@
 #include "engine/ecs/world.h"
 
 #include "engine/core/logger.h"
+#include "engine/modules/modules.h"
 
 #include <exception>
 
 namespace slop {
+
+World::World() {
+    world_.set_ctx(&context_);
+    world_.import<CoreModule>();
+    // Keep legacy gameplay callbacks in registration order within one phase.
+    world_.system<>("GameplaySystems")
+        .kind<phase::Gameplay>()
+        .immediate()
+        .run([this](flecs::iter& it) {
+            detail::InvokeSystem(it, [&] {
+                for (std::size_t i = 0; i < started_count_; ++i) {
+                    if (auto* custom = systems_[i].Custom) {
+                        custom->OnUpdate(it.delta_time());
+                    }
+                }
+            });
+        });
+}
 
 World::~World() {
     // Unwind in reverse registration order while the Flecs world is still alive.
@@ -39,21 +58,16 @@ void World::Update(float delta_time) {
     while (started_count_ < count) {
         if (auto* custom = systems_[started_count_].Custom) {
             custom->OnStart();
+        } else {
+            systems_[started_count_].Native.enable();
         }
         ++started_count_;
     }
-    for (std::size_t i = 0; i < count; ++i) {
-        if (auto* custom = systems_[i].Custom) {
-            custom->OnUpdate(delta_time);
-        } else {
-            // A callback can grow systems_, so run from a copy of the handle.
-            const auto native = systems_[i].Native;
-            std::exception_ptr failure;
-            native.run(delta_time, &failure);
-            if (failure) {
-                std::rethrow_exception(failure);
-            }
-        }
+
+    // Run the default Flecs pipeline with the caller's exact timestep, including zero.
+    world_.run_pipeline(0, delta_time);
+    if (context_.Failure) {
+        std::rethrow_exception(std::exchange(context_.Failure, {}));
     }
 }
 

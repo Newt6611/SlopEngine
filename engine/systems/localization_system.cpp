@@ -9,7 +9,7 @@
 namespace slop {
 
 flecs::system LocalizationSystem::Register(flecs::world& ecs) {
-    return ecs.system<LocalizedText, Label>().kind(0).each(
+    return ecs.system<LocalizedText, Label>().kind<phase::Localization>().immediate().each(
         [this](flecs::iter& it, std::size_t, LocalizedText& text, Label& label) {
             detail::InvokeSystem(it, [&] {
                 const auto revision = localization_.GetRevision();

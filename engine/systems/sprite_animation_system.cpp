@@ -13,7 +13,8 @@
 namespace slop {
 
 flecs::system SpriteAnimationSystem::Register(flecs::world& ecs) {
-    return ecs.system<SpriteAnimator, SpriteRenderer>().kind(0).run(Update);
+    return ecs.system<SpriteAnimator, SpriteRenderer>().kind<phase::Animation>().immediate().run(
+        Update);
 }
 
 void SpriteAnimationSystem::Update(flecs::iter& it) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ecs/phases.h"
+
 #include "engine/components/draggable.h"
 #include "engine/ecs/entity.h"
 
@@ -17,6 +19,7 @@ public:
 
 private:
     friend class World;
+    using Phase = phase::UIInput;
     void Update(World& world);
 
     bool HasActivePress() const;

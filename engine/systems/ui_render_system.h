@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ecs/phases.h"
+
 namespace slop {
 
 class World;
@@ -11,6 +13,7 @@ public:
 
 private:
     friend class World;
+    using Phase = phase::UIRender;
     void Update(World& world);
 
     Canvas2D& canvas_;

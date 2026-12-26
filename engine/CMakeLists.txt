@@ -18,6 +18,9 @@ add_library(engine STATIC
     core/timer.h
     ecs/entity.h
     ecs/entity.cpp
+    ecs/phases.h
+    modules/modules.h
+    modules/modules.cpp
     ecs/system.h
     ecs/system.cpp
     ecs/world.h

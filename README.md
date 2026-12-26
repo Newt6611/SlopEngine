@@ -335,14 +335,12 @@ strip in `examples/2d/main.cpp`.
 
 ### Buttons
 
-Include `engine/components/button.h` and `engine/systems/ui_input_system.h`.
-Register input after layout and before UI rendering. The canvas and input
-must outlive the systems.
+Include `engine/components/button.h` and `engine/modules/modules.h`.
+The UI module runs input after layout and before drawing. The canvas and
+input must outlive the world.
 
 ```cpp
-world.AddSystem<slop::UILayoutSystem>(canvas);
-world.AddSystem<slop::UIInputSystem>(canvas, input);
-world.AddSystem<slop::UIRenderSystem>(canvas);
+world.Import<slop::UIModule>(canvas, input);
 
 auto play = world.AddEntity();
 play.AddComponent<slop::Control>(slop::Control{
@@ -497,8 +495,8 @@ and `close`. Each animator starts the other clip when one finishes.
 From left to right they play at 0.5×, 1× and 2×. Only the second frame
 of `open` logs a message. The second frame of `close` has no handler.
 
-For a single chest that opens once, register `SpriteAnimationSystem`
-before `RenderSystem` so the renderer sees the new sprite in the same update.
+For a single chest that opens once, import the render and animation modules.
+Animation runs before render extraction, so a new sprite appears in the same update.
 Each frame pairs a sprite with a positive duration in seconds.
 
 ```cpp
@@ -513,9 +511,8 @@ slop::SpriteAnimationLibrary animations;
 animations.AddClip("open", open_chest);
 
 slop::World world;
-world.AddSystem<slop::SpriteAnimationSystem>();
-world.AddSystem<slop::TransformSystem>();
-world.AddSystem<slop::RenderSystem>();
+world.Import<slop::RenderModule>();
+world.Import<slop::AnimationModule>();
 auto chest = world.AddEntity();
 chest.AddComponent<slop::Transform>();
 chest.AddComponent<slop::SpriteRenderer>();
@@ -600,15 +597,15 @@ become roots and keep their local transforms and descendants.
 
 ### Transform hierarchy
 
-Include `engine/systems/transform_system.h` and register `TransformSystem`
-after systems that change local transforms and before `RenderSystem`.
+Import `TransformModule` for a standalone transform pass. `RenderModule`
+already imports it. The pipeline updates transforms after gameplay and animation.
 The system walks the hierarchy from the roots each frame, passing through
 grouping entities that lack a transform. Both sprites and meshes use
 the resulting world matrices.
 
 ```cpp
 slop::World world;
-world.AddSystem<slop::TransformSystem>();
+world.Import<slop::TransformModule>();
 auto player = world.AddEntity();
 player.AddComponent<slop::Transform>().Position = {10, 0, 0};
 auto weapon = world.AddEntity();
@@ -630,6 +627,37 @@ even before the next update. It also works with `RemoveParent()`. Check the
 return value. The operation fails without changing the hierarchy if the
 moving entity lacks a transform, the new parent matrix is singular, or the
 required local matrix has a collapsed axis or shear.
+
+### Modules and execution order
+
+Include `engine/ecs/world.h` and `engine/modules/modules.h`. Every Slop world
+imports `CoreModule`, which defines the phases of the Flecs pipeline. Import
+only the features the world uses. A headless world can run gameplay and
+transforms without creating a window or GPU device.
+
+```cpp
+slop::World world;
+auto& rendering = world.Import<slop::RenderModule>().Rendering;
+world.Import<slop::UIModule>(canvas, input);
+world.Import<slop::AnimationModule>();
+world.Import<slop::LocalizationModule>(localization);
+```
+
+Each module installs once per world. The first import binds borrowed resources
+such as the canvas, input and localization catalog. Keep them alive until the
+world is destroyed. Use `AddSystem` for individual passes, such as UI layout
+without input. Avoid registering the same pass both directly and via a module.
+
+`World::Update(seconds)` runs the pipeline with the supplied time step, including
+zero. Flecs orders the phases by their dependencies regardless of import order.
+
+```text
+Gameplay → Localization → Animation → Transform
+         → UILayout → UIInput → RenderExtract → UIRender
+```
+
+The application still polls events, begins the canvas, uploads assets and
+submits the resulting scene to the renderer.
 
 ### Update components with a system
 
@@ -663,14 +691,10 @@ void MoveExample() {
 }
 ```
 
-Each world owns its systems. Built-in systems register with Flecs. Animation,
-localization and transforms use queries. UI and render extraction run once per
-update, even when the scene is empty. `World::Update()` runs built-in and custom
-systems in registration order. For custom systems derived from `slop::System`,
-it calls `OnStart()` once before the first update and `OnUpdate(delta_time)`
-each frame.
-The caller supplies seconds. Systems registered inside a callback join on
-the next update. Use `GetWorld()` in lifecycle callbacks, after construction.
+Each world owns its systems. Custom systems derived from `slop::System` run in
+registration order within Gameplay. The world calls `OnStart()` once before
+the first update and `OnUpdate(delta_time)` each frame. Systems registered
+inside a callback join on the next update. Use `GetWorld()` in lifecycle callbacks, after construction.
 On teardown, `OnDestroy()` runs in reverse registration order while entities
 are still available, even if the world never received an update.
 
@@ -695,8 +719,7 @@ assets.UploadPending();
 slop::Renderer renderer(*device, *swapchain, assets);
 
 slop::World world;
-world.AddSystem<slop::TransformSystem>();
-auto& rendering = world.AddSystem<slop::RenderSystem>();
+auto& rendering = world.Import<slop::RenderModule>().Rendering;
 auto ball = world.AddEntity();
 ball.AddComponent<slop::Transform>();
 ball.AddComponent<slop::MeshRenderer>(model);
@@ -706,8 +729,7 @@ world.Update(delta_time);
 renderer.Render(rendering.GetScene(), camera);
 ```
 
-Register gameplay systems before `TransformSystem` so their changes show up
-in the same frame. Each update gathers entities with both components,
+Each update gathers entities with both components,
 skipping zero scale, plus point lights, spotlights and up to one
 directional light. Both passes read the same render items until the next
 update. Without a directional light the shadow map stays clear.

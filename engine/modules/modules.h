@@ -1,0 +1,49 @@
+#pragma once
+
+#include "engine/systems/render_system.h"
+
+#include <flecs.h>
+
+namespace slop {
+
+class Canvas2D;
+class Input;
+class Localization;
+
+struct CoreModule {
+    explicit CoreModule(flecs::world& ecs);
+};
+
+struct TransformModule {
+    explicit TransformModule(flecs::world& ecs);
+};
+
+struct AnimationModule {
+    explicit AnimationModule(flecs::world& ecs);
+};
+
+struct RenderModule {
+    explicit RenderModule(flecs::world& ecs);
+    RenderSystem& Rendering;
+};
+
+struct UIResources {
+    Canvas2D& Canvas;
+    const Input& Controls;
+};
+
+struct UIModule {
+    using Resources = UIResources;
+    explicit UIModule(flecs::world& ecs);
+};
+
+struct LocalizationResources {
+    const Localization& Catalog;
+};
+
+struct LocalizationModule {
+    using Resources = LocalizationResources;
+    explicit LocalizationModule(flecs::world& ecs);
+};
+
+} // namespace slop

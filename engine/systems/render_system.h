@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ecs/phases.h"
+
 #include "engine/renderer/render_scene.h"
 
 namespace slop {
@@ -12,6 +14,7 @@ public:
 
 private:
     friend class World;
+    using Phase = phase::RenderExtract;
     void Update(const World& world);
 
     RenderScene scene_;

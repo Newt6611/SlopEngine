@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ecs/entity.h"
+#include "engine/ecs/phases.h"
 #include "engine/ecs/system.h"
 
 #include <concepts>
@@ -14,10 +15,18 @@
 namespace slop {
 
 namespace detail {
-// Flecs runs the callback in a noexcept runner destructor. Report failures
-// after it has finished the iteration and flushed its command queue.
+struct WorldContext {
+    World& Owner;
+    std::exception_ptr Failure;
+};
+
+inline WorldContext& Context(const flecs::world& ecs) {
+    return *static_cast<WorldContext*>(ecs.get_ctx());
+}
+
+// Let the pipeline finish safely before propagating a callback exception.
 template <typename Func> void InvokeSystem(flecs::iter& it, Func&& callback) {
-    auto& failure = *it.param<std::exception_ptr>();
+    auto& failure = Context(it.world()).Failure;
     if (!failure) {
         try {
             callback();
@@ -29,6 +38,10 @@ template <typename Func> void InvokeSystem(flecs::iter& it, Func&& callback) {
 
 // A run callback owns its iterator until next() returns false.
 template <typename Func> void InvokeQuery(flecs::iter& it, Func&& callback) {
+    if (Context(it.world()).Failure) {
+        it.fini();
+        return;
+    }
     InvokeSystem(it, [&] {
         try {
             callback(it);
@@ -42,7 +55,7 @@ template <typename Func> void InvokeQuery(flecs::iter& it, Func&& callback) {
 
 class World {
 public:
-    World() = default;
+    World();
     ~World();
 
     World(const World&) = delete;
@@ -53,6 +66,19 @@ public:
     [[nodiscard]] Entity AddEntity();
     bool DestroyEntity(Entity entity);
 
+    template <typename Module, typename... Args> Module& Import(Args&&... args) {
+        if constexpr (requires { typename Module::Resources; }) {
+            using Resources = typename Module::Resources;
+            if (!world_.has<Resources>()) {
+                world_.emplace<Resources>(std::forward<Args>(args)...);
+            }
+        } else {
+            static_assert(sizeof...(Args) == 0);
+        }
+        world_.import<Module>();
+        return world_.get_mut<Module>();
+    }
+
     template <typename T, typename... Args> T& AddSystem(Args&&... args) {
         auto instance = std::make_shared<T>(std::forward<Args>(args)...);
         if constexpr (std::derived_from<T, System>) {
@@ -60,6 +86,7 @@ public:
             systems_.push_back({instance, instance.get(), flecs::system{}});
         } else {
             auto handle = RegisterNative(*instance);
+            handle.disable();
             systems_.push_back({instance, nullptr, handle});
         }
         return *instance;
@@ -97,9 +124,10 @@ private:
             return instance.Register(world_);
         } else {
             // UI and render extraction run once per update, even for an empty scene.
-            return world_.system<>().kind(0).run([this, &instance](flecs::iter& it) {
-                detail::InvokeSystem(it, [&] { instance.Update(*this); });
-            });
+            return world_.system<>().kind<typename T::Phase>().immediate().run(
+                [this, &instance](flecs::iter& it) {
+                    detail::InvokeSystem(it, [&] { instance.Update(*this); });
+                });
         }
     }
 
@@ -124,6 +152,7 @@ private:
         }
     }
 
+    detail::WorldContext context_{*this, {}};
     flecs::world world_;
     // Keep instances stable for callbacks and references returned by AddSystem.
     struct Registration {
