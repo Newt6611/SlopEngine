@@ -26,23 +26,22 @@ glm::mat4 CurrentWorldMatrix(Entity entity) {
 
 } // namespace
 
-Entity::Entity(entt::handle handle) : handle_(handle) {}
+Entity::Entity(flecs::entity handle) : handle_(handle) {}
 
-bool Entity::IsValid() const { return handle_.valid(); }
+bool Entity::IsValid() const { return handle_.is_alive(); }
 
 Entity Entity::AddChild() {
     if (!IsValid()) {
         log::Fatal("Cannot add a child to a destroyed entity");
     }
-    auto& registry = *handle_.registry();
-    Entity child(entt::handle{registry, registry.create()});
+    Entity child(handle_.world().entity().add<SceneEntity>());
     child.SetParent(*this);
     return child;
 }
 
 bool Entity::SetParent(Entity parent, ParentMode mode) {
-    if (!IsValid() || !parent.IsValid() || handle_.registry() != parent.handle_.registry() ||
-        parent == *this) {
+    if (!IsValid() || !parent.IsValid() ||
+        handle_.world().c_ptr() != parent.handle_.world().c_ptr() || parent == *this) {
         return false;
     }
     const auto previous = GetParent();
@@ -70,11 +69,11 @@ bool Entity::SetParent(Entity parent, ParentMode mode) {
         }
     }
 
-    parent.handle_.get_or_emplace<Hierarchy>().Children.push_back(*this);
+    parent.handle_.ensure<Hierarchy>().Children.push_back(*this);
     if (previous) {
         RemoveParent();
     }
-    handle_.get_or_emplace<Hierarchy>().Parent = parent;
+    handle_.ensure<Hierarchy>().Parent = parent;
     return true;
 }
 
@@ -90,13 +89,13 @@ bool Entity::RemoveParent(ParentMode mode) {
         return false;
     }
 
-    auto& links = parent->handle_.get<Hierarchy>();
+    auto& links = parent->handle_.get_mut<Hierarchy>();
     std::erase(links.Children, *this);
     if (links.Children.empty() && !links.Parent) {
         parent->handle_.remove<Hierarchy>();
     }
 
-    auto& self = handle_.get<Hierarchy>();
+    auto& self = handle_.get_mut<Hierarchy>();
     self.Parent.reset();
     if (self.Children.empty()) {
         handle_.remove<Hierarchy>();
@@ -119,14 +118,14 @@ std::span<const Entity> Entity::GetChildren() const {
 }
 
 void Entity::DetachChildren() {
-    auto* parent = handle_.try_get<Hierarchy>();
+    auto* parent = handle_.try_get_mut<Hierarchy>();
     if (!parent) {
         return;
     }
-    // Removing a child's component can relocate the parent's storage in EnTT.
+    // Removing a child's component can relocate the parent's storage.
     auto children = std::move(parent->Children);
     for (auto child : children) {
-        auto& links = child.handle_.get<Hierarchy>();
+        auto& links = child.handle_.get_mut<Hierarchy>();
         links.Parent.reset();
         if (links.Children.empty()) {
             child.handle_.remove<Hierarchy>();

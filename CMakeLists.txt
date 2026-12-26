@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
-        sdl/CMakeLists.txt glm/CMakeLists.txt entt/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
+        sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
         json/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
@@ -18,7 +18,9 @@ add_subdirectory(submodule/sdl EXCLUDE_FROM_ALL)
 set(GLM_BUILD_LIBRARY OFF)
 add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
 
-add_subdirectory(submodule/entt EXCLUDE_FROM_ALL)
+set(FLECS_SHARED OFF)
+set(FLECS_STATIC ON)
+add_subdirectory(submodule/flecs EXCLUDE_FROM_ALL)
 add_subdirectory(submodule/json EXCLUDE_FROM_ALL)
 
 set(SPDLOG_USE_STD_FORMAT ON)
@@ -97,6 +99,15 @@ function(slop_configure_game target)
 endfunction()
 
 if(PROJECT_IS_TOP_LEVEL)
+    option(SLOP_BUILD_TESTS "Build Slop regression tests" ON)
+    if(SLOP_BUILD_TESTS)
+        enable_testing()
+        add_executable(slop_ecs_tests tests/ecs_tests.cpp)
+        slop_configure_target(slop_ecs_tests)
+        target_link_libraries(slop_ecs_tests PRIVATE engine)
+        add_test(NAME slop.ecs COMMAND slop_ecs_tests)
+    endif()
+
     add_subdirectory(sandbox)
     add_subdirectory(examples/2d)
     add_subdirectory(examples/ui)

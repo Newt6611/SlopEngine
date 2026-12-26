@@ -3,11 +3,10 @@
 #include "engine/ecs/entity.h"
 #include "engine/ecs/system.h"
 
-#include <entt/entity/registry.hpp>
-
 #include <concepts>
 #include <cstddef>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,7 +17,6 @@ public:
     World() = default;
     ~World();
 
-    // Entity handles keep the address of this registry.
     World(const World&) = delete;
     World& operator=(const World&) = delete;
     World(World&&) = delete;
@@ -37,32 +35,53 @@ public:
 
     void Update(float delta_time);
 
-    // Use the entity handle when the callback needs to remove a component from the current entity.
+    // Collect handles before callbacks so removing the current component cannot
+    // move a row out from under an active Flecs iterator.
     template <typename... Components, typename Func> void EachEntity(Func&& callback) {
-        if constexpr (sizeof...(Components) == 0) {
-            for (auto [id] : registry_.storage<entt::entity>().each()) {
-                callback(Entity(entt::handle{registry_, id}));
+        std::vector<Entity> matches;
+        auto query = world_.query_builder<>();
+        query.with<Entity::SceneEntity>();
+        (query.with<std::remove_const_t<Components>>(), ...);
+        query.each([&](flecs::entity e) { matches.push_back(Entity(e)); });
+        for (auto entity : matches) {
+            if (entity.IsValid() && (entity.HasComponent<Components>() && ...)) {
+                std::apply(callback, std::tuple_cat(std::make_tuple(entity),
+                                                    ComponentRef<Components>(entity)...));
             }
-        } else {
-            registry_.view<Components...>().each([&](entt::entity id, auto&... components) {
-                callback(Entity(entt::handle{registry_, id}), components...);
-            });
         }
     }
 
-    // Only pass component references to gameplay code, keeping EnTT's ID internal.
     template <typename... Components, typename Func> void Each(Func&& callback) {
-        registry_.view<Components...>().each(
-            [&](entt::entity, auto&... components) { callback(components...); });
+        Visit<Components...>(callback);
     }
 
     template <typename... Components, typename Func> void Each(Func&& callback) const {
-        registry_.view<Components...>().each(
-            [&](entt::entity, const auto&... components) { callback(components...); });
+        Visit<const Components...>(callback);
     }
 
 private:
-    entt::registry registry_;
+    // Slop uses empty tags as filters and omits them from callback arguments.
+    template <typename T> static auto ComponentRef(Entity entity) {
+        if constexpr (std::is_empty_v<T>) {
+            return std::tuple<>();
+        } else {
+            return std::tie(entity.GetComponent<T>());
+        }
+    }
+
+    template <typename... Components, typename Func> void Visit(Func& callback) const {
+        if constexpr ((std::is_empty_v<Components> || ...)) {
+            auto query = world_.query_builder<>();
+            (query.with<std::remove_const_t<Components>>(), ...);
+            query.each([&](flecs::entity e) {
+                std::apply(callback, std::tuple_cat(ComponentRef<Components>(Entity(e))...));
+            });
+        } else {
+            world_.query<Components...>().each([&](Components&... values) { callback(values...); });
+        }
+    }
+
+    flecs::world world_;
     std::vector<std::unique_ptr<System>> systems_;
     std::size_t started_count_ = 0;
 };

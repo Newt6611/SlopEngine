@@ -46,12 +46,12 @@ Use `GetMouseDelta()` for relative camera controls.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the eight library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the nine library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
-EnTT 3.16.0 stores entities and components, GLM 1.0.3 supplies math headers,
+Flecs 4.2.0 stores entities and components, GLM 1.0.3 supplies math headers,
 stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
-spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
+nlohmann/json parses JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
 For an existing checkout, run the following from the project root after
@@ -545,7 +545,7 @@ them. Clip names must be nonempty and unique within a library. Pass
 
 ## World and entities
 
-Each world owns an independent EnTT registry. Creating a world or entity
+Each world owns an independent Flecs world. Creating a world or entity
 requires no window, GPU or physics simulation. Entities start empty.
 
 ```cpp
@@ -567,7 +567,10 @@ void Example() {
 
 An entity handle can be copied. Destroying the entity invalidates all copies.
 Use `IsValid()` while the world is alive and `HasComponent<T>()` before
-accessing optional components. Never use a handle after its world is destroyed.
+accessing optional components. Adding or removing components, creating entities,
+or changing the hierarchy can move component storage. Keep entity handles across
+these operations and look up component references again before use. Never
+use a handle after its world is destroyed.
 
 ### Entity hierarchy
 
@@ -674,7 +677,7 @@ changes such as removing components or destroying entities after the loop.
 
 ### Render a world
 
-`engine/ecs/` contains the registry-facing API and system lifecycle.
+`engine/ecs/` contains the Flecs-facing API and system lifecycle.
 The engine's components live in `engine/components/`, including `Transform`,
 `MeshRenderer` and the light types. Concrete systems such as `RenderSystem`
 live in `engine/systems/`. Models, materials and GPU upload code remain in

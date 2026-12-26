@@ -133,5 +133,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm EnTT::EnTT PRIVATE nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

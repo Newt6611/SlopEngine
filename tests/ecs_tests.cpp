@@ -1,0 +1,201 @@
+#include "engine/components/transform.h"
+#include "engine/ecs/world.h"
+#include "engine/systems/transform_system.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace {
+using namespace slop;
+
+// Keep checks active in Release builds.
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::fprintf(stderr, "%s:%d: %s failed: %s\n", __FILE__, __LINE__, __func__, #expr);   \
+            std::exit(EXIT_FAILURE);                                                               \
+        }                                                                                          \
+    } while (false)
+
+struct Health {
+    int Value;
+};
+
+void ComponentsAndQueries() {
+    World world;
+    auto player = world.AddEntity();
+    auto copy = player;
+    player.AddComponent<Health>(10);
+    player.AddComponent<Transform>();
+    world.AddEntity().AddComponent<Health>(20);
+    world.AddEntity().AddComponent<Transform>();
+
+    int matches = 0;
+    world.Each<Health, const Transform>([&](Health& health, const Transform&) {
+        ++matches;
+        health.Value -= 3;
+    });
+    CHECK(matches == 1);
+    CHECK(copy.GetComponent<Health>().Value == 7);
+    int removed = 0;
+    world.EachEntity<Health>([&](Entity entity, Health&) {
+        CHECK(entity.RemoveComponent<Health>());
+        ++removed;
+    });
+    CHECK(removed == 2);
+    CHECK(!player.HasComponent<Health>());
+    CHECK(!player.RemoveComponent<Health>());
+    CHECK(world.DestroyEntity(player));
+    CHECK(world.AddEntity().IsValid());
+    CHECK(!copy.IsValid());
+    CHECK(!world.DestroyEntity(copy));
+}
+
+struct Selected {};
+
+void TagsAndSceneEntities() {
+    World world;
+    auto root = world.AddEntity();
+    auto child = root.AddChild();
+    auto empty = world.AddEntity();
+    root.AddComponent<Health>(1);
+    child.AddComponent<Health>(2);
+    child.AddComponent<Selected>();
+    int count = 0;
+    world.EachEntity([&](Entity e) {
+        CHECK(e == root || e == child || e == empty);
+        ++count;
+    });
+    CHECK(count == 3);
+    const World& view = world;
+    int total = 0;
+    view.Each<Selected, Health>([&](const Health& health) { total += health.Value; });
+    CHECK(total == 2);
+    world.EachEntity<Selected>([&](Entity e) {
+        CHECK(e == child);
+        CHECK(e.RemoveComponent<Selected>());
+    });
+    CHECK(!child.HasComponent<Selected>());
+    CHECK(child.GetParent() == root);
+    CHECK(child.GetComponent<Health>().Value == 2);
+}
+
+void Hierarchy() {
+    World world, other;
+    auto root = world.AddEntity();
+    auto a = root.AddChild();
+    auto b = root.AddChild();
+    auto leaf = a.AddChild();
+    CHECK(!root.SetParent(leaf));
+    CHECK(!a.SetParent(a));
+    CHECK(!a.SetParent(other.AddEntity()));
+    CHECK(!other.DestroyEntity(a));
+    CHECK(a.SetParent(root));
+    CHECK(root.GetChildren().size() == 2);
+    CHECK(root.GetChildren()[0] == a);
+    CHECK(a.SetParent(b));
+    CHECK(a.GetParent() == b);
+    CHECK(root.GetChildren().size() == 1);
+    CHECK(a.SetParent(root));
+    CHECK(b.GetChildren().empty());
+    CHECK(root.GetChildren().size() == 2);
+    CHECK(root.GetChildren()[0] == b && root.GetChildren()[1] == a);
+    CHECK(world.DestroyEntity(root));
+    CHECK(a.IsValid() && !a.GetParent());
+    CHECK(b.IsValid() && !b.GetParent());
+    CHECK(leaf.GetParent() == a);
+}
+
+void CheckMatrix(const glm::mat4& actual, const glm::mat4& expected) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            CHECK(std::abs(actual[col][row] - expected[col][row]) < 1e-5f);
+        }
+    }
+}
+
+void TransformHierarchy() {
+    World world;
+    world.AddSystem<TransformSystem>();
+    auto root = world.AddEntity();
+    auto& base = root.AddComponent<Transform>();
+    base.Position.x = 5;
+    base.Scale = glm::vec3{2};
+    base.Rotation = glm::angleAxis(0.5f, glm::vec3{0, 0, 1});
+    const auto parent_matrix = base.GetMatrix();
+    auto group = root.AddChild(); // No transform on this intermediate node.
+    auto child = world.AddEntity();
+    child.AddComponent<Transform>().Position.y = 3;
+    const auto local = child.GetComponent<Transform>().GetMatrix();
+    CHECK(child.SetParent(group, ParentMode::KEEP_LOCAL));
+    world.Update(0);
+    CheckMatrix(child.GetComponent<Transform>().GetMatrix(), local);
+    CheckMatrix(child.GetComponent<Transform>().WorldMatrix, parent_matrix * local);
+
+    // Reparenting must see edits made since the last update.
+    root.GetComponent<Transform>().Position.x = 9;
+    const auto expected = root.GetComponent<Transform>().GetMatrix() * local;
+    auto target = world.AddEntity();
+    target.AddComponent<Transform>().Position.z = 7;
+    CHECK(child.SetParent(target, ParentMode::KEEP_WORLD));
+    world.Update(0);
+    CheckMatrix(child.GetComponent<Transform>().WorldMatrix, expected);
+    CHECK(child.RemoveParent(ParentMode::KEEP_WORLD));
+    CheckMatrix(child.GetComponent<Transform>().GetMatrix(), expected);
+    target.GetComponent<Transform>().Scale.x = 0;
+    CHECK(!child.SetParent(target, ParentMode::KEEP_WORLD));
+    CHECK(!child.GetParent());
+    CheckMatrix(child.GetComponent<Transform>().GetMatrix(), expected);
+}
+
+class TraceSystem final : public System {
+public:
+    TraceSystem(std::string& trace, char id) : trace_(trace), id_(id) {}
+
+private:
+    void OnStart() override {
+        trace_ += '+';
+        trace_ += id_;
+    }
+    void OnUpdate(float dt) override {
+        trace_ += id_;
+        if (id_ == 'A' && dt == 0.25f) {
+            GetWorld().AddSystem<TraceSystem>(trace_, 'C');
+        }
+    }
+    void OnDestroy() override {
+        trace_ += '-';
+        trace_ += id_;
+    }
+
+    std::string& trace_;
+    char id_;
+};
+
+void SystemLifetime() {
+    std::string trace;
+    {
+        World world;
+        world.AddSystem<TraceSystem>(trace, 'A');
+        world.AddSystem<TraceSystem>(trace, 'B');
+        CHECK(trace.empty());
+        world.Update(0.25f);
+        CHECK(trace == "+A+BAB");
+        trace.clear();
+        world.Update(0.5f);
+        CHECK(trace == "+CABC");
+        trace.clear();
+    }
+    CHECK(trace == "-C-B-A");
+}
+} // namespace
+
+int main() {
+    ComponentsAndQueries();
+    TagsAndSceneEntities();
+    Hierarchy();
+    TransformHierarchy();
+    SystemLifetime();
+}

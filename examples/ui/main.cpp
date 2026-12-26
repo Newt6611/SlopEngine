@@ -65,7 +65,7 @@ int main(int, char**) {
         preview.AddComponent<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {40, 108}, .OffsetMax = {920, 432}});
         preview.AddComponent<slop::UIImage>().Color = surface;
-        auto& stack = preview.AddComponent<slop::StackLayout>(defaults);
+        preview.AddComponent<slop::StackLayout>(defaults);
         for (auto color : {mint, violet, orange}) {
             auto item = preview.AddChild();
             item.AddComponent<slop::Control>();
@@ -84,8 +84,9 @@ int main(int, char**) {
         horizontal.AddComponent<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {40, 504}, .OffsetMax = {172, 556}});
         horizontal.AddComponent<slop::UIImage>().Color = surface;
-        horizontal.AddComponent<slop::Button>().OnClick(
-            [&] { stack.Direction = slop::LayoutDirection::HORIZONTAL; });
+        horizontal.AddComponent<slop::Button>().OnClick([&] {
+            preview.GetComponent<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
+        });
         auto horizontal_text = horizontal.AddChild();
         horizontal_text.AddComponent<slop::Control>(caption_rect);
         horizontal_text.AddComponent<slop::Label>(
@@ -95,23 +96,26 @@ int main(int, char**) {
         vertical.AddComponent<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {176, 504}, .OffsetMax = {288, 556}});
         vertical.AddComponent<slop::UIImage>().Color = surface;
-        vertical.AddComponent<slop::Button>().OnClick(
-            [&] { stack.Direction = slop::LayoutDirection::VERTICAL; });
+        vertical.AddComponent<slop::Button>().OnClick([&] {
+            preview.GetComponent<slop::StackLayout>().Direction = slop::LayoutDirection::VERTICAL;
+        });
         auto vertical_text = vertical.AddChild();
         vertical_text.AddComponent<slop::Control>(caption_rect);
         vertical_text.AddComponent<slop::Label>(
             slop::Label{.Font = &font, .Text = "Vertical", .Align = slop::TextAlign::CENTER});
 
-        for (auto [x, value] :
-             {std::pair{340.0f, &stack.Spacing}, std::pair{572.0f, &stack.Padding}}) {
+        for (auto [x, value] : {std::pair{340.0f, &slop::StackLayout::Spacing},
+                                std::pair{572.0f, &slop::StackLayout::Padding}}) {
             for (float delta : {-4.0f, 4.0f}) {
                 const float left = delta < 0 ? x : x + 128;
                 auto button = root.AddChild();
                 button.AddComponent<slop::Control>(slop::Control{
                     .AnchorMax = {0, 0}, .OffsetMin = {left, 504}, .OffsetMax = {left + 52, 556}});
                 button.AddComponent<slop::UIImage>().Color = surface;
-                button.AddComponent<slop::Button>().OnClick(
-                    [value, delta] { *value = std::clamp(*value + delta, 0.0f, 48.0f); });
+                button.AddComponent<slop::Button>().OnClick([&preview, value, delta] {
+                    auto& field = preview.GetComponent<slop::StackLayout>().*value;
+                    field = std::clamp(field + delta, 0.0f, 48.0f);
+                });
                 auto caption = button.AddChild();
                 caption.AddComponent<slop::Control>(caption_rect);
                 caption.AddComponent<slop::Label>(slop::Label{.Font = &font,
@@ -124,7 +128,8 @@ int main(int, char**) {
         reset.AddComponent<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {804, 504}, .OffsetMax = {920, 556}});
         reset.AddComponent<slop::UIImage>().Color = surface;
-        reset.AddComponent<slop::Button>().OnClick([&] { stack = defaults; });
+        reset.AddComponent<slop::Button>().OnClick(
+            [&] { preview.GetComponent<slop::StackLayout>() = defaults; });
         auto reset_text = reset.AddChild();
         reset_text.AddComponent<slop::Control>(caption_rect);
         reset_text.AddComponent<slop::Label>(
@@ -141,6 +146,7 @@ int main(int, char**) {
             canvas.Begin(window.GetDrawableSize());
             world.Update(timer.GetDeltaTime());
 
+            const auto& stack = preview.GetComponent<slop::StackLayout>();
             // Manual canvas commands draw over the controls submitted by UIRenderSystem.
             int stripe = 0;
             for (auto color : {mint, violet, orange}) {

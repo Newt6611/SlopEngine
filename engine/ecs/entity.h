@@ -2,11 +2,11 @@
 
 #include "engine/core/logger.h"
 
-#include <entt/entity/handle.hpp>
-#include <entt/entity/registry.hpp>
+#include <flecs.h>
 
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 namespace slop {
@@ -17,7 +17,10 @@ enum class ParentMode { KEEP_LOCAL, KEEP_WORLD };
 class Entity {
 public:
     [[nodiscard]] bool IsValid() const;
-    bool operator==(const Entity&) const = default;
+    bool operator==(const Entity& other) const {
+        return handle_.world().c_ptr() == other.handle_.world().c_ptr() &&
+               handle_.id() == other.handle_.id();
+    }
 
     [[nodiscard]] Entity AddChild();
     bool SetParent(Entity parent, ParentMode mode = ParentMode::KEEP_LOCAL);
@@ -30,41 +33,60 @@ public:
         if (!IsValid()) {
             log::Fatal("Cannot add a component to a destroyed entity");
         }
-        if (handle_.all_of<T>()) {
+        if (handle_.has<T>()) {
             log::Fatal("Entity already has this component");
         }
-        return handle_.emplace<T>(std::forward<Args>(args)...);
+        if constexpr (std::is_empty_v<T>) {
+            handle_.add<T>();
+        } else {
+            handle_.emplace<T>(std::forward<Args>(args)...);
+            return handle_.get_mut<T>();
+        }
     }
 
     template <typename T> [[nodiscard]] bool HasComponent() const {
-        return IsValid() && handle_.all_of<T>();
+        return IsValid() && handle_.has<T>();
     }
 
     template <typename T> [[nodiscard]] decltype(auto) GetComponent() {
         if (!HasComponent<T>()) {
             log::Fatal("Entity does not have the requested component");
         }
-        return handle_.get<T>();
+        if constexpr (std::is_empty_v<T>) {
+            return;
+        } else if constexpr (std::is_const_v<T>) {
+            return handle_.get<std::remove_const_t<T>>();
+        } else {
+            return handle_.get_mut<T>();
+        }
     }
 
     template <typename T> [[nodiscard]] decltype(auto) GetComponent() const {
         if (!HasComponent<T>()) {
             log::Fatal("Entity does not have the requested component");
         }
-        return handle_.get<const T>();
+        if constexpr (!std::is_empty_v<T>) {
+            return handle_.get<std::remove_const_t<T>>();
+        }
     }
 
     template <typename T> bool RemoveComponent() {
-        return HasComponent<T>() && handle_.remove<T>() != 0;
+        if (!HasComponent<T>()) {
+            return false;
+        }
+        handle_.remove<T>();
+        return true;
     }
 
 private:
     friend class World;
 
-    explicit Entity(entt::handle handle);
+    // Flecs also stores component definitions and other internal entities.
+    struct SceneEntity {};
+    explicit Entity(flecs::entity handle);
     void DetachChildren();
 
-    entt::handle handle_;
+    flecs::entity handle_;
 };
 
 } // namespace slop

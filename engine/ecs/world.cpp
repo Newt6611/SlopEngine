@@ -7,7 +7,7 @@
 namespace slop {
 
 World::~World() {
-    // Unwind in reverse registration order while the registry is still alive.
+    // Unwind in reverse registration order while the Flecs world is still alive.
     for (auto i = systems_.size(); i > 0; --i) {
         try {
             systems_[i - 1]->OnDestroy();
@@ -19,15 +19,15 @@ World::~World() {
     }
 }
 
-Entity World::AddEntity() { return Entity(entt::handle{registry_, registry_.create()}); }
+Entity World::AddEntity() { return Entity(world_.entity().add<Entity::SceneEntity>()); }
 
 bool World::DestroyEntity(Entity entity) {
-    if (entity.handle_.registry() != &registry_ || !entity.IsValid()) {
+    if (entity.handle_.world().c_ptr() != world_.c_ptr() || !entity.IsValid()) {
         return false;
     }
     entity.RemoveParent();
     entity.DetachChildren();
-    entity.handle_.destroy();
+    entity.handle_.destruct();
     return true;
 }
 
