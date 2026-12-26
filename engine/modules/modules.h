@@ -28,12 +28,14 @@ struct AnimationModule {
 
 struct RenderModule {
     explicit RenderModule(flecs::world& ecs);
-    RenderSystem& Rendering;
+    RenderModule(const RenderModule&) = delete;
+    RenderModule& operator=(const RenderModule&) = delete;
+    RenderSystem Rendering;
 };
 
 struct UIResources {
     Canvas2D& Canvas;
-    const Input& Controls;
+    const Input* Controls = nullptr;
 };
 
 struct UIModule {

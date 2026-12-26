@@ -5,7 +5,7 @@
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/pipeline.h"
 
 #include <cmath>
 
@@ -13,7 +13,7 @@ namespace slop {
 
 flecs::system RenderSystem::Register(flecs::world& ecs) {
     return ecs.system<>().kind<phase::RenderExtract>().immediate().run(
-        [this, &ecs](flecs::iter& it) { detail::InvokeSystem(it, [&] { Update(ecs); }); });
+        [this](flecs::iter& it) { GuardCallback(it, [&] { Update(it.world()); }); });
 }
 
 void RenderSystem::Update(const flecs::world& ecs) {

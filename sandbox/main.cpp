@@ -6,7 +6,8 @@
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/hierarchy.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/renderer.h"
@@ -37,45 +38,46 @@ int main(int, char**) {
         slop::Renderer renderer(*device, *swapchain, assets);
         slop::App app(window, input, assets, renderer);
         auto& world = app.GetWorld();
-        world.Import<slop::CameraModule>();
-        auto& rendering = world.Import<slop::RenderModule>().Rendering;
+        world.import<slop::CameraModule>();
+        auto& rendering =
+            world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering;
 
-        auto ball = world.AddEntity();
-        ball.AddComponent<slop::Transform>();
-        ball.AddComponent<slop::MeshRenderer>(model);
+        auto ball = world.entity();
+        ball.add<slop::Transform>();
+        ball.emplace<slop::MeshRenderer>(model);
 
-        auto floor = world.AddEntity();
-        auto& floor_transform = floor.AddComponent<slop::Transform>();
+        auto floor = world.entity();
+        auto& floor_transform = floor.ensure<slop::Transform>();
         floor_transform.Position = {0.0f, -1.2f, 0.0f};
         floor_transform.Scale = {5.0f, 1.0f, 3.5f};
-        floor.AddComponent<slop::MeshRenderer>(ground);
+        floor.emplace<slop::MeshRenderer>(ground);
 
-        world.AddEntity().AddComponent<slop::DirectionalLight>(slop::DirectionalLight{
+        world.entity().emplace<slop::DirectionalLight>(slop::DirectionalLight{
             .SurfaceToLight = {-0.4f, 0.8f, 0.5f},
             .Color = {1.0f, 0.95f, 0.8f},
             .Intensity = 1.0f,
         });
-        auto blue = world.AddEntity();
-        blue.AddComponent<slop::Transform>().Position = {1.25f, -0.55f, 1.65f};
-        blue.AddComponent<slop::PointLight>(
+        auto blue = world.entity();
+        blue.ensure<slop::Transform>().Position = {1.25f, -0.55f, 1.65f};
+        blue.emplace<slop::PointLight>(
             slop::PointLight{.Color = {0.15f, 0.45f, 1.0f}, .Intensity = 1.5f});
-        auto orange = world.AddEntity();
-        orange.AddComponent<slop::Transform>().Position = {-1.6f, 0.65f, 0.8f};
-        orange.AddComponent<slop::PointLight>(
+        auto orange = world.entity();
+        orange.ensure<slop::Transform>().Position = {-1.6f, 0.65f, 0.8f};
+        orange.emplace<slop::PointLight>(
             slop::PointLight{.Color = {1.0f, 0.25f, 0.08f}, .Intensity = 1.2f});
 
-        auto camera = world.AddEntity();
-        camera.AddComponent<slop::Transform>(slop::Transform{
+        auto camera = world.entity();
+        camera.emplace<slop::Transform>(slop::Transform{
             .Position = {0.0f, 0.8f, 3.15f},
             .Rotation = glm::angleAxis(glm::radians(-16.0f), glm::vec3{1, 0, 0}),
         });
-        camera.AddComponent<slop::Camera>();
-        camera.AddComponent<slop::ActiveCamera>();
-        camera.AddComponent<slop::FlyCameraController>().EnableLightPreview = true;
+        camera.add<slop::Camera>();
+        camera.add<slop::ActiveCamera>();
+        camera.ensure<slop::FlyCameraController>().EnableLightPreview = true;
 
-        auto flashlight = camera.AddChild();
-        flashlight.AddComponent<slop::Transform>();
-        flashlight.AddComponent<slop::SpotLight>().Intensity = 2.0f;
+        auto flashlight = slop::AddChild(camera);
+        flashlight.add<slop::Transform>();
+        flashlight.ensure<slop::SpotLight>().Intensity = 2.0f;
 
         return app.Run({.Scene = rendering.GetScene(), .MaxDeltaTime = 0.1f});
     } catch (const slop::log::FatalError&) {

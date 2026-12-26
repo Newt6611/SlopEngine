@@ -1,8 +1,10 @@
 #include "engine/app/app.h"
 
 #include "engine/assets/asset_manager.h"
+#include "engine/core/logger.h"
 #include "engine/core/timer.h"
 #include "engine/input/sdl_input.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/window/sdl_window.h"
@@ -13,62 +15,45 @@
 
 namespace slop {
 
-struct App::BeginFrame {
-    App& Owner;
-
-    flecs::system Register(flecs::world& ecs) {
-        return ecs.system<>().kind<phase::BeginFrame>().immediate().run([this](flecs::iter& it) {
-            detail::InvokeSystem(it, [&] {
-                const auto* config = Owner.active_;
-                if (!config) {
-                    return;
-                }
-                Owner.input_.Update();
-                if (config->Canvas) {
-                    config->Canvas->Begin(Owner.window_.GetDrawableSize());
-                }
-                if (config->BeforeUpdate) {
-                    config->BeforeUpdate(it.delta_time());
-                }
-            });
-        });
+void App::Submit() {
+    const auto* config = active_;
+    if (!config) {
+        return;
     }
-};
-
-struct App::RenderSubmit {
-    using Phase = phase::RenderSubmit;
-    App& Owner;
-
-    void Update(World&) {
-        const auto* config = Owner.active_;
-        if (!config) {
-            return;
-        }
-        if (config->DrawOverlay) {
-            config->DrawOverlay();
-        }
-        const auto& scene = config->Scene;
-        const auto* view = config->View ? &config->View->get()
-                           : scene.View ? &*scene.View
-                                        : nullptr;
-        if (!view) {
-            log::Fatal("App requires an active camera or an explicit view");
-        }
-        Owner.assets_.UploadPending();
-        // A canvas used as the main scene must not be composited a second time.
-        if (config->Canvas && &config->Scene != &config->Canvas->GetScene()) {
-            Owner.renderer_.Render(scene, *view, *config->Canvas, scene.PreviewLight);
-        } else {
-            Owner.renderer_.Render(scene, *view, scene.PreviewLight);
-        }
+    if (config->DrawOverlay) {
+        config->DrawOverlay();
     }
-};
+    const auto& scene = config->Scene;
+    const auto* view = config->View ? &config->View->get() : scene.View ? &*scene.View : nullptr;
+    if (!view) {
+        log::Fatal("App requires an active camera or an explicit view");
+    }
+    assets_.UploadPending();
+    // A canvas used as the main scene must not be composited a second time.
+    if (config->Canvas && &config->Scene != &config->Canvas->GetScene()) {
+        renderer_.Render(scene, *view, *config->Canvas, scene.PreviewLight);
+    } else {
+        renderer_.Render(scene, *view, scene.PreviewLight);
+    }
+}
 
 App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer)
     : window_(window), input_(input), assets_(assets), renderer_(renderer) {
-    world_.BindInput(input);
-    world_.AddSystem<BeginFrame>(*this);
-    world_.AddSystem<RenderSubmit>(*this);
+    world_.import<CoreModule>();
+    world_.emplace<InputState>(input);
+    world_.system<>().kind<phase::BeginFrame>().immediate().run([this](flecs::iter& it) {
+        GuardCallback(it, [&] {
+            if (!active_)
+                return;
+            input_.Update();
+            if (active_->Canvas)
+                active_->Canvas->Begin(window_.GetDrawableSize());
+            if (active_->BeforeUpdate)
+                active_->BeforeUpdate(it.delta_time());
+        });
+    });
+    world_.system<>().kind<phase::RenderSubmit>().immediate().run(
+        [this](flecs::iter& it) { GuardCallback(it, [&] { Submit(); }); });
 }
 
 int App::Run(const RunConfig& config) {
@@ -82,7 +67,7 @@ int App::Run(const RunConfig& config) {
         timer.Tick();
         active_ = &config;
         try {
-            world_.Update(std::min(timer.GetDeltaTime(), config.MaxDeltaTime));
+            slop::RunFrame(world_, std::min(timer.GetDeltaTime(), config.MaxDeltaTime));
         } catch (...) {
             active_ = nullptr;
             throw;

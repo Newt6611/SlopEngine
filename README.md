@@ -135,7 +135,7 @@ const auto& chest = sheet.GetSprite(5, 7);
 const slop::Sprite tracks(*atlas.Texture, {144, 80, 48, 48});
 assets.UploadPending();
 
-auto& renderer = tile.AddComponent<slop::SpriteRenderer>();
+auto& renderer = tile.ensure<slop::SpriteRenderer>();
 renderer.Sprite = &wizard;
 renderer.PixelsPerUnit = 16.0f; // Default for 16-pixel tiles
 ```
@@ -263,26 +263,26 @@ calculate a rectangle and a `UIImage` to draw a sprite in it.
 ```cpp
 #include "engine/components/control.h"
 #include "engine/components/ui_image.h"
-#include "engine/systems/ui_layout_system.h"
-#include "engine/systems/ui_render_system.h"
+#include "engine/ecs/pipeline.h"
+#include "engine/modules/modules.h"
 
 // The canvas must outlive both UI systems.
 slop::Canvas2D canvas({1280, 720});
-slop::World world;
-world.AddSystem<slop::UILayoutSystem>(canvas);
-world.AddSystem<slop::UIRenderSystem>(canvas);
-auto icon = world.AddEntity();
-icon.AddComponent<slop::Control>(slop::Control{
+flecs::world world;
+world.emplace<slop::UIResources>(canvas);
+world.import<slop::UIModule>();
+auto icon = world.entity();
+icon.emplace<slop::Control>(slop::Control{
     .AnchorMin = {1, 0},
     .AnchorMax = {1, 0},
     .OffsetMin = {-80, 16},
     .OffsetMax = {-16, 80},
 });
-icon.AddComponent<slop::UIImage>(&sprite);
+icon.emplace<slop::UIImage>(&sprite);
 
 // Each frame
 canvas.Begin(window.GetDrawableSize());
-world.Update(delta_time);
+slop::RunFrame(world, delta_time);
 renderer.Render(scene, camera, canvas);
 ```
 
@@ -298,7 +298,7 @@ must stay alive while the component uses it. Set `UIImage::Color` to tint
 the sprite, or leave `Sprite` null to draw a solid rectangle. Images without
 a `Control` are skipped. Parents draw before their children, and sibling
 subtrees draw in attachment order. Use a common root when order matters.
-Manual canvas commands after `world.Update()` draw on top.
+Manual canvas commands after `slop::RunFrame(world, delta_time)` draw on top.
 
 ### Stack layout
 
@@ -307,17 +307,17 @@ The existing `UILayoutSystem` arranges its direct child controls in attachment
 order. The default direction is vertical.
 
 ```cpp
-auto menu = world.AddEntity();
-menu.AddComponent<slop::Control>();
-auto& stack = menu.AddComponent<slop::StackLayout>();
+auto menu = world.entity();
+menu.add<slop::Control>();
+auto& stack = menu.ensure<slop::StackLayout>();
 stack.Direction = slop::LayoutDirection::VERTICAL;
 stack.Padding = 16;
 stack.Spacing = 8;
 
 for (int i = 0; i < 3; ++i) {
-    auto row = menu.AddChild();
-    row.AddComponent<slop::Control>();
-    row.AddComponent<slop::UIImage>();
+    auto row = slop::AddChild(menu);
+    row.add<slop::Control>();
+    row.add<slop::UIImage>();
 }
 ```
 
@@ -341,18 +341,19 @@ The UI module runs input after layout and before drawing. The canvas and
 input must outlive the world.
 
 ```cpp
-world.Import<slop::UIModule>(canvas, input);
+world.emplace<slop::UIResources>(canvas, &input);
+world.import<slop::UIModule>();
 
-auto play = world.AddEntity();
-play.AddComponent<slop::Control>(slop::Control{
+auto play = world.entity();
+play.emplace<slop::Control>(slop::Control{
     .AnchorMax = {0, 0}, .OffsetMin = {16, 16}, .OffsetMax = {176, 64}});
-play.AddComponent<slop::UIImage>();
-play.AddComponent<slop::Button>().OnClick([] { StartGame(); });
+play.add<slop::UIImage>();
+play.ensure<slop::Button>().OnClick([] { StartGame(); });
 
 // Each frame after polling window events
 input.Update();
 canvas.Begin(window.GetDrawableSize());
-world.Update(delta_time);
+slop::RunFrame(world, delta_time);
 ```
 
 A button uses its control rectangle. Images and labels without a
@@ -390,13 +391,13 @@ With the same layout and render systems, add a `Label` from
 `engine/components/label.h` to an entity with a `Control`.
 
 ```cpp
-auto caption = world.AddEntity();
-caption.AddComponent<slop::Control>(slop::Control{
+auto caption = world.entity();
+caption.emplace<slop::Control>(slop::Control{
     .AnchorMax = {0, 0},
     .OffsetMin = {16, 16},
     .OffsetMax = {216, 96},
 });
-auto& label = caption.AddComponent<slop::Label>();
+auto& label = caption.ensure<slop::Label>();
 label.Font = &assets.LoadFont("fonts/Nunito-650.ttf", 24);
 label.Text = "Select a training level";
 label.Align = slop::TextAlign::CENTER;
@@ -404,7 +405,7 @@ label.Wrap = true;
 
 // Each frame, upload any glyphs first requested during the UI update.
 canvas.Begin(window.GetDrawableSize());
-world.Update(delta_time);
+slop::RunFrame(world, delta_time);
 assets.UploadPending();
 renderer.Render(scene, camera, canvas);
 ```
@@ -511,13 +512,13 @@ const slop::SpriteAnimationClip open_chest({
 slop::SpriteAnimationLibrary animations;
 animations.AddClip("open", open_chest);
 
-slop::World world;
-world.Import<slop::RenderModule>();
-world.Import<slop::AnimationModule>();
-auto chest = world.AddEntity();
-chest.AddComponent<slop::Transform>();
-chest.AddComponent<slop::SpriteRenderer>();
-auto& animator = chest.AddComponent<slop::SpriteAnimator>(animations);
+flecs::world world;
+world.import<slop::RenderModule>();
+world.import<slop::AnimationModule>();
+auto chest = world.entity();
+chest.add<slop::Transform>();
+chest.add<slop::SpriteRenderer>();
+auto& animator = chest.emplace<slop::SpriteAnimator>(animations).get_mut<slop::SpriteAnimator>();
 animator.OnFrame("open", 1, [] { slop::log::Info("Chest entered its second frame"); });
 animator.OnComplete("open", [] { slop::log::Info("Chest animation finished"); });
 animator.Play("open");
@@ -543,28 +544,28 @@ them. Clip names must be nonempty and unique within a library. Pass
 
 ## World and entities
 
-Each world owns an independent Flecs world. Creating a world or entity
+Slop uses Flecs worlds and entities directly. Creating a world or entity
 requires no window, GPU or physics simulation. Entities start empty.
 
 ```cpp
-#include "engine/ecs/world.h"
+#include <flecs.h>
 
 struct Health {
     int Current = 100;
 };
 
 void Example() {
-    slop::World world;
-    auto player = world.AddEntity();
-    player.AddComponent<Health>();
-    player.GetComponent<Health>().Current -= 10;
-    player.RemoveComponent<Health>();
-    world.DestroyEntity(player);
+    flecs::world world;
+    auto player = world.entity();
+    player.add<Health>();
+    player.get_mut<Health>().Current -= 10;
+    player.remove<Health>();
+    player.destruct();
 }
 ```
 
 An entity handle can be copied. Destroying the entity invalidates all copies.
-Use `IsValid()` while the world is alive and `HasComponent<T>()` before
+Use `is_alive()` while the world is alive and `has<T>()` before
 accessing optional components. Adding or removing components, creating entities,
 or changing the hierarchy can move component storage. Keep entity handles across
 these operations and look up component references again before use. Never
@@ -572,29 +573,29 @@ use a handle after its world is destroyed.
 
 ### Entity hierarchy
 
-Use entity handles to create or change relationships. Slop stores parent links
+Include `engine/ecs/hierarchy.h` for the hierarchy helpers. Slop stores parent links
 with Flecs `ChildOf` and preserves attachment order with `OrderedChildren`.
 Grouping entities can have children without a transform.
 
 ```cpp
-slop::World world;
-auto menu = world.AddEntity();
-auto button = menu.AddChild();
-auto label = button.AddChild();
+flecs::world world;
+auto menu = world.entity();
+auto button = slop::AddChild(menu);
+auto label = slop::AddChild(button);
 
-auto panel = world.AddEntity();
-button.SetParent(panel); // The label stays attached to the button.
-button.RemoveParent();   // The button is now a root.
+auto panel = world.entity();
+slop::SetParent(button, panel); // The label stays attached to the button.
+slop::RemoveParent(button);   // The button is now a root.
 ```
 
-`GetParent()` returns an optional handle. `GetChildren()` returns a borrowed
-range of direct children in attachment order. Copy any handles you need before
-changing the hierarchy. Setting the same parent twice preserves sibling order.
+`button.parent()` returns a null entity for a root. `slop::GetChildren(menu)`
+returns a snapshot of direct children in attachment order. Setting the same parent twice preserves sibling order.
 `SetParent()` returns false for invalid handles, links across worlds, and
 cycles, leaving the previous relationship intact.
 
-`world.DestroyEntity(button)` destroys only the button. Its direct children
-become roots and keep their local transforms and descendants.
+`slop::DestroyEntity(world, button)` destroys only the button. Its direct children
+become roots and keep their local transforms and descendants. Use native
+`button.destruct()` to delete the whole subtree.
 
 ### Transform hierarchy
 
@@ -605,18 +606,18 @@ grouping entities that lack a transform. Both sprites and meshes use
 the resulting world matrices.
 
 ```cpp
-slop::World world;
-world.Import<slop::TransformModule>();
-auto player = world.AddEntity();
-player.AddComponent<slop::Transform>().Position = {10, 0, 0};
-auto weapon = world.AddEntity();
-weapon.AddComponent<slop::Transform>().Position = {2, 0, 0};
+flecs::world world;
+world.import<slop::TransformModule>();
+auto player = world.entity();
+player.ensure<slop::Transform>().Position = {10, 0, 0};
+auto weapon = world.entity();
+weapon.ensure<slop::Transform>().Position = {2, 0, 0};
 
-weapon.SetParent(player); // KEEP_LOCAL by default
-world.Update(0.0f);       // Local X = 2, world X = 12
-weapon.RemoveParent();    // Local X = 2, now at the root
-weapon.SetParent(player, slop::ParentMode::KEEP_WORLD);
-world.Update(0.0f);       // Local X = -8, world X = 2
+slop::SetParent(weapon, player); // KEEP_LOCAL by default
+slop::RunFrame(world, 0.0f);       // Local X = 2, world X = 12
+slop::RemoveParent(weapon);    // Local X = 2, now at the root
+slop::SetParent(weapon, player, slop::ParentMode::KEEP_WORLD);
+slop::RunFrame(world, 0.0f);       // Local X = -8, world X = 2
 ```
 
 `Position`, `Rotation`, `Scale` and `GetMatrix()` describe local space.
@@ -631,25 +632,27 @@ required local matrix has a collapsed axis or shear.
 
 ### Modules and execution order
 
-Include `engine/ecs/world.h` and `engine/modules/modules.h`. Every Slop world
-imports `CoreModule`, which defines the phases of the Flecs pipeline. Import
+Include `engine/ecs/pipeline.h` and `engine/modules/modules.h`. Slop modules
+import `CoreModule`, which defines the phases of the Flecs pipeline. Import
 only the features the world uses. A headless world can run gameplay and
 transforms without creating a window or GPU device.
 
 ```cpp
-slop::World world;
-auto& rendering = world.Import<slop::RenderModule>().Rendering;
-world.Import<slop::UIModule>(canvas, input);
-world.Import<slop::AnimationModule>();
-world.Import<slop::LocalizationModule>(localization);
+flecs::world world;
+auto& rendering = world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering;
+world.emplace<slop::UIResources>(canvas, &input);
+world.import<slop::UIModule>();
+world.import<slop::AnimationModule>();
+world.emplace<slop::LocalizationResources>(localization);
+world.import<slop::LocalizationModule>();
 ```
 
 Each module installs once per world. The first import binds borrowed resources
 such as the canvas, input and localization catalog. Keep them alive until the
-world is destroyed. Use `AddSystem` for individual passes, such as UI layout
-without input. Avoid registering the same pass both directly and via a module.
+world is destroyed. Set up each resource once before importing its module.
+Omit the input pointer in `UIResources` to run layout and drawing alone.
 
-`World::Update(seconds)` runs the pipeline with the supplied time step, including
+`slop::RunFrame(world, seconds)` runs the pipeline with the supplied time step, including
 zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
@@ -666,11 +669,11 @@ Create those resources and any borrowed animation libraries before the app.
 ```cpp
 slop::App app(window, input, assets, renderer);
 auto& world = app.GetWorld();
-auto& rendering = world.Import<slop::RenderModule>().Rendering;
-auto camera = world.AddEntity();
-camera.AddComponent<slop::Transform>().Position.z = 3;
-camera.AddComponent<slop::Camera>();
-camera.AddComponent<slop::ActiveCamera>();
+auto& rendering = world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering;
+auto camera = world.entity();
+camera.ensure<slop::Transform>().Position.z = 3;
+camera.add<slop::Camera>();
+camera.add<slop::ActiveCamera>();
 return app.Run({.Scene = rendering.GetScene()});
 ```
 
@@ -685,14 +688,13 @@ for a canvas-only scene.
 
 Keep the scene, camera, canvas and callback captures alive throughout
 `Run()`. The loop retains the examples' 16 ms delay after each frame.
-Standalone worlds can still call `World::Update(seconds)` without SDL or a GPU.
+Standalone worlds can still call `slop::RunFrame(world, seconds)` without SDL or a GPU.
 
 ### Camera and frame resources
 
-`App` binds its input device to the world. Systems can read `world.GetInput()`
-and `world.GetTime().DeltaTime` in seconds. The input singleton borrows the
-device. A standalone world can bind a test input with `world.BindInput(input)`.
-Each world stores the time step passed to `Update`, including zero.
+`App` binds its input device to the world. Read `world.get<slop::InputState>().Device`
+and use `it.delta_time()` for seconds inside a system. A standalone world can
+borrow a test input with `world.emplace<slop::InputState>(input)`.
 
 `RenderModule` extracts the active camera into `RenderScene::View`. Put the
 projection on `Camera` and the pose on `Transform`. Add `ActiveCamera` to one
@@ -705,12 +707,12 @@ For interactive flight, include `engine/components/fly_camera_controller.h`
 and add the following before calling `Run()` with a root camera.
 
 ```cpp
-world.Import<slop::CameraModule>();
-camera.AddComponent<slop::FlyCameraController>().EnableLightPreview = true;
+world.import<slop::CameraModule>();
+camera.ensure<slop::FlyCameraController>().EnableLightPreview = true;
 
-auto flashlight = camera.AddChild();
-flashlight.AddComponent<slop::Transform>();
-flashlight.AddComponent<slop::SpotLight>().Intensity = 2.0f;
+auto flashlight = slop::AddChild(camera);
+flashlight.add<slop::Transform>();
+flashlight.ensure<slop::SpotLight>().Intensity = 2.0f;
 ```
 
 R restores the camera's first local pose. With light preview enabled, L
@@ -740,13 +742,14 @@ struct MovementModule {
 };
 
 void MoveExample() {
-    slop::World world;
-    world.Import<MovementModule>();
+    flecs::world world;
+    world.import<slop::CoreModule>();
+    world.import<MovementModule>();
 
-    auto player = world.AddEntity();
-    player.AddComponent<slop::Transform>();
-    player.AddComponent<Velocity>().Value = {2.0f, 0.0f, 0.0f};
-    world.Update(0.5f); // The player moves one unit along +X.
+    auto player = world.entity();
+    player.add<slop::Transform>();
+    player.ensure<Velocity>().Value = {2.0f, 0.0f, 0.0f};
+    slop::RunFrame(world, 0.5f); // The player moves one unit along +X.
 }
 ```
 
@@ -754,13 +757,16 @@ The Flecs pipeline runs systems by phase, then by registration order within
 each phase. Gameplay runs before Transform and render extraction. Use
 `.with<Tag>()` on the system builder to filter by an empty tag.
 
-For a task that runs once per frame, define `using Phase = slop::phase::Gameplay`
-and `void Update(slop::World& world)` on a struct and register it with
-`world.AddSystem<T>()`. The world owns the instance. Tasks added through
-`AddSystem` during an update start on the next update.
+For a task that runs once per frame, use a system with no query terms.
 
-Use `world.Each<T>()` for a component query and `world.EachRoot()` to visit
-scene roots. Make structural changes after iteration.
+```cpp
+world.system<>().kind<slop::phase::Gameplay>().run([](flecs::iter& it) {
+    UpdateGame(it.delta_time());
+});
+```
+
+Systems registered during `slop::RunFrame` begin on the next frame.
+Use `world.query_builder<T>().each(...)` to visit matching entities.
 
 ### Render a world
 
@@ -777,14 +783,14 @@ assets.UploadPending();
 
 slop::Renderer renderer(*device, *swapchain, assets);
 
-slop::World world;
-auto& rendering = world.Import<slop::RenderModule>().Rendering;
-auto ball = world.AddEntity();
-ball.AddComponent<slop::Transform>();
-ball.AddComponent<slop::MeshRenderer>(model);
+flecs::world world;
+auto& rendering = world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering;
+auto ball = world.entity();
+ball.add<slop::Transform>();
+ball.emplace<slop::MeshRenderer>(model);
 
 // Once per frame
-world.Update(delta_time);
+slop::RunFrame(world, delta_time);
 renderer.Render(rendering.GetScene(), camera);
 ```
 

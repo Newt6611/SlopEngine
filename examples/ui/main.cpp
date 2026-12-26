@@ -6,7 +6,8 @@
 #include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/hierarchy.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
@@ -51,20 +52,21 @@ int main(int, char**) {
         slop::Canvas2D canvas({960, 600});
         slop::App app(window, input, assets, renderer);
         auto& world = app.GetWorld();
-        world.Import<slop::UIModule>(canvas, input);
+        world.emplace<slop::UIModule::Resources>(canvas, &input);
+        world.import<slop::UIModule>();
 
-        auto root = world.AddEntity();
-        root.AddComponent<slop::Control>();
+        auto root = world.entity();
+        root.add<slop::Control>();
 
-        auto preview = root.AddChild();
-        preview.AddComponent<slop::Control>(
+        auto preview = slop::AddChild(root);
+        preview.emplace<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {40, 108}, .OffsetMax = {920, 432}});
-        preview.AddComponent<slop::UIImage>().Color = surface;
-        preview.AddComponent<slop::StackLayout>(defaults);
+        preview.ensure<slop::UIImage>().Color = surface;
+        preview.emplace<slop::StackLayout>(defaults);
         for (auto color : {mint, violet, orange}) {
-            auto item = preview.AddChild();
-            item.AddComponent<slop::Control>();
-            item.AddComponent<slop::UIImage>().Color = color;
+            auto item = slop::AddChild(preview);
+            item.add<slop::Control>();
+            item.ensure<slop::UIImage>().Color = color;
         }
 
         const float half_line = font.GetLineHeight() * 0.5f;
@@ -75,63 +77,63 @@ int main(int, char**) {
             .OffsetMax = {0, half_line},
         };
 
-        auto horizontal = root.AddChild();
-        horizontal.AddComponent<slop::Control>(
+        auto horizontal = slop::AddChild(root);
+        horizontal.emplace<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {40, 504}, .OffsetMax = {172, 556}});
-        horizontal.AddComponent<slop::UIImage>().Color = surface;
-        horizontal.AddComponent<slop::Button>().OnClick([&] {
-            preview.GetComponent<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
+        horizontal.ensure<slop::UIImage>().Color = surface;
+        horizontal.ensure<slop::Button>().OnClick([&] {
+            preview.get_mut<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
         });
-        auto horizontal_text = horizontal.AddChild();
-        horizontal_text.AddComponent<slop::Control>(caption_rect);
-        horizontal_text.AddComponent<slop::Label>(
+        auto horizontal_text = slop::AddChild(horizontal);
+        horizontal_text.emplace<slop::Control>(caption_rect);
+        horizontal_text.emplace<slop::Label>(
             slop::Label{.Font = &font, .Text = "Horizontal", .Align = slop::TextAlign::CENTER});
 
-        auto vertical = root.AddChild();
-        vertical.AddComponent<slop::Control>(
+        auto vertical = slop::AddChild(root);
+        vertical.emplace<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {176, 504}, .OffsetMax = {288, 556}});
-        vertical.AddComponent<slop::UIImage>().Color = surface;
-        vertical.AddComponent<slop::Button>().OnClick([&] {
-            preview.GetComponent<slop::StackLayout>().Direction = slop::LayoutDirection::VERTICAL;
+        vertical.ensure<slop::UIImage>().Color = surface;
+        vertical.ensure<slop::Button>().OnClick([&] {
+            preview.get_mut<slop::StackLayout>().Direction = slop::LayoutDirection::VERTICAL;
         });
-        auto vertical_text = vertical.AddChild();
-        vertical_text.AddComponent<slop::Control>(caption_rect);
-        vertical_text.AddComponent<slop::Label>(
+        auto vertical_text = slop::AddChild(vertical);
+        vertical_text.emplace<slop::Control>(caption_rect);
+        vertical_text.emplace<slop::Label>(
             slop::Label{.Font = &font, .Text = "Vertical", .Align = slop::TextAlign::CENTER});
 
         for (auto [x, value] : {std::pair{340.0f, &slop::StackLayout::Spacing},
                                 std::pair{572.0f, &slop::StackLayout::Padding}}) {
             for (float delta : {-4.0f, 4.0f}) {
                 const float left = delta < 0 ? x : x + 128;
-                auto button = root.AddChild();
-                button.AddComponent<slop::Control>(slop::Control{
+                auto button = slop::AddChild(root);
+                button.emplace<slop::Control>(slop::Control{
                     .AnchorMax = {0, 0}, .OffsetMin = {left, 504}, .OffsetMax = {left + 52, 556}});
-                button.AddComponent<slop::UIImage>().Color = surface;
-                button.AddComponent<slop::Button>().OnClick([&preview, value, delta] {
-                    auto& field = preview.GetComponent<slop::StackLayout>().*value;
+                button.ensure<slop::UIImage>().Color = surface;
+                button.ensure<slop::Button>().OnClick([&preview, value, delta] {
+                    auto& field = preview.get_mut<slop::StackLayout>().*value;
                     field = std::clamp(field + delta, 0.0f, 48.0f);
                 });
-                auto caption = button.AddChild();
-                caption.AddComponent<slop::Control>(caption_rect);
-                caption.AddComponent<slop::Label>(slop::Label{.Font = &font,
-                                                              .Text = delta < 0 ? "-" : "+",
-                                                              .Align = slop::TextAlign::CENTER});
+                auto caption = slop::AddChild(button);
+                caption.emplace<slop::Control>(caption_rect);
+                caption.emplace<slop::Label>(slop::Label{.Font = &font,
+                                                         .Text = delta < 0 ? "-" : "+",
+                                                         .Align = slop::TextAlign::CENTER});
             }
         }
 
-        auto reset = root.AddChild();
-        reset.AddComponent<slop::Control>(
+        auto reset = slop::AddChild(root);
+        reset.emplace<slop::Control>(
             slop::Control{.AnchorMax = {0, 0}, .OffsetMin = {804, 504}, .OffsetMax = {920, 556}});
-        reset.AddComponent<slop::UIImage>().Color = surface;
-        reset.AddComponent<slop::Button>().OnClick(
-            [&] { preview.GetComponent<slop::StackLayout>() = defaults; });
-        auto reset_text = reset.AddChild();
-        reset_text.AddComponent<slop::Control>(caption_rect);
-        reset_text.AddComponent<slop::Label>(
+        reset.ensure<slop::UIImage>().Color = surface;
+        reset.ensure<slop::Button>().OnClick(
+            [&] { preview.get_mut<slop::StackLayout>() = defaults; });
+        auto reset_text = slop::AddChild(reset);
+        reset_text.emplace<slop::Control>(caption_rect);
+        reset_text.emplace<slop::Label>(
             slop::Label{.Font = &font, .Text = "Reset", .Align = slop::TextAlign::CENTER});
 
         const auto draw_overlay = [&] {
-            const auto& stack = preview.GetComponent<slop::StackLayout>();
+            const auto& stack = preview.get<slop::StackLayout>();
             // Manual canvas commands draw over the controls submitted by UIRenderSystem.
             int stripe = 0;
             for (auto color : {mint, violet, orange}) {
@@ -141,8 +143,8 @@ int main(int, char**) {
             canvas.DrawText(font, "Slop Engine  /  UI", {920, 48}, muted, 1,
                             slop::TextAlign::RIGHT);
             int index = 1;
-            for (auto item : preview.GetChildren()) {
-                const auto& rect = item.GetComponent<slop::Control>();
+            for (auto item : slop::GetChildren(preview)) {
+                const auto& rect = item.get<slop::Control>();
                 auto text =
                     std::format("{}   /   {:.0f} x {:.0f}", index++, rect.Size.x, rect.Size.y);
                 auto center = rect.Position + rect.Size * 0.5f;
@@ -158,9 +160,9 @@ int main(int, char**) {
                             slop::TextAlign::CENTER);
             const auto selected =
                 stack.Direction == slop::LayoutDirection::HORIZONTAL ? horizontal : vertical;
-            const auto& active = selected.GetComponent<slop::Control>();
+            const auto& active = selected.get<slop::Control>();
             canvas.DrawRect(active.Position, active.Size, mint, 2);
-            world.Each<slop::Control, slop::Button>(
+            world.query_builder<slop::Control, slop::Button>().each(
                 [&](const slop::Control& rect, const slop::Button& button) {
                     if (button.Hovered) {
                         canvas.FillRect(rect.Position, rect.Size,

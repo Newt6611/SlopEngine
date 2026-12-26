@@ -3,7 +3,8 @@
 #include "engine/camera/camera.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/transform.h"
-#include "engine/ecs/world.h"
+#include "engine/core/logger.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/input/input.h"
 
 #include <algorithm>
@@ -11,10 +12,13 @@
 
 namespace slop {
 
-void FlyCameraSystem::Update(World& world) {
-    world.Each<ActiveCamera, const Camera, Transform, FlyCameraController>(
+void FlyCameraSystem::Update(flecs::world& world, float delta_time) {
+    world.query_builder<ActiveCamera, const Camera, Transform, FlyCameraController>().each(
         [&](ActiveCamera& active, const Camera&, Transform& pose, FlyCameraController& fly) {
-            auto& input = world.GetInput();
+            const auto* state = world.try_get<InputState>();
+            if (!state)
+                log::Fatal("No input device bound to this world");
+            auto& input = state->Device;
             if (!fly.initial_) {
                 fly.initial_ = FlyCameraController::Pose{pose.Position, pose.Rotation};
             }
@@ -49,7 +53,7 @@ void FlyCameraSystem::Update(World& world) {
             auto direction = pose.Rotation * glm::vec3{right, 0, -forward};
             direction.y += input.GetKeyDown(Key::E) - input.GetKeyDown(Key::Q);
             if (glm::length(direction) > 0.0f) {
-                pose.Position += glm::normalize(direction) * fly.Speed * world.GetTime().DeltaTime;
+                pose.Position += glm::normalize(direction) * fly.Speed * delta_time;
             }
         });
 }

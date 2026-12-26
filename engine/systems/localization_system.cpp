@@ -3,18 +3,19 @@
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/localization/localization.h"
 
 namespace slop {
 
 flecs::system LocalizationSystem::Register(flecs::world& ecs) {
     return ecs.system<LocalizedText, Label>().kind<phase::Localization>().immediate().each(
-        [this](flecs::iter& it, std::size_t, LocalizedText& text, Label& label) {
-            detail::InvokeSystem(it, [&] {
-                const auto revision = localization_.GetRevision();
+        [&catalog = localization_](flecs::iter& it, std::size_t, LocalizedText& text,
+                                   Label& label) {
+            GuardCallback(it, [&] {
+                const auto revision = catalog.GetRevision();
                 if (text.revision_ != revision) {
-                    text.resolved_ = localization_.Get(text.key_);
+                    text.resolved_ = catalog.Get(text.key_);
                     if (text.format_) {
                         try {
                             text.resolved_ = text.format_(text.resolved_);

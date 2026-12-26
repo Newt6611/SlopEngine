@@ -1,21 +1,20 @@
 #pragma once
 
+#include <flecs.h>
+
 #include "engine/ecs/phases.h"
 
 namespace slop {
 
-class World;
 class Canvas2D;
 
 class UIRenderSystem final {
 public:
     explicit UIRenderSystem(Canvas2D& canvas) : canvas_(canvas) {}
 
-private:
-    friend class World;
-    using Phase = phase::UIRender;
-    void Update(World& world);
+    void Update(flecs::world& world);
 
+private:
     Canvas2D& canvas_;
 };
 

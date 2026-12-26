@@ -13,7 +13,8 @@
 #include "engine/components/transform.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/hierarchy.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
@@ -30,13 +31,13 @@
 
 namespace {
 
-slop::Entity AddSprite(slop::World& world, const slop::Sprite& sprite, glm::vec2 position,
-                       float scale, glm::vec2 pivot = {0.5f, 0.5f}) {
-    auto entity = world.AddEntity();
-    auto& transform = entity.AddComponent<slop::Transform>();
+flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::vec2 position,
+                        float scale, glm::vec2 pivot = {0.5f, 0.5f}) {
+    auto entity = world.entity();
+    auto& transform = entity.ensure<slop::Transform>();
     transform.Position = {position, 0.0f};
     transform.Scale = {scale, scale, 1.0f};
-    auto& renderer = entity.AddComponent<slop::SpriteRenderer>();
+    auto& renderer = entity.ensure<slop::SpriteRenderer>();
     renderer.Sprite = &sprite;
     renderer.Pivot = pivot;
     return entity;
@@ -80,26 +81,27 @@ int main(int, char**) {
         slop::Canvas2D canvas({1280, 720});
         slop::App app(window, input, assets, renderer);
         auto& world = app.GetWorld();
-        auto& rendering = world.Import<slop::RenderModule>().Rendering;
-        world.Import<slop::UIModule>(canvas, input);
-        world.Import<slop::AnimationModule>();
+        auto& rendering =
+            world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering;
+        world.emplace<slop::UIModule::Resources>(canvas, &input);
+        world.import<slop::UIModule>();
+        world.import<slop::AnimationModule>();
 
         // Each chest borrows the same library and advances its own clock.
         const auto add_chest = [&](float x, float speed) {
             auto chest = AddSprite(world, sheet.GetSprite(5, 7), {x, 1.5f}, 2.0f, {0.5f, 0.0f});
-            chest.GetComponent<slop::SpriteRenderer>().Sorting = 1;
-            auto& animator = chest.AddComponent<slop::SpriteAnimator>(animations);
+            chest.get_mut<slop::SpriteRenderer>().Sorting = 1;
+            auto& animator =
+                chest.emplace<slop::SpriteAnimator>(animations).get_mut<slop::SpriteAnimator>();
             animator.SetSpeed(speed);
             animator.OnFrame("open", 1, [speed] {
                 slop::log::Info("Chest at {}x entered the second opening frame", speed);
             });
             // Capture the entity handle so callbacks can look up the current component.
-            animator.OnComplete("open", [chest]() mutable {
-                chest.GetComponent<slop::SpriteAnimator>().Play("close");
-            });
-            animator.OnComplete("close", [chest]() mutable {
-                chest.GetComponent<slop::SpriteAnimator>().Play("open");
-            });
+            animator.OnComplete(
+                "open", [chest]() mutable { chest.get_mut<slop::SpriteAnimator>().Play("close"); });
+            animator.OnComplete(
+                "close", [chest]() mutable { chest.get_mut<slop::SpriteAnimator>().Play("open"); });
             animator.Play("open");
             return chest;
         };
@@ -107,22 +109,22 @@ int main(int, char**) {
         auto middle_chest = add_chest(5.0f, 1.0f);
         add_chest(7.5f, 2.0f);
 
-        auto camera = world.AddEntity();
-        camera.AddComponent<slop::Transform>().Position.z = 10.0f;
-        camera.AddComponent<slop::Camera>().SetOrthographic(11.25f, 0.1f, 100.0f);
-        camera.AddComponent<slop::ActiveCamera>();
+        auto camera = world.entity();
+        camera.ensure<slop::Transform>().Position.z = 10.0f;
+        camera.ensure<slop::Camera>().SetOrthographic(11.25f, 0.1f, 100.0f);
+        camera.add<slop::ActiveCamera>();
 
         // Anchor the strip at bottom center, 24 canvas units above the edge.
-        auto strip = world.AddEntity();
-        strip.AddComponent<slop::Control>(slop::Control{
+        auto strip = world.entity();
+        strip.emplace<slop::Control>(slop::Control{
             .AnchorMin = {0.5f, 1.0f},
             .AnchorMax = {0.5f, 1.0f},
             .OffsetMin = {-128, -88},
             .OffsetMax = {128, -24},
         });
-        strip.AddComponent<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
-        strip.AddComponent<slop::Button>().OnClick([middle_chest]() mutable {
-            auto& animator = middle_chest.GetComponent<slop::SpriteAnimator>();
+        strip.ensure<slop::StackLayout>().Direction = slop::LayoutDirection::HORIZONTAL;
+        strip.ensure<slop::Button>().OnClick([middle_chest]() mutable {
+            auto& animator = middle_chest.get_mut<slop::SpriteAnimator>();
             if (animator.IsPlaying()) {
                 animator.Pause();
             } else {
@@ -131,12 +133,11 @@ int main(int, char**) {
         });
 
         glm::vec2 start_offset{};
-        auto& drag = strip.AddComponent<slop::Draggable>();
-        drag.OnDragStart([&](const slop::DragEvent&) {
-            start_offset = strip.GetComponent<slop::Control>().OffsetMin;
-        });
+        auto& drag = strip.ensure<slop::Draggable>();
+        drag.OnDragStart(
+            [&](const slop::DragEvent&) { start_offset = strip.get<slop::Control>().OffsetMin; });
         const auto move_strip = [&](const slop::DragEvent& event) {
-            auto& rect = strip.GetComponent<slop::Control>();
+            auto& rect = strip.get_mut<slop::Control>();
             const auto size = canvas.GetLogicalSize();
             const auto anchor = size * rect.AnchorMin;
             rect.OffsetMin = glm::clamp(start_offset + (event.Position - event.Start), -anchor,
@@ -146,29 +147,29 @@ int main(int, char**) {
         drag.OnDrag(move_strip);
         drag.OnDragEnd(move_strip);
         drag.OnDragCancel([&](const slop::DragEvent&) {
-            auto& rect = strip.GetComponent<slop::Control>();
+            auto& rect = strip.get_mut<slop::Control>();
             rect.OffsetMin = start_offset;
             rect.OffsetMax = start_offset + rect.Size;
         });
 
         for (int i = 0; i < 4; ++i) {
-            auto cell = strip.AddChild();
-            cell.AddComponent<slop::Control>();
-            cell.AddComponent<slop::UIImage>(&sheet.GetSprite(5 + i, 7));
+            auto cell = slop::AddChild(strip);
+            cell.add<slop::Control>();
+            cell.emplace<slop::UIImage>(&sheet.GetSprite(5 + i, 7));
         }
 
         const auto draw_overlay = [&] {
-            const auto& button = strip.GetComponent<slop::Button>();
+            const auto& button = strip.get<slop::Button>();
             if (button.Hovered) {
-                const auto& rect = strip.GetComponent<slop::Control>();
+                const auto& rect = strip.get<slop::Control>();
                 canvas.FillRect(rect.Position, rect.Size, {1, 1, 1, button.Down ? 0.25f : 0.1f});
             }
 
             // Draw the selection outline over the images submitted by UIRenderSystem.
-            const auto* current = middle_chest.GetComponent<slop::SpriteRenderer>().Sprite;
-            for (auto child : strip.GetChildren()) {
-                if (child.GetComponent<slop::UIImage>().Sprite == current) {
-                    const auto& cell = child.GetComponent<slop::Control>();
+            const auto* current = middle_chest.get<slop::SpriteRenderer>().Sprite;
+            for (auto child : slop::GetChildren(strip)) {
+                if (child.get<slop::UIImage>().Sprite == current) {
+                    const auto& cell = child.get<slop::Control>();
                     canvas.DrawRect(cell.Position, cell.Size, {1.0f, 0.65f, 0.2f, 1.0f}, 2.0f);
                 }
             }

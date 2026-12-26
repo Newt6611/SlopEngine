@@ -18,13 +18,13 @@ add_library(engine STATIC
     core/logger.h
     core/logger.cpp
     core/timer.h
-    ecs/entity.h
-    ecs/entity.cpp
+    ecs/hierarchy.h
+    ecs/hierarchy.cpp
     ecs/phases.h
     modules/modules.h
     modules/modules.cpp
-    ecs/world.h
-    ecs/world.cpp
+    ecs/pipeline.h
+    ecs/pipeline.cpp
     components/button.h
     components/control.h
     components/draggable.h

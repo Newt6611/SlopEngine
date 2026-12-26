@@ -10,12 +10,12 @@ namespace slop {
 
 namespace {
 
-void DrawControl(Canvas2D& canvas, const Entity& entity, const Control& rect) {
+void DrawControl(Canvas2D& canvas, const flecs::entity& entity, const Control& rect) {
     if (rect.Size.x <= 0 || rect.Size.y <= 0) {
         return;
     }
-    if (entity.HasComponent<UIImage>()) {
-        const auto& image = entity.GetComponent<UIImage>();
+    if (entity.has<UIImage>()) {
+        const auto& image = entity.get<UIImage>();
         if (image.Sprite) {
             canvas.DrawSprite(*image.Sprite, rect.Position, rect.Size, image.Color);
         } else {
@@ -23,10 +23,10 @@ void DrawControl(Canvas2D& canvas, const Entity& entity, const Control& rect) {
         }
     }
 
-    if (!entity.HasComponent<Label>()) {
+    if (!entity.has<Label>()) {
         return;
     }
-    const auto& label = entity.GetComponent<Label>();
+    const auto& label = entity.get<Label>();
     if (!label.Font || label.Text.empty() || label.Scale <= 0) {
         return;
     }
@@ -42,9 +42,10 @@ void DrawControl(Canvas2D& canvas, const Entity& entity, const Control& rect) {
 
 } // namespace
 
-void UIRenderSystem::Update(World& world) {
-    detail::ForEachControlInPaintOrder(
-        world, [&](Entity entity, const Control& rect) { DrawControl(canvas_, entity, rect); });
+void UIRenderSystem::Update(flecs::world& world) {
+    detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
+        DrawControl(canvas_, entity, rect);
+    });
 }
 
 } // namespace slop

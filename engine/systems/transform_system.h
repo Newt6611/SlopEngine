@@ -4,12 +4,9 @@
 
 namespace slop {
 
-class World;
 class TransformSystem final {
-private:
-    friend class World;
-    flecs::system Register(flecs::world& ecs);
-    static void Update(flecs::iter& it);
+public:
+    static flecs::system Register(flecs::world& ecs);
 };
 
 } // namespace slop

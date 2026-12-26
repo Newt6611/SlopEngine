@@ -1,6 +1,6 @@
 #include "engine/modules/modules.h"
 
-#include "engine/ecs/world.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/systems/fly_camera_system.h"
 #include "engine/systems/localization_system.h"
 #include "engine/systems/sprite_animation_system.h"
@@ -12,6 +12,7 @@
 namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
+    detail::ConfigurePipeline(ecs);
     auto begin = ecs.entity<phase::BeginFrame>().add(flecs::Phase);
     auto camera = ecs.entity<phase::CameraControl>().add(flecs::Phase).depends_on(begin);
     auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase).depends_on(camera);
@@ -26,32 +27,53 @@ CoreModule::CoreModule(flecs::world& ecs) {
 }
 
 TransformModule::TransformModule(flecs::world& ecs) {
-    detail::Context(ecs).Owner.AddSystem<TransformSystem>();
+    ecs.import<CoreModule>();
+    TransformSystem::Register(ecs);
 }
 
 CameraModule::CameraModule(flecs::world& ecs) {
-    detail::Context(ecs).Owner.AddSystem<FlyCameraSystem>();
+    ecs.import<CoreModule>();
+    ecs.system<>().kind<phase::CameraControl>().immediate().run([](flecs::iter& it) {
+        auto world = it.world().get_world();
+        GuardCallback(it, [&] { FlyCameraSystem::Update(world, it.delta_time()); });
+    });
 }
 
 AnimationModule::AnimationModule(flecs::world& ecs) {
-    detail::Context(ecs).Owner.AddSystem<SpriteAnimationSystem>();
+    ecs.import<CoreModule>();
+    SpriteAnimationSystem::Register(ecs);
 }
 
-RenderModule::RenderModule(flecs::world& ecs)
-    : Rendering(detail::Context(ecs).Owner.AddSystem<RenderSystem>()) {
+RenderModule::RenderModule(flecs::world& ecs) {
     ecs.import<TransformModule>();
+    Rendering.Register(ecs);
 }
 
 UIModule::UIModule(flecs::world& ecs) {
-    auto& world = detail::Context(ecs).Owner;
+    ecs.import<CoreModule>();
     const auto& resources = ecs.get<Resources>();
-    world.AddSystem<UILayoutSystem>(resources.Canvas);
-    world.AddSystem<UIInputSystem>(resources.Canvas, resources.Controls);
-    world.AddSystem<UIRenderSystem>(resources.Canvas);
+    ecs.emplace<UILayoutSystem>(resources.Canvas);
+    ecs.system<>().kind<phase::UILayout>().immediate().run([](flecs::iter& it) {
+        auto world = it.world().get_world();
+        GuardCallback(it, [&] { world.get_mut<UILayoutSystem>().Update(world); });
+    });
+    if (resources.Controls) {
+        ecs.emplace<UIInputSystem>(resources.Canvas, *resources.Controls);
+        ecs.system<>().kind<phase::UIInput>().immediate().run([](flecs::iter& it) {
+            auto world = it.world().get_world();
+            GuardCallback(it, [&] { world.get_mut<UIInputSystem>().Update(world); });
+        });
+    }
+    ecs.emplace<UIRenderSystem>(resources.Canvas);
+    ecs.system<>().kind<phase::UIRender>().immediate().run([](flecs::iter& it) {
+        auto world = it.world().get_world();
+        GuardCallback(it, [&] { world.get_mut<UIRenderSystem>().Update(world); });
+    });
 }
 
 LocalizationModule::LocalizationModule(flecs::world& ecs) {
-    detail::Context(ecs).Owner.AddSystem<LocalizationSystem>(ecs.get<Resources>().Catalog);
+    ecs.import<CoreModule>();
+    LocalizationSystem(ecs.get<Resources>().Catalog).Register(ecs);
 }
 
 } // namespace slop

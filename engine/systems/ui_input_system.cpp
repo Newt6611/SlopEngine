@@ -11,10 +11,10 @@
 namespace slop {
 namespace {
 
-std::optional<Entity> HitTest(World& world, glm::vec2 point) {
-    std::optional<Entity> hit;
-    detail::ForEachControlInPaintOrder(world, [&](Entity entity, const Control& rect) {
-        if (!entity.HasComponent<Button>() && !entity.HasComponent<Draggable>()) {
+std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point) {
+    std::optional<flecs::entity> hit;
+    detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
+        if (!entity.has<Button>() && !entity.has<Draggable>()) {
             return;
         }
         const auto local = point - rect.Position;
@@ -23,7 +23,7 @@ std::optional<Entity> HitTest(World& world, glm::vec2 point) {
         }
     });
     // Disabled buttons still block interaction with controls behind them.
-    if (hit && hit->HasComponent<Button>() && hit->GetComponent<Button>().Disabled) {
+    if (hit && hit->has<Button>() && hit->get<Button>().Disabled) {
         return std::nullopt;
     }
     return hit;
@@ -32,25 +32,23 @@ std::optional<Entity> HitTest(World& world, glm::vec2 point) {
 } // namespace
 
 bool UIInputSystem::HasActivePress() const {
-    if (!pressed_ || !pressed_->HasComponent<Control>()) {
+    if (!pressed_ || !pressed_->is_alive() || !pressed_->has<Control>()) {
         return false;
     }
-    if (button_source_ &&
-        (!pressed_->HasComponent<Button>() || !pressed_->GetComponent<Button>().Down ||
-         pressed_->GetComponent<Button>().Disabled)) {
+    if (button_source_ && (!pressed_->has<Button>() || !pressed_->get<Button>().Down ||
+                           pressed_->get<Button>().Disabled)) {
         return false;
     }
-    return !drag_source_ ||
-           (pressed_->HasComponent<Draggable>() && pressed_->GetComponent<Draggable>().tracking_);
+    return !drag_source_ || (pressed_->has<Draggable>() && pressed_->get<Draggable>().tracking_);
 }
 
 void UIInputSystem::CancelPress() {
     auto target = pressed_;
     pressed_.reset();
-    if (!target || !drag_source_ || !target->HasComponent<Draggable>()) {
+    if (!target || !target->is_alive() || !drag_source_ || !target->has<Draggable>()) {
         return;
     }
-    auto& drag = target->GetComponent<Draggable>();
+    auto& drag = target->get_mut<Draggable>();
     drag.tracking_ = false;
     if (drag.Dragging) {
         drag.Dragging = false;
@@ -61,9 +59,9 @@ void UIInputSystem::CancelPress() {
     }
 }
 
-void UIInputSystem::Update(World& world) {
+void UIInputSystem::Update(flecs::world& world) {
     const bool active = HasActivePress();
-    world.Each<Button>([](Button& button) {
+    world.query_builder<Button>().each([](Button& button) {
         button.Hovered = button.Down = button.Pressed = button.Released = button.Clicked = false;
     });
 
@@ -73,8 +71,8 @@ void UIInputSystem::Update(World& world) {
     }
     const auto point = canvas_.ToCanvas(input_.GetMousePosition());
     auto hovered = point ? HitTest(world, *point) : std::nullopt;
-    if (hovered && hovered->HasComponent<Button>()) {
-        hovered->GetComponent<Button>().Hovered = true;
+    if (hovered && hovered->has<Button>()) {
+        hovered->get_mut<Button>().Hovered = true;
     }
 
     const bool down = input_.GetMouseButtonDown(MouseButton::LEFT);
@@ -86,13 +84,13 @@ void UIInputSystem::Update(World& world) {
     }
     if (!pressed_ && hovered && input_.GetMouseButtonPressed(MouseButton::LEFT)) {
         pressed_ = hovered;
-        button_source_ = pressed_->HasComponent<Button>();
+        button_source_ = pressed_->has<Button>();
         if (button_source_) {
-            pressed_->GetComponent<Button>().Pressed = true;
+            pressed_->get_mut<Button>().Pressed = true;
         }
-        drag_source_ = pressed_->HasComponent<Draggable>();
+        drag_source_ = pressed_->has<Draggable>();
         if (drag_source_) {
-            pressed_->GetComponent<Draggable>().tracking_ = true;
+            pressed_->get_mut<Draggable>().tracking_ = true;
             event_ = {*point, *point, {0, 0}};
         }
     }
@@ -102,7 +100,7 @@ void UIInputSystem::Update(World& world) {
 
     auto target = *pressed_;
     if (button_source_) {
-        auto& button = target.GetComponent<Button>();
+        auto& button = target.get_mut<Button>();
         button.Down = down && !released;
         button.Released = released;
     }
@@ -114,7 +112,7 @@ void UIInputSystem::Update(World& world) {
     if (released) {
         pressed_.reset();
         if (target == hovered && button_source_) {
-            auto& button = target.GetComponent<Button>();
+            auto& button = target.get_mut<Button>();
             button.Clicked = true;
             if (auto callback = button.on_click_) {
                 (*callback)();
@@ -123,8 +121,8 @@ void UIInputSystem::Update(World& world) {
     }
 }
 
-bool UIInputSystem::UpdateDrag(Entity target, glm::vec2 point, bool released) {
-    auto& drag = target.GetComponent<Draggable>();
+bool UIInputSystem::UpdateDrag(flecs::entity target, glm::vec2 point, bool released) {
+    auto& drag = target.get_mut<Draggable>();
     event_.Delta = point - event_.Position;
     event_.Position = point;
     const auto offset = point - event_.Start;
@@ -137,11 +135,11 @@ bool UIInputSystem::UpdateDrag(Entity target, glm::vec2 point, bool released) {
     }
 
     // A start handler may remove the component or destroy its entity.
-    if (!target.HasComponent<Draggable>() || !target.GetComponent<Draggable>().tracking_) {
+    if (!target.is_alive() || !target.has<Draggable>() || !target.get<Draggable>().tracking_) {
         pressed_.reset();
         return true;
     }
-    auto& current = target.GetComponent<Draggable>();
+    auto& current = target.get_mut<Draggable>();
     if (released) {
         current.tracking_ = false;
     }

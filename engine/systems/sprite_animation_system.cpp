@@ -4,7 +4,7 @@
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/core/logger.h"
-#include "engine/ecs/world.h"
+#include "engine/ecs/pipeline.h"
 
 #include <cmath>
 #include <memory>
@@ -83,7 +83,7 @@ void SpriteAnimationSystem::Update(flecs::iter& it) {
     });
 
     // User code may add or remove entities. Finish the ECS iteration first.
-    detail::InvokeSystem(it, [&] {
+    GuardCallback(it, [&] {
         for (const auto& callback : pending) {
             (*callback)();
         }

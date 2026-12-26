@@ -1,14 +1,14 @@
 #pragma once
 
+#include <flecs.h>
+
 #include "engine/ecs/phases.h"
 
 namespace slop {
-class World;
 
 class FlyCameraSystem final {
-    friend class World;
-    using Phase = phase::CameraControl;
-    void Update(World& world);
+public:
+    static void Update(flecs::world& world, float delta_time);
 };
 
 } // namespace slop

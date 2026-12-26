@@ -17,15 +17,15 @@
 namespace slop {
 namespace {
 
-glm::vec2 MeasureContent(const Entity& entity) {
+glm::vec2 MeasureContent(const flecs::entity& entity) {
     glm::vec2 size{0};
-    if (entity.HasComponent<UIImage>()) {
-        if (const auto* sprite = entity.GetComponent<UIImage>().Sprite) {
+    if (entity.has<UIImage>()) {
+        if (const auto* sprite = entity.get<UIImage>().Sprite) {
             size = sprite->PixelSize;
         }
     }
-    if (entity.HasComponent<Label>()) {
-        const auto& label = entity.GetComponent<Label>();
+    if (entity.has<Label>()) {
+        const auto& label = entity.get<Label>();
         if (label.Font && label.Scale > 0) {
             size = glm::max(size, label.Font->MeasureText(label.Text, label.Scale));
         }
@@ -41,22 +41,22 @@ struct StackMetrics {
     int Count = 0;
 };
 
-StackMetrics MeasureStack(const Entity& entity, const StackLayout& stack) {
+StackMetrics MeasureStack(const flecs::entity& entity, const StackLayout& stack) {
     const int axis = stack.Direction == LayoutDirection::HORIZONTAL ? 0 : 1;
     StackMetrics metrics{axis, std::max(0.0f, stack.Padding), std::max(0.0f, stack.Spacing)};
-    for (const auto child : entity.GetChildren()) {
-        if (!child.HasComponent<Control>()) {
-            continue;
+    entity.children([&](flecs::entity child) {
+        if (!child.has<Control>()) {
+            return;
         }
-        const auto size = child.GetComponent<Control>().DesiredSize;
+        const auto size = child.get<Control>().DesiredSize;
         metrics.Content[axis] += size[axis];
         metrics.Content[1 - axis] = std::max(metrics.Content[1 - axis], size[1 - axis]);
         ++metrics.Count;
-    }
+    });
     return metrics;
 }
 
-void ArrangeStack(const Entity& entity, const Control& parent, const StackMetrics& stack) {
+void ArrangeStack(const flecs::entity& entity, const Control& parent, const StackMetrics& stack) {
     if (!stack.Count) {
         return;
     }
@@ -68,46 +68,44 @@ void ArrangeStack(const Entity& entity, const Control& parent, const StackMetric
     const float extra = std::max(0.0f, available - desired) / stack.Count;
     const float shrink = desired > available ? available / desired : 1.0f;
     auto position = parent.Position + stack.Padding;
-    for (auto child : entity.GetChildren()) {
-        if (!child.HasComponent<Control>()) {
-            continue;
+    entity.children([&](flecs::entity child) {
+        if (!child.has<Control>()) {
+            return;
         }
-        auto& rect = child.GetComponent<Control>();
+        auto& rect = child.get_mut<Control>();
         rect.Position = position;
         rect.Size = inner;
         rect.Size[axis] = rect.DesiredSize[axis] * shrink + extra;
         position[axis] += rect.Size[axis] + stack.Spacing;
-    }
+    });
 }
 
 } // namespace
 
-void UILayoutSystem::Update(World& world) {
+void UILayoutSystem::Update(flecs::world& world) {
     struct Node {
-        Entity Handle;
+        flecs::entity Handle;
         Control& Rect;
         const Control* Parent;
         bool Managed;
         std::optional<StackMetrics> Stack;
     };
     std::vector<Node> nodes;
-    detail::ForEachControlInPaintOrder(world, [&](Entity entity, Control& rect) {
-        auto parent = entity.GetParent();
-        const bool managed =
-            parent && parent->HasComponent<Control>() && parent->HasComponent<StackLayout>();
-        while (parent && !parent->HasComponent<Control>()) {
-            parent = parent->GetParent();
+    detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, Control& rect) {
+        auto parent = entity.parent();
+        const bool managed = parent && parent.has<Control>() && parent.has<StackLayout>();
+        while (parent && !parent.has<Control>()) {
+            parent = parent.parent();
         }
-        nodes.push_back(
-            {entity, rect, parent ? &parent->GetComponent<Control>() : nullptr, managed, {}});
+        nodes.push_back({entity, rect, parent ? &parent.get<Control>() : nullptr, managed, {}});
     });
 
     // Measure children first so nested stacks can report their natural size.
     for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
         auto& node = *it;
         node.Rect.DesiredSize = MeasureContent(node.Handle);
-        if (node.Handle.HasComponent<StackLayout>()) {
-            node.Stack = MeasureStack(node.Handle, node.Handle.GetComponent<StackLayout>());
+        if (node.Handle.has<StackLayout>()) {
+            node.Stack = MeasureStack(node.Handle, node.Handle.get<StackLayout>());
             auto size = node.Stack->Content + 2 * node.Stack->Padding;
             size[node.Stack->Axis] += node.Stack->Spacing * std::max(0, node.Stack->Count - 1);
             node.Rect.DesiredSize = glm::max(node.Rect.DesiredSize, size);
