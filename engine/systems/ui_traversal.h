@@ -11,10 +11,7 @@ namespace slop::detail {
 // Hit testing and rendering must agree on which control is on top.
 template <typename Visitor> void ForEachControlInPaintOrder(World& world, Visitor&& visit) {
     std::vector<Entity> pending;
-    world.EachEntity([&](Entity root) {
-        if (root.GetParent()) {
-            return;
-        }
+    world.EachRoot([&](Entity root) {
         pending.push_back(root);
         while (!pending.empty()) {
             auto entity = pending.back();

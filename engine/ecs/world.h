@@ -2,19 +2,17 @@
 
 #include "engine/ecs/entity.h"
 #include "engine/ecs/phases.h"
-#include "engine/ecs/system.h"
 
-#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <memory>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace slop {
 
 class Input;
+class World;
 
 struct Time {
     float DeltaTime = 0;
@@ -62,7 +60,6 @@ template <typename Func> void InvokeQuery(flecs::iter& it, Func&& callback) {
 class World {
 public:
     World();
-    ~World();
 
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -87,14 +84,9 @@ public:
 
     template <typename T, typename... Args> T& AddSystem(Args&&... args) {
         auto instance = std::make_shared<T>(std::forward<Args>(args)...);
-        if constexpr (std::derived_from<T, System>) {
-            instance->world_ = this;
-            systems_.push_back({instance, instance.get(), flecs::system{}});
-        } else {
-            auto handle = RegisterNative(*instance);
-            handle.disable();
-            systems_.push_back({instance, nullptr, handle});
-        }
+        auto handle = RegisterNative(*instance);
+        handle.disable();
+        systems_.push_back({instance, handle});
         return *instance;
     }
 
@@ -104,28 +96,15 @@ public:
     [[nodiscard]] const Time& GetTime() const { return world_.get<Time>(); }
     void Update(float delta_time);
 
-    // Collect handles before callbacks so removing the current component cannot
-    // move a row out from under an active Flecs iterator.
-    template <typename... Components, typename Func> void EachEntity(Func&& callback) {
-        std::vector<Entity> matches;
-        auto query = world_.query_builder<>();
-        query.with<Entity::SceneEntity>();
-        (query.with<std::remove_const_t<Components>>(), ...);
-        query.each([&](flecs::entity e) { matches.push_back(Entity(e)); });
-        for (auto entity : matches) {
-            if (entity.IsValid() && (entity.HasComponent<Components>() && ...)) {
-                std::apply(callback, std::tuple_cat(std::make_tuple(entity),
-                                                    ComponentRef<Components>(entity)...));
-            }
-        }
+    template <typename Func> void EachRoot(Func&& callback) {
+        world_.query_builder<>()
+            .with<Entity::SceneEntity>()
+            .without(flecs::ChildOf, flecs::Wildcard)
+            .each([&](flecs::entity root) { callback(Entity(root)); });
     }
 
     template <typename... Components, typename Func> void Each(Func&& callback) {
-        Visit<Components...>(callback);
-    }
-
-    template <typename... Components, typename Func> void Each(Func&& callback) const {
-        Visit<const Components...>(callback);
+        world_.query_builder<Components...>().each(std::forward<Func>(callback));
     }
 
 private:
@@ -141,36 +120,15 @@ private:
         }
     }
 
-    // Slop uses empty tags as filters and omits them from callback arguments.
-    template <typename T> static auto ComponentRef(Entity entity) {
-        if constexpr (std::is_empty_v<T>) {
-            return std::tuple<>();
-        } else {
-            return std::tie(entity.GetComponent<T>());
-        }
-    }
-
-    template <typename... Components, typename Func> void Visit(Func& callback) const {
-        if constexpr ((std::is_empty_v<Components> || ...)) {
-            auto query = world_.query_builder<>();
-            (query.with<std::remove_const_t<Components>>(), ...);
-            query.each([&](flecs::entity e) {
-                std::apply(callback, std::tuple_cat(ComponentRef<Components>(Entity(e))...));
-            });
-        } else {
-            world_.query<Components...>().each([&](Components&... values) { callback(values...); });
-        }
-    }
-
     detail::WorldContext context_{*this, {}};
     flecs::world world_;
     // Keep instances stable for callbacks and references returned by AddSystem.
     struct Registration {
         std::shared_ptr<void> Instance;
-        System* Custom;
         flecs::system Native;
     };
     std::vector<Registration> systems_;
+    std::size_t next_order_ = 0;
     std::size_t started_count_ = 0;
 };
 

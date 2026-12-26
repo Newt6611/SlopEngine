@@ -23,8 +23,6 @@ add_library(engine STATIC
     ecs/phases.h
     modules/modules.h
     modules/modules.cpp
-    ecs/system.h
-    ecs/system.cpp
     ecs/world.h
     ecs/world.cpp
     components/button.h

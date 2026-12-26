@@ -8,6 +8,10 @@
 namespace slop {
 
 namespace {
+struct SystemOrder {
+    std::size_t Index;
+};
+
 struct InputState {
     Input* Device;
 };
@@ -27,34 +31,27 @@ World::World() {
     world_.set<Time>({});
     world_.set_ctx(&context_);
     world_.import<CoreModule>();
-    // Keep legacy gameplay callbacks in registration order within one phase.
-    world_.system<>("GameplaySystems")
-        .kind<phase::Gameplay>()
-        .immediate()
-        .run([this](flecs::iter& it) {
-            detail::InvokeSystem(it, [&] {
-                for (std::size_t i = 0; i < started_count_; ++i) {
-                    if (auto* custom = systems_[i].Custom) {
-                        custom->OnUpdate(it.delta_time());
-                    }
-                }
-            });
-        });
-}
 
-World::~World() {
-    // Unwind in reverse registration order while the Flecs world is still alive.
-    for (auto i = systems_.size(); i > 0; --i) {
-        try {
-            if (auto* custom = systems_[i - 1].Custom) {
-                custom->OnDestroy();
-            }
-        } catch (const std::exception& error) {
-            log::Error("System cleanup failed: {}", error.what());
-        } catch (...) {
-            log::Error("System cleanup failed with an unknown exception");
-        }
-    }
+    // Recycled Flecs IDs can sort later registrations before earlier ones.
+    // Include systems registered directly by imported Flecs modules too.
+    world_.observer().with(flecs::System).event(flecs::OnAdd).each([this](flecs::entity system) {
+        system.set<SystemOrder>({next_order_++});
+    });
+    auto pipeline = world_.pipeline()
+                        .with(flecs::System)
+                        .with(flecs::Phase)
+                        .cascade(flecs::DependsOn)
+                        .without(flecs::Disabled)
+                        .up(flecs::DependsOn)
+                        .without(flecs::Disabled)
+                        .up(flecs::ChildOf)
+                        .with<SystemOrder>()
+                        .order_by<SystemOrder>([](flecs::entity_t, const SystemOrder* a,
+                                                  flecs::entity_t, const SystemOrder* b) {
+                            return (a->Index > b->Index) - (a->Index < b->Index);
+                        })
+                        .build();
+    world_.set_pipeline(pipeline);
 }
 
 Entity World::AddEntity() { return Entity(world_.entity().add<Entity::SceneEntity>()); }
@@ -74,16 +71,15 @@ void World::Update(float delta_time) {
     // Systems added by a callback start on the next update.
     const auto count = systems_.size();
     while (started_count_ < count) {
-        if (auto* custom = systems_[started_count_].Custom) {
-            custom->OnStart();
-        } else {
-            systems_[started_count_].Native.enable();
-        }
+        systems_[started_count_].Native.enable();
         ++started_count_;
     }
 
-    // Run the default Flecs pipeline with the caller's exact timestep, including zero.
+    // Frame boundaries let Flecs resume a rebuilt pipeline at the right system.
+    // Pass the original timestep to the pipeline even when frame_begin measures it.
+    world_.frame_begin(delta_time);
     world_.run_pipeline(0, delta_time);
+    world_.frame_end();
     if (context_.Failure) {
         std::rethrow_exception(std::exchange(context_.Failure, {}));
     }

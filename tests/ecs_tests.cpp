@@ -50,12 +50,7 @@ void ComponentsAndQueries() {
     });
     CHECK(matches == 1);
     CHECK(copy.GetComponent<Health>().Value == 7);
-    int removed = 0;
-    world.EachEntity<Health>([&](Entity entity, Health&) {
-        CHECK(entity.RemoveComponent<Health>());
-        ++removed;
-    });
-    CHECK(removed == 2);
+    CHECK(player.RemoveComponent<Health>());
     CHECK(!player.HasComponent<Health>());
     CHECK(!player.RemoveComponent<Health>());
     CHECK(world.DestroyEntity(player));
@@ -75,19 +70,13 @@ void TagsAndSceneEntities() {
     child.AddComponent<Health>(2);
     child.AddComponent<Selected>();
     int count = 0;
-    world.EachEntity([&](Entity e) {
-        CHECK(e == root || e == child || e == empty);
+    world.EachRoot([&](Entity e) {
+        CHECK(e == root || e == empty);
         ++count;
     });
-    CHECK(count == 3);
-    const World& view = world;
-    int total = 0;
-    view.Each<Selected, Health>([&](const Health& health) { total += health.Value; });
-    CHECK(total == 2);
-    world.EachEntity<Selected>([&](Entity e) {
-        CHECK(e == child);
-        CHECK(e.RemoveComponent<Selected>());
-    });
+    CHECK(count == 2);
+    CHECK(child.HasComponent<Selected>());
+    CHECK(child.RemoveComponent<Selected>());
     CHECK(!child.HasComponent<Selected>());
     CHECK(child.GetParent() == root);
     CHECK(child.GetComponent<Health>().Value == 2);
@@ -189,28 +178,17 @@ void TransformHierarchy() {
     CheckMatrix(child.GetComponent<Transform>().GetMatrix(), expected);
 }
 
-class TraceSystem final : public System {
-public:
-    TraceSystem(std::string& trace, char id) : trace_(trace), id_(id) {}
+struct TraceSystem {
+    using Phase = phase::Gameplay;
+    std::string& Trace;
+    char Id;
 
-private:
-    void OnStart() override {
-        trace_ += '+';
-        trace_ += id_;
-    }
-    void OnUpdate(float dt) override {
-        trace_ += id_;
-        if (id_ == 'A' && dt == 0.25f) {
-            GetWorld().AddSystem<TraceSystem>(trace_, 'C');
+    void Update(World& world) {
+        Trace += Id;
+        if (Id == 'A' && world.GetTime().DeltaTime == 0.25f) {
+            world.AddSystem<TraceSystem>(Trace, 'C');
         }
     }
-    void OnDestroy() override {
-        trace_ += '-';
-        trace_ += id_;
-    }
-
-    std::string& trace_;
-    char id_;
 };
 
 void NativeSystems() {
@@ -257,16 +235,15 @@ void NativeSystems() {
     CHECK(rendering.GetScene().SpriteItems.front().ModelToWorld[3].x == 7);
     CHECK(world.DestroyEntity(sprite));
     world.Update(0);
-    CHECK(trace == "C+DD");
+    CHECK(trace == "CD");
     CHECK(rendering.GetScene().SpriteItems.empty());
 }
 
-class SpawnSystem final : public System {
-public:
+struct SpawnSystem {
+    using Phase = phase::Gameplay;
     RenderSystem* Rendering = nullptr;
-    void OnUpdate(float) override {
+    void Update(World& world) {
         if (!Rendering) {
-            auto& world = GetWorld();
             auto sprite = world.AddEntity();
             sprite.AddComponent<Transform>().Position.x = 4;
             sprite.AddComponent<SpriteRenderer>();
@@ -429,21 +406,35 @@ void CallbackFailure() {
     world.Update(0);
 }
 
-void SystemLifetime() {
-    std::string trace;
-    {
-        World world;
-        world.AddSystem<TraceSystem>(trace, 'A');
-        world.AddSystem<TraceSystem>(trace, 'B');
-        CHECK(trace.empty());
-        world.Update(0.25f);
-        CHECK(trace == "+A+BAB");
-        trace.clear();
-        world.Update(0.5f);
-        CHECK(trace == "+CABC");
-        trace.clear();
+struct NativeMovement {
+    explicit NativeMovement(flecs::world& ecs) {
+        ecs.system<Transform>().kind<phase::Gameplay>().each(
+            [](Transform& transform) { transform.Position.x += 2; });
     }
-    CHECK(trace == "-C-B-A");
+};
+
+void NativeGameplayModule() {
+    World world;
+    world.Import<TransformModule>();
+    world.Import<NativeMovement>();
+    auto player = world.AddEntity();
+    player.AddComponent<Transform>();
+    world.Update(0);
+    CHECK(player.GetComponent<Transform>().WorldMatrix[3].x == 2);
+}
+
+void RecycledSystemIds() {
+    std::string trace;
+    World world;
+    auto temporary = world.AddEntity();
+    CHECK(world.DestroyEntity(temporary));
+    world.AddSystem<TraceSystem>(trace, 'A');
+    world.AddSystem<TraceSystem>(trace, 'B');
+    world.Update(0.25f);
+    CHECK(trace == "AB");
+    trace.clear();
+    world.Update(0.5f);
+    CHECK(trace == "ABC");
 }
 } // namespace
 
@@ -453,7 +444,8 @@ int main() {
     Hierarchy();
     OrderedChildrenAndDeletion();
     TransformHierarchy();
-    SystemLifetime();
+    RecycledSystemIds();
+    NativeGameplayModule();
     NativeSystems();
     LateModuleImport();
     CameraAndLights();

@@ -728,19 +728,20 @@ struct Velocity {
     glm::vec3 Value{0.0f};
 };
 
-class MovementSystem final : public slop::System {
-public:
-    void OnUpdate(float delta_time) override {
-        GetWorld().Each<slop::Transform, const Velocity>(
-            [delta_time](slop::Transform& transform, const Velocity& velocity) {
-                transform.Position += velocity.Value * delta_time;
+struct MovementModule {
+    explicit MovementModule(flecs::world& ecs) {
+        ecs.system<slop::Transform, const Velocity>()
+            .kind<slop::phase::Gameplay>()
+            .each([](flecs::iter& it, size_t, slop::Transform& transform,
+                     const Velocity& velocity) {
+                transform.Position += velocity.Value * it.delta_time();
             });
     }
 };
 
 void MoveExample() {
     slop::World world;
-    world.AddSystem<MovementSystem>();
+    world.Import<MovementModule>();
 
     auto player = world.AddEntity();
     player.AddComponent<slop::Transform>();
@@ -749,17 +750,17 @@ void MoveExample() {
 }
 ```
 
-Each world owns its systems. Custom systems derived from `slop::System` run in
-registration order within Gameplay. The world calls `OnStart()` once before
-the first update and `OnUpdate(delta_time)` each frame. Systems registered
-inside a callback join on the next update. Use `GetWorld()` in lifecycle callbacks, after construction.
-On teardown, `OnDestroy()` runs in reverse registration order while entities
-are still available, even if the world never received an update.
+The Flecs pipeline runs systems by phase, then by registration order within
+each phase. Gameplay runs before Transform and render extraction. Use
+`.with<Tag>()` on the system builder to filter by an empty tag.
 
-Callbacks receive references in the requested order. A const world supplies
-only const references. Empty tags filter the selection without adding a
-callback argument. To avoid invalidating the iteration, make structural
-changes such as removing components or destroying entities after the loop.
+For a task that runs once per frame, define `using Phase = slop::phase::Gameplay`
+and `void Update(slop::World& world)` on a struct and register it with
+`world.AddSystem<T>()`. The world owns the instance. Tasks added through
+`AddSystem` during an update start on the next update.
+
+Use `world.Each<T>()` for a component query and `world.EachRoot()` to visit
+scene roots. Make structural changes after iteration.
 
 ### Render a world
 
