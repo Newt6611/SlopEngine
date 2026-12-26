@@ -19,24 +19,29 @@ flecs::system TransformSystem::Register(flecs::world& ecs) {
 void TransformSystem::Update(flecs::iter& it) {
     struct Node {
         Entity Handle;
-        const glm::mat4* ParentMatrix;
+        const Transform* Parent;
     };
-    const glm::mat4 identity{1.0f};
     std::vector<Node> pending;
     while (it.next()) {
         for (auto row : it) {
-            pending.push_back({Entity(it.entity(row)), &identity});
+            pending.push_back({Entity(it.entity(row)), nullptr});
             while (!pending.empty()) {
-                auto [entity, matrix] = pending.back();
+                auto [entity, parent] = pending.back();
                 pending.pop_back();
                 if (entity.HasComponent<Transform>()) {
                     auto& transform = entity.GetComponent<Transform>();
-                    transform.WorldMatrix = *matrix * transform.GetMatrix();
-                    matrix = &transform.WorldMatrix;
+                    transform.WorldMatrix = transform.GetMatrix();
+                    transform.WorldRotation = glm::normalize(transform.Rotation);
+                    if (parent) {
+                        transform.WorldMatrix = parent->WorldMatrix * transform.WorldMatrix;
+                        transform.WorldRotation =
+                            glm::normalize(parent->WorldRotation * transform.WorldRotation);
+                    }
+                    parent = &transform;
                 }
                 // Grouping entities without a transform pass the nearest ancestor's matrix through.
                 for (auto child : entity.GetChildren()) {
-                    pending.push_back({child, matrix});
+                    pending.push_back({child, parent});
                 }
             }
         }

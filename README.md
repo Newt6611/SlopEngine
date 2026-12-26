@@ -653,7 +653,7 @@ without input. Avoid registering the same pass both directly and via a module.
 zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
-BeginFrame → Gameplay → Localization → Animation → Transform
+BeginFrame → CameraControl → Gameplay → Localization → Animation → Transform
            → UILayout → UIInput → RenderExtract → UIRender → RenderSubmit
 ```
 
@@ -667,8 +667,11 @@ Create those resources and any borrowed animation libraries before the app.
 slop::App app(window, input, assets, renderer);
 auto& world = app.GetWorld();
 auto& rendering = world.Import<slop::RenderModule>().Rendering;
-// Populate the world here.
-return app.Run({.Scene = rendering.GetScene(), .View = camera});
+auto camera = world.AddEntity();
+camera.AddComponent<slop::Transform>().Position.z = 3;
+camera.AddComponent<slop::Camera>();
+camera.AddComponent<slop::ActiveCamera>();
+return app.Run({.Scene = rendering.GetScene()});
 ```
 
 `Run()` polls events and exits on close before starting another frame.
@@ -683,6 +686,36 @@ for a canvas-only scene.
 Keep the scene, camera, canvas and callback captures alive throughout
 `Run()`. The loop retains the examples' 16 ms delay after each frame.
 Standalone worlds can still call `World::Update(seconds)` without SDL or a GPU.
+
+### Camera and frame resources
+
+`App` binds its input device to the world. Systems can read `world.GetInput()`
+and `world.GetTime().DeltaTime` in seconds. The input singleton borrows the
+device. A standalone world can bind a test input with `world.BindInput(input)`.
+Each world stores the time step passed to `Update`, including zero.
+
+`RenderModule` extracts the active camera into `RenderScene::View`. Put the
+projection on `Camera` and the pose on `Transform`. Add `ActiveCamera` to one
+camera entity at a time. The renderer reads the world position and rotation
+after hierarchy propagation. To switch views, move `ActiveCamera` to another
+camera. Multiple active cameras in one scene raise a fatal error. An explicit
+`RunConfig::View` overrides the scene camera, as in the canvas-only example.
+
+For interactive flight, include `engine/components/fly_camera_controller.h`
+and add the following before calling `Run()` with a root camera.
+
+```cpp
+world.Import<slop::CameraModule>();
+camera.AddComponent<slop::FlyCameraController>().EnableLightPreview = true;
+
+auto flashlight = camera.AddChild();
+flashlight.AddComponent<slop::Transform>();
+flashlight.AddComponent<slop::SpotLight>().Intensity = 2.0f;
+```
+
+R restores the camera's first local pose. With light preview enabled, L
+releases mouse capture and freezes flight while the forward pipeline uses
+the sun's view. The flashlight remains attached to the free camera.
 
 ### Update components with a system
 
@@ -759,7 +792,7 @@ skipping zero scale, plus point lights, spotlights and up to one
 directional light. Both passes read the same render items until the next
 update. Without a directional light the shadow map stays clear.
 
-The sandbox owns the window, device, swapchain, camera, asset manager and world.
+The sandbox owns the window, device, swapchain, assets and app. The app owns the world.
 The device must outlive the asset manager. Keep the manager alive for the
 lifetime of the renderer and all references to its models and shaders.
 `GetScene()` returns a reference to the `RenderScene` rebuilt on each update.
@@ -917,8 +950,10 @@ arrays of local lights. Edit the `PointLight` and `SpotLight` components in
 `sandbox/main.cpp` to change the scene. The sample starts with a blue
 and an orange point light and a white spotlight. The flashlight entity
 follows the camera. Hold the right mouse button and turn to sweep its
-beam across the model. Additional spotlights use their own positions,
-unit forward vectors and cutoff angles in degrees.
+beam across the model. With a `Transform`, light positions are local offsets
+and directions are rotated by `WorldRotation`, independent of scale. Without
+one, light positions and directions use world space. A spotlight points down
+local −Z by default. Its cutoff angles are in degrees.
 
 Either list can be empty. Each holds up to 8 lights, as defined in
 `engine/renderer/shaders/mesh_limits.h`. The renderer reports an error

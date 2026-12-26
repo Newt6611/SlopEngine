@@ -107,9 +107,10 @@ int main(int, char**) {
         auto middle_chest = add_chest(5.0f, 1.0f);
         add_chest(7.5f, 2.0f);
 
-        slop::Camera camera;
-        camera.SetPosition({0.0f, 0.0f, 10.0f});
-        camera.SetOrthographic(11.25f, 0.1f, 100.0f);
+        auto camera = world.AddEntity();
+        camera.AddComponent<slop::Transform>().Position.z = 10.0f;
+        camera.AddComponent<slop::Camera>().SetOrthographic(11.25f, 0.1f, 100.0f);
+        camera.AddComponent<slop::ActiveCamera>();
 
         // Anchor the strip at bottom center, 24 canvas units above the edge.
         auto strip = world.AddEntity();
@@ -175,7 +176,6 @@ int main(int, char**) {
 
         return app.Run({
             .Scene = rendering.GetScene(),
-            .View = camera,
             .Canvas = &canvas,
             .DrawOverlay = draw_overlay,
         });

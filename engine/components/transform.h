@@ -13,6 +13,7 @@ struct Transform {
 
     // Updated by TransformSystem after gameplay has changed the local TRS.
     glm::mat4 WorldMatrix{1.0f};
+    glm::quat WorldRotation{1.0f, 0.0f, 0.0f, 0.0f};
 
     [[nodiscard]] glm::mat4 GetMatrix() const;
     bool SetLocalMatrix(const glm::mat4& matrix);

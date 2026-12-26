@@ -11,21 +11,42 @@
 
 namespace slop {
 
-void RenderSystem::Update(const World& world) {
+flecs::system RenderSystem::Register(flecs::world& ecs) {
+    return ecs.system<>().kind<phase::RenderExtract>().immediate().run(
+        [this, &ecs](flecs::iter& it) { detail::InvokeSystem(it, [&] { Update(ecs); }); });
+}
+
+void RenderSystem::Update(const flecs::world& ecs) {
+    scene_.View.reset();
+    scene_.PreviewLight = false;
     scene_.MeshItems.clear();
     scene_.SpriteItems.clear();
     scene_.Sun.reset();
     scene_.PointLights.clear();
     scene_.SpotLights.clear();
 
-    world.Each<Transform, MeshRenderer>([&](const Transform& transform, const MeshRenderer& mesh) {
-        // A collapsed axis makes the normal matrix singular.
-        if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {
-            return;
-        }
-        scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix});
-    });
-    world.Each<Transform, SpriteRenderer>(
+    int active_count = 0;
+    ecs.query<const ActiveCamera, const Camera, const Transform>().each(
+        [&](const ActiveCamera& active, const Camera& camera, const Transform& pose) {
+            ++active_count;
+            scene_.View = camera;
+            scene_.View->SetPosition(glm::vec3{pose.WorldMatrix[3]});
+            scene_.View->SetRotation(pose.WorldRotation);
+            scene_.PreviewLight = active.PreviewLight;
+        });
+    if (active_count > 1) {
+        log::Fatal("The renderer supports at most one active camera");
+    }
+
+    ecs.query<const Transform, const MeshRenderer>().each(
+        [&](const Transform& transform, const MeshRenderer& mesh) {
+            // A collapsed axis makes the normal matrix singular.
+            if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {
+                return;
+            }
+            scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix});
+        });
+    ecs.query<const Transform, const SpriteRenderer>().each(
         [&](const Transform& transform, const SpriteRenderer& renderer) {
             const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
             glm::vec2 size{1.0f};
@@ -44,14 +65,32 @@ void RenderSystem::Update(const World& world) {
         });
     scene_.SortSprites();
 
-    world.Each<DirectionalLight>([&](const DirectionalLight& light) {
-        if (scene_.Sun) {
-            log::Fatal("The renderer supports at most one directional light");
-        }
-        scene_.Sun = light;
-    });
-    world.Each<PointLight>([&](const PointLight& light) { scene_.PointLights.push_back(light); });
-    world.Each<SpotLight>([&](const SpotLight& light) { scene_.SpotLights.push_back(light); });
+    // Without a Transform the light is already in world space.
+    ecs.query<const DirectionalLight, const Transform*>().each(
+        [&](const DirectionalLight& light, const Transform* pose) {
+            if (scene_.Sun) {
+                log::Fatal("The renderer supports at most one directional light");
+            }
+            scene_.Sun = light;
+            if (pose) {
+                scene_.Sun->SurfaceToLight = pose->WorldRotation * light.SurfaceToLight;
+            }
+        });
+    ecs.query<const PointLight, const Transform*>().each(
+        [&](const PointLight& light, const Transform* pose) {
+            auto& item = scene_.PointLights.emplace_back(light);
+            if (pose) {
+                item.Position = glm::vec3{pose->WorldMatrix * glm::vec4{light.Position, 1}};
+            }
+        });
+    ecs.query<const SpotLight, const Transform*>().each(
+        [&](const SpotLight& light, const Transform* pose) {
+            auto& item = scene_.SpotLights.emplace_back(light);
+            if (pose) {
+                item.Position = glm::vec3{pose->WorldMatrix * glm::vec4{light.Position, 1}};
+                item.Forward = pose->WorldRotation * light.Forward;
+            }
+        });
 }
 
 } // namespace slop

@@ -1,6 +1,7 @@
 #include "engine/modules/modules.h"
 
 #include "engine/ecs/world.h"
+#include "engine/systems/fly_camera_system.h"
 #include "engine/systems/localization_system.h"
 #include "engine/systems/sprite_animation_system.h"
 #include "engine/systems/transform_system.h"
@@ -12,7 +13,8 @@ namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
     auto begin = ecs.entity<phase::BeginFrame>().add(flecs::Phase);
-    auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase).depends_on(begin);
+    auto camera = ecs.entity<phase::CameraControl>().add(flecs::Phase).depends_on(begin);
+    auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase).depends_on(camera);
     auto localization = ecs.entity<phase::Localization>().add(flecs::Phase).depends_on(gameplay);
     auto animation = ecs.entity<phase::Animation>().add(flecs::Phase).depends_on(localization);
     auto transform = ecs.entity<phase::Transform>().add(flecs::Phase).depends_on(animation);
@@ -25,6 +27,10 @@ CoreModule::CoreModule(flecs::world& ecs) {
 
 TransformModule::TransformModule(flecs::world& ecs) {
     detail::Context(ecs).Owner.AddSystem<TransformSystem>();
+}
+
+CameraModule::CameraModule(flecs::world& ecs) {
+    detail::Context(ecs).Owner.AddSystem<FlyCameraSystem>();
 }
 
 AnimationModule::AnimationModule(flecs::world& ecs) {

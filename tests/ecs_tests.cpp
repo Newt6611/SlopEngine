@@ -1,10 +1,12 @@
 #include "engine/assets/sprite_animation_clip.h"
+#include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/world.h"
+#include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
 #include "engine/systems/sprite_animation_system.h"
@@ -285,6 +287,120 @@ void LateModuleImport() {
     CHECK(items.front().ModelToWorld[3].x == 4);
 }
 
+class CameraInput final : public Input {
+public:
+    bool Forward = false;
+    bool Look = false;
+    bool Preview = false;
+    bool Reset = false;
+    bool Captured = false;
+    glm::vec2 Delta{};
+
+    bool GetKeyDown(Key key) const override {
+        return (key == Key::W && Forward) || (key == Key::L && Preview) || (key == Key::R && Reset);
+    }
+    bool GetKeyPressed(Key) const override { return false; }
+    bool GetKeyReleased(Key) const override { return false; }
+    bool GetMouseButtonDown(MouseButton button) const override {
+        return Look && button == MouseButton::RIGHT;
+    }
+    bool GetMouseButtonPressed(MouseButton) const override { return false; }
+    bool GetMouseButtonReleased(MouseButton) const override { return false; }
+    glm::vec2 GetMousePosition() const override { return {}; }
+    bool HasMouseFocus() const override { return true; }
+    glm::vec2 GetMouseDelta() const override { return Delta; }
+    bool IsMouseCaptured() const override { return Captured; }
+    void SetMouseCapture(bool captured) override { Captured = captured; }
+};
+
+void CameraAndLights() {
+    CameraInput input;
+    World world;
+    world.BindInput(input);
+    const auto& scene = world.Import<RenderModule>().Rendering.GetScene();
+    world.Import<CameraModule>();
+    auto camera = world.AddEntity();
+    camera.AddComponent<Transform>().Position.z = 3;
+    camera.AddComponent<Camera>();
+    camera.AddComponent<ActiveCamera>();
+    camera.AddComponent<FlyCameraController>().EnableLightPreview = true;
+    auto flashlight = camera.AddChild();
+    flashlight.AddComponent<Transform>();
+    flashlight.AddComponent<SpotLight>();
+    auto point = camera.AddChild();
+    point.AddComponent<Transform>().Position.x = 1;
+    point.AddComponent<PointLight>();
+    world.AddEntity().AddComponent<DirectionalLight>().SurfaceToLight = {0, 1, 0};
+
+    input.Forward = input.Look = true;
+    input.Delta = {750, 0};
+    world.Update(0.25f);
+    CHECK(world.GetTime().DeltaTime == 0.25f);
+    CHECK(input.Captured);
+    CHECK(scene.View && !scene.PreviewLight);
+    CHECK(scene.Sun && scene.Sun->SurfaceToLight.y == 1);
+    CHECK(scene.View->GetPosition().z == 2.25f);
+    CHECK(scene.View->GetForward().z == -1);
+    CHECK(scene.SpotLights.size() == 1);
+    CHECK(scene.SpotLights.front().Position == scene.View->GetPosition());
+
+    input.Forward = false;
+    world.Update(0);
+    CHECK(scene.View->GetForward().x > 0.99f);
+    CHECK(glm::distance(scene.SpotLights.front().Forward, scene.View->GetForward()) < 1e-5f);
+    CHECK(scene.PointLights.size() == 1);
+    CHECK(std::abs(scene.PointLights.front().Position.z - 3.25f) < 1e-5f);
+
+    input.Preview = input.Forward = true;
+    world.Update(1);
+    CHECK(scene.PreviewLight && !input.Captured);
+    CHECK(scene.View->GetPosition().z == 2.25f);
+    CHECK(scene.SpotLights.front().Forward.x > 0.99f);
+    input.Preview = input.Look = false;
+    input.Reset = true;
+    world.Update(0);
+    CHECK(!scene.PreviewLight && scene.View->GetPosition().z == 3);
+    CHECK(scene.SpotLights.front().Forward.z == -1);
+
+    CHECK(world.DestroyEntity(camera));
+    world.Update(0);
+    CHECK(!scene.View && !scene.PreviewLight);
+    CHECK(scene.SpotLights.front().Position == glm::vec3(0));
+
+    CHECK(world.DestroyEntity(point));
+    auto fixed = world.AddEntity();
+    fixed.AddComponent<PointLight>().Position.x = 9;
+    world.Update(0);
+    CHECK(scene.PointLights.size() == 1 && scene.PointLights.front().Position.x == 9);
+}
+
+void ActiveCameraSelection() {
+    World world;
+    const auto& scene = world.Import<RenderModule>().Rendering.GetScene();
+    auto parent = world.AddEntity();
+    parent.AddComponent<Transform>().Position.x = 7;
+    auto first = parent.AddChild();
+    first.AddComponent<Transform>().Position.x = 1;
+    first.AddComponent<Camera>().SetOrthographic(10, 0.1f, 100);
+    first.AddComponent<ActiveCamera>();
+    auto second = world.AddEntity();
+    second.AddComponent<Transform>().Position.x = 2;
+    second.AddComponent<Camera>();
+    world.Update(0);
+    CHECK(scene.View && scene.View->GetPosition().x == 8);
+    CHECK(scene.View->GetProjectionType() == ProjectionType::ORTHOGRAPHIC);
+    second.AddComponent<ActiveCamera>();
+    try {
+        world.Update(0);
+        CHECK(false);
+    } catch (const log::FatalError&) {
+        CHECK(first.RemoveComponent<ActiveCamera>());
+    }
+    world.Update(0);
+    CHECK(scene.View && scene.View->GetPosition().x == 2);
+    CHECK(scene.View->GetProjectionType() == ProjectionType::PERSPECTIVE);
+}
+
 void CallbackFailure() {
     Sprite frame;
     SpriteAnimationClip clip({{frame, 0.25}});
@@ -340,5 +456,7 @@ int main() {
     SystemLifetime();
     NativeSystems();
     LateModuleImport();
+    CameraAndLights();
+    ActiveCameraSelection();
     CallbackFailure();
 }

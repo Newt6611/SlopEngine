@@ -4,8 +4,9 @@
 
 namespace slop {
 
+// Positions and directions are local when a Transform is present, world-space otherwise.
 struct DirectionalLight {
-    // World-space direction from the surface toward the light.
+    // Direction from the surface toward the light.
     glm::vec3 SurfaceToLight{0.0f, 1.0f, 0.0f};
     glm::vec3 Color{1.0f};
     float Intensity = 1.0f;

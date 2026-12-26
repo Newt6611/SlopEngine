@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <limits>
+#include <optional>
 
 namespace slop {
 
@@ -17,7 +18,7 @@ class SDLWindow;
 
 struct RunConfig {
     const RenderScene& Scene;
-    const Camera& View;
+    std::optional<std::reference_wrapper<const Camera>> View{};
     Canvas2D* Canvas = nullptr;
     float MaxDeltaTime = std::numeric_limits<float>::max();
     std::function<void(float)> BeforeUpdate{};
@@ -30,7 +31,6 @@ public:
     App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer);
 
     [[nodiscard]] World& GetWorld() { return world_; }
-    void SetLightPreview(bool enabled) { preview_light_ = enabled; }
     int Run(const RunConfig& config);
 
 private:
@@ -41,7 +41,6 @@ private:
     SDLInput& input_;
     AssetManager& assets_;
     Renderer& renderer_;
-    bool preview_light_ = false;
     World world_;
 };
 

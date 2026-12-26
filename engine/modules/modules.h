@@ -18,6 +18,10 @@ struct TransformModule {
     explicit TransformModule(flecs::world& ecs);
 };
 
+struct CameraModule {
+    explicit CameraModule(flecs::world& ecs);
+};
+
 struct AnimationModule {
     explicit AnimationModule(flecs::world& ecs);
 };

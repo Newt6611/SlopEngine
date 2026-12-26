@@ -1,7 +1,5 @@
 add_executable(sandbox
     main.cpp
-    camera_controller.h
-    camera_controller.cpp
 )
 slop_configure_game(sandbox
     sprite.slang

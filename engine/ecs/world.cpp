@@ -7,7 +7,24 @@
 
 namespace slop {
 
+namespace {
+struct InputState {
+    Input* Device;
+};
+} // namespace
+
+void World::BindInput(Input& input) { world_.set<InputState>({&input}); }
+
+Input& World::GetInput() const {
+    const auto* state = world_.try_get<InputState>();
+    if (!state) {
+        log::Fatal("No input device bound to this world");
+    }
+    return *state->Device;
+}
+
 World::World() {
+    world_.set<Time>({});
     world_.set_ctx(&context_);
     world_.import<CoreModule>();
     // Keep legacy gameplay callbacks in registration order within one phase.
@@ -53,6 +70,7 @@ bool World::DestroyEntity(Entity entity) {
 }
 
 void World::Update(float delta_time) {
+    world_.get_mut<Time>().DeltaTime = delta_time;
     // Systems added by a callback start on the next update.
     const auto count = systems_.size();
     while (started_count_ < count) {

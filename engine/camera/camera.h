@@ -6,6 +6,10 @@
 
 namespace slop {
 
+struct ActiveCamera {
+    bool PreviewLight = false;
+};
+
 enum class ProjectionType { ORTHOGRAPHIC, PERSPECTIVE };
 
 class Camera {

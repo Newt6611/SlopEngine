@@ -90,6 +90,9 @@ add_library(engine STATIC
     renderer/mesh.cpp
     renderer/image.h
     renderer/image.cpp
+    components/fly_camera_controller.h
+    systems/fly_camera_system.h
+    systems/fly_camera_system.cpp
     camera/camera.h
     camera/camera.cpp
     window/window.h

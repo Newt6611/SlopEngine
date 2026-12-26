@@ -2,6 +2,7 @@
 
 namespace slop::phase {
 struct BeginFrame {};
+struct CameraControl {};
 struct Gameplay {};
 struct Localization {};
 struct Animation {};

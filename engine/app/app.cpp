@@ -47,19 +47,26 @@ struct App::RenderSubmit {
         if (config->DrawOverlay) {
             config->DrawOverlay();
         }
+        const auto& scene = config->Scene;
+        const auto* view = config->View ? &config->View->get()
+                           : scene.View ? &*scene.View
+                                        : nullptr;
+        if (!view) {
+            log::Fatal("App requires an active camera or an explicit view");
+        }
         Owner.assets_.UploadPending();
         // A canvas used as the main scene must not be composited a second time.
         if (config->Canvas && &config->Scene != &config->Canvas->GetScene()) {
-            Owner.renderer_.Render(config->Scene, config->View, *config->Canvas,
-                                   Owner.preview_light_);
+            Owner.renderer_.Render(scene, *view, *config->Canvas, scene.PreviewLight);
         } else {
-            Owner.renderer_.Render(config->Scene, config->View, Owner.preview_light_);
+            Owner.renderer_.Render(scene, *view, scene.PreviewLight);
         }
     }
 };
 
 App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer)
     : window_(window), input_(input), assets_(assets), renderer_(renderer) {
+    world_.BindInput(input);
     world_.AddSystem<BeginFrame>(*this);
     world_.AddSystem<RenderSubmit>(*this);
 }

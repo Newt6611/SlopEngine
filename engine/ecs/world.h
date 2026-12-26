@@ -14,6 +14,12 @@
 
 namespace slop {
 
+class Input;
+
+struct Time {
+    float DeltaTime = 0;
+};
+
 namespace detail {
 struct WorldContext {
     World& Owner;
@@ -92,6 +98,10 @@ public:
         return *instance;
     }
 
+    // The input device is borrowed and must outlive the world.
+    void BindInput(Input& input);
+    [[nodiscard]] Input& GetInput() const;
+    [[nodiscard]] const Time& GetTime() const { return world_.get<Time>(); }
     void Update(float delta_time);
 
     // Collect handles before callbacks so removing the current component cannot

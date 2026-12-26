@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/camera/camera.h"
 #include "engine/components/light.h"
 
 #include <glm/mat4x4.hpp>
@@ -33,6 +34,8 @@ struct SpriteRenderItem {
 };
 
 struct RenderScene {
+    std::optional<Camera> View;
+    bool PreviewLight = false;
     std::vector<SpriteRenderItem> SpriteItems;
     std::vector<MeshRenderItem> MeshItems;
     std::optional<DirectionalLight> Sun;

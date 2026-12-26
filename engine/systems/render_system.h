@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/ecs/phases.h"
+#include <flecs.h>
 
 #include "engine/renderer/render_scene.h"
 
@@ -14,8 +14,8 @@ public:
 
 private:
     friend class World;
-    using Phase = phase::RenderExtract;
-    void Update(const World& world);
+    flecs::system Register(flecs::world& ecs);
+    void Update(const flecs::world& ecs);
 
     RenderScene scene_;
 };
