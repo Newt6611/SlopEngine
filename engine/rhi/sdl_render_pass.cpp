@@ -17,11 +17,13 @@ namespace slop {
 
 SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
                              const SDL_GPUColorTargetInfo* color_target,
+                             std::optional<TextureFormat> color_format,
                              const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
                              float aspect_ratio)
     : device_(device), pass_(SDL_BeginGPURenderPass(command_buffer, color_target,
                                                     color_target ? 1u : 0u, depth_target)),
-      pass_active_(pass_active), aspect_ratio_(aspect_ratio), has_color_(color_target != nullptr),
+      pass_active_(pass_active), aspect_ratio_(aspect_ratio),
+      color_texture_(color_target ? color_target->texture : nullptr), color_format_(color_format),
       depth_texture_(depth_target ? depth_target->texture : nullptr) {
     if (!pass_) {
         log::Fatal("Render pass creation failed: {}", SDL_GetError());
@@ -36,7 +38,9 @@ SDLRenderPass::~SDLRenderPass() {
 
 void SDLRenderPass::BindGraphicsPipeline(const GraphicsPipeline& resource) {
     const auto& pipeline = SDLResource<SDLGraphicsPipeline>(resource, device_);
-    if (pipeline.HasColor() != has_color_ || pipeline.HasDepth() != (depth_texture_ != nullptr)) {
+    if (pipeline.HasColor() != (color_texture_ != nullptr) ||
+        pipeline.GetColorFormat() != color_format_ ||
+        pipeline.HasDepth() != (depth_texture_ != nullptr)) {
         log::Fatal("Pipeline and render pass attachments must match");
     }
     SDL_BindGPUGraphicsPipeline(pass_, pipeline.GetNativePipeline());
@@ -76,8 +80,8 @@ void SDLRenderPass::BindFragmentSamplers(std::uint32_t first_slot,
             log::Fatal("Fragment sampling requires a sampled texture");
         }
         native[i].texture = SDLResource<SDLTexture>(texture, device_).GetNativeTexture();
-        if (native[i].texture == depth_texture_) {
-            log::Fatal("Cannot sample the active depth attachment in the same render pass");
+        if (native[i].texture == depth_texture_ || native[i].texture == color_texture_) {
+            log::Fatal("Cannot sample an active attachment in the same render pass");
         }
         native[i].sampler = SDLResource<SDLSampler>(sampler, device_).GetNativeSampler();
     }

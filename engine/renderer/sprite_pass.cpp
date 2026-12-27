@@ -11,15 +11,15 @@
 
 namespace slop {
 
-void SpritePass::Init(RenderContext& context) {
+void SpritePass::Init(RenderContext& context, std::optional<TextureFormat> color_format) {
     const auto& vertex =
         context.Assets.LoadShader("sprite", ShaderStage::VERTEX, {.UniformBuffers = 1});
     const auto& fragment =
         context.Assets.LoadShader("sprite", ShaderStage::FRAGMENT,
                                   {.UniformBuffers = 1, .Samplers = SpriteBatch::texture_slots});
-    pipeline_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment,
-                                                      SpriteBatch::GetLayout(),
-                                                      {.BlendMode = BlendMode::STRAIGHT_ALPHA});
+    pipeline_ = context.Device.CreateGraphicsPipeline(
+        color_format ? nullptr : &context.Swapchain, vertex, fragment, SpriteBatch::GetLayout(),
+        {.BlendMode = BlendMode::STRAIGHT_ALPHA, .ColorFormat = color_format});
     sprite_batch_.Init(context);
     sampler_ = context.Device.CreateSampler(
         {.Filter = Filter::NEAREST, .AddressMode = AddressMode::CLAMP_TO_EDGE});
@@ -43,7 +43,8 @@ void SpritePass::Render(RenderContext& context, CommandBuffer& commands, const R
         return;
     }
     pass->BindGraphicsPipeline(*pipeline_);
-    const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
+    // Keep intermediate colors linear. Only an SDR swapchain may need manual encoding.
+    const std::uint32_t encode_srgb = !target.Texture && !context.Swapchain.EncodesSRGB();
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&encode_srgb, 1}));
     auto view = camera;
     view.SetAspectRatio(pass->GetAspectRatio());

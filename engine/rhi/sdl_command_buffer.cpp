@@ -89,12 +89,24 @@ SDLCommandBuffer::BeginRenderPass(std::optional<ColorAttachment> color,
 
     TextureSize pass_size{};
     SDL_GPUColorTargetInfo target{};
+    std::optional<TextureFormat> color_format;
     if (color) {
-        if (!swapchain_texture_) {
-            log::Fatal("A color pass requires an acquired swapchain texture");
+        if (color->Texture) {
+            const auto& texture = SDLResource<SDLTexture>(*color->Texture, device_);
+            if (!HasUsage(texture.GetUsage(), TextureUsageFlags::COLOR_TARGET)) {
+                log::Fatal("Expected a color target");
+            }
+            pass_size = {texture.GetWidth(), texture.GetHeight()};
+            color_format = texture.GetFormat();
+            target.texture = texture.GetNativeTexture();
+            target.cycle = color->LoadOp != LoadOp::LOAD;
+        } else {
+            if (!swapchain_texture_) {
+                log::Fatal("Acquire the swapchain texture before rendering to it");
+            }
+            pass_size = size_;
+            target.texture = swapchain_texture_;
         }
-        pass_size = size_;
-        target.texture = swapchain_texture_;
         const auto& clear = color->ClearColor;
         target.clear_color = {clear.R, clear.G, clear.B, clear.A};
         target.load_op = ToSDLLoadOp(color->LoadOp);
@@ -123,7 +135,8 @@ SDLCommandBuffer::BeginRenderPass(std::optional<ColorAttachment> color,
     }
 
     return std::make_unique<SDLRenderPass>(device_, command_buffer_, color ? &target : nullptr,
-                                           depth ? &depth_target : nullptr, pass_active_,
+                                           color_format, depth ? &depth_target : nullptr,
+                                           pass_active_,
                                            static_cast<float>(pass_size.Width) / pass_size.Height);
 }
 

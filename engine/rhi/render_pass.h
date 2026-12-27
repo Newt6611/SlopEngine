@@ -27,6 +27,8 @@ struct Color {
 };
 
 struct ColorAttachment {
+    // A null texture uses the acquired swapchain image.
+    const slop::Texture* Texture = nullptr;
     slop::LoadOp LoadOp = slop::LoadOp::CLEAR;
     slop::StoreOp StoreOp = slop::StoreOp::STORE;
     Color ClearColor{0.0f, 0.0f, 0.0f, 1.0f};

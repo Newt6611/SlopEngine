@@ -21,6 +21,7 @@ public:
     SDLGraphicsPipeline& operator=(const SDLGraphicsPipeline&) = delete;
 
     [[nodiscard]] bool HasColor() const { return has_color_; }
+    [[nodiscard]] std::optional<TextureFormat> GetColorFormat() const { return color_format_; }
     [[nodiscard]] bool HasDepth() const { return has_depth_; }
     [[nodiscard]] std::uint32_t GetVertexStride() const { return vertex_stride_; }
     [[nodiscard]] SDL_GPUGraphicsPipeline* GetNativePipeline() const { return pipeline_; }
@@ -31,6 +32,7 @@ private:
     SDLDevice& device_;
     std::uint32_t vertex_stride_;
     bool has_color_;
+    std::optional<TextureFormat> color_format_;
     bool has_depth_;
     SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
 };

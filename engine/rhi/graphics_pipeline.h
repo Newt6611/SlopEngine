@@ -35,6 +35,8 @@ struct GraphicsPipelineState {
     slop::CullMode CullMode = slop::CullMode::NONE;
     slop::FillMode FillMode = slop::FillMode::FILL;
     slop::BlendMode BlendMode = slop::BlendMode::OPAQUE;
+    // Offscreen pipelines depend on the format, not a particular texture or size.
+    std::optional<TextureFormat> ColorFormat = std::nullopt;
     std::optional<DepthState> Depth = std::nullopt;
 };
 

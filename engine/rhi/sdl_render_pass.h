@@ -1,6 +1,9 @@
 #pragma once
 
 #include "engine/rhi/render_pass.h"
+#include "engine/rhi/texture.h"
+
+#include <optional>
 
 struct SDL_GPURenderPass;
 struct SDL_GPUTexture;
@@ -16,6 +19,7 @@ class SDLRenderPass final : public RenderPass {
 public:
     SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer,
                   const SDL_GPUColorTargetInfo* color_target,
+                  std::optional<TextureFormat> color_format,
                   const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
                   float aspect_ratio);
 
@@ -39,7 +43,8 @@ private:
     SDL_GPURenderPass* pass_;
     bool& pass_active_;
     float aspect_ratio_;
-    bool has_color_;
+    SDL_GPUTexture* color_texture_;
+    std::optional<TextureFormat> color_format_;
     SDL_GPUTexture* depth_texture_;
     std::uint32_t vertex_stride_ = 0;
     std::uint32_t bound_vertex_bytes_ = 0;

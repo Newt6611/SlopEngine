@@ -37,7 +37,7 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Shader>
     CreateShader(ShaderStage stage, ShaderFormat format, std::span<const std::uint8_t> code,
                  const char* entry_point, ShaderResources resources = {}) = 0;
-    // A null swapchain selects a depth-only pipeline.
+    // Without a swapchain, set ColorFormat for offscreen color or omit it for depth only.
     [[nodiscard]] virtual std::unique_ptr<GraphicsPipeline>
     CreateGraphicsPipeline(const Swapchain* swapchain, const Shader& vertex_shader,
                            const Shader& fragment_shader, VertexLayout layout,

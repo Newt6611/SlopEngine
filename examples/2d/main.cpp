@@ -18,18 +18,61 @@
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
-#include "engine/renderer/render_pipeline_2d.h"
+#include "engine/renderer/render_pipeline.h"
+#include "engine/renderer/render_scene.h"
 #include "engine/renderer/renderer.h"
+#include "engine/renderer/sprite_pass.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
 #include <glm/common.hpp>
+#include <glm/gtc/color_space.hpp>
 
 #include <exception>
 #include <memory>
 
 namespace {
+
+class OffscreenPipeline final : public slop::RenderPipeline {
+public:
+    void Init(slop::RenderContext& context) override {
+        scene_pass_.Init(context, format);
+        screen_camera_.SetPosition({0, 0, 1});
+        screen_camera_.SetOrthographic(1, 0, 2);
+    }
+
+    void Render(slop::RenderContext& context, slop::RenderFrame& frame,
+                const slop::RenderScene& scene, const slop::Camera& camera) override {
+        const auto [width, height] = frame.Size;
+        if (!target_ || target_->GetWidth() != width || target_->GetHeight() != height) {
+            target_ = context.Device.CreateTexture({
+                .Width = width,
+                .Height = height,
+                .Format = format,
+                .Usage = slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
+            });
+            // A unit-high orthographic view is one aspect ratio wide.
+            screen_.SpriteItems = {{.ModelToWorld = glm::mat4{1.0f},
+                                    .Size = {static_cast<float>(width) / height, 1},
+                                    .Texture = target_.get()}};
+        }
+
+        const auto clear = glm::convertSRGBToLinear(glm::vec3{0.06f, 0.08f, 0.16f});
+        scene_pass_.Render(
+            context, frame.Commands, scene, camera,
+            {.Texture = target_.get(), .ClearColor = {clear.r, clear.g, clear.b, 1}});
+        // The first pass has ended. Draw its texture as a single sprite on the swapchain.
+        frame.SpritePass.Render(context, frame.Commands, screen_, screen_camera_, {});
+    }
+
+private:
+    static constexpr auto format = slop::TextureFormat::RGBA8_SRGB;
+    slop::SpritePass scene_pass_;
+    std::unique_ptr<slop::Texture> target_;
+    slop::RenderScene screen_;
+    slop::Camera screen_camera_;
+};
 
 flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::vec2 position,
                         float scale, glm::vec2 pivot = {0.5f, 0.5f}) {
@@ -75,8 +118,7 @@ int main(int, char**) {
         animations.AddClip("open", open_chest);
         animations.AddClip("close", close_chest);
 
-        slop::Renderer renderer(*device, *swapchain, assets,
-                                std::make_unique<slop::RenderPipeline2D>());
+        slop::Renderer renderer(*device, *swapchain, assets, std::make_unique<OffscreenPipeline>());
 
         slop::Canvas2D canvas({1280, 720});
         slop::App app(window, input, assets, renderer);

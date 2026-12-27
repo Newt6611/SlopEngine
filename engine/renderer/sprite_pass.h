@@ -6,12 +6,13 @@
 #include "engine/rhi/texture.h"
 
 #include <memory>
+#include <optional>
 
 namespace slop {
 
 class SpritePass final {
 public:
-    void Init(RenderContext& context);
+    void Init(RenderContext& context, std::optional<TextureFormat> color_format = std::nullopt);
     void Render(RenderContext& context, CommandBuffer& commands, const RenderScene& scene,
                 const Camera& camera, const ColorAttachment& target);
 

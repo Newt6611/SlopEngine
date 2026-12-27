@@ -64,20 +64,27 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
                                          const SDLShader& vertex_shader,
                                          const SDLShader& fragment_shader, VertexLayout layout,
                                          GraphicsPipelineState state)
-    : device_(device), vertex_stride_(layout.Stride), has_color_(swapchain != nullptr),
-      has_depth_(state.Depth.has_value()) {
+    : device_(device), vertex_stride_(layout.Stride), has_color_(swapchain || state.ColorFormat),
+      color_format_(state.ColorFormat), has_depth_(state.Depth.has_value()) {
     if (vertex_shader.GetStage() != ShaderStage::VERTEX ||
         fragment_shader.GetStage() != ShaderStage::FRAGMENT) {
         log::Fatal("Expected a vertex shader followed by a fragment shader");
     }
 
     SDL_GPUColorTargetDescription target{};
-    if (swapchain) {
+    if (state.ColorFormat) {
+        if (swapchain || !IsRGBA8(*state.ColorFormat)) {
+            log::Fatal("Offscreen color requires an RGBA format and no swapchain");
+        }
+        target.format = ToSDLTextureFormat(*state.ColorFormat);
+    } else if (swapchain) {
         target.format = SDL_GetGPUSwapchainTextureFormat(device.GetNativeDevice(),
                                                          swapchain->GetNativeWindow());
         if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID) {
             log::Fatal("Cannot get swapchain format: {}", SDL_GetError());
         }
+    }
+    if (has_color_) {
         if (state.BlendMode == BlendMode::STRAIGHT_ALPHA) {
             auto& blend = target.blend_state;
             blend.enable_blend = true;
