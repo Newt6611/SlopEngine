@@ -107,6 +107,16 @@ void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 si
         {transform, size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
 }
 
+void Canvas2D::TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
+                                float rotation_radians) {
+    auto transform = glm::rotate(At(pivot), -rotation_radians, glm::vec3{0, 0, 1});
+    transform = glm::scale(transform, glm::vec3{scale, 1}) * At(-pivot);
+    for (auto i = first_item; i < scene_.SpriteItems.size(); ++i) {
+        auto& model = scene_.SpriteItems[i].ModelToWorld;
+        model = transform * model;
+    }
+}
+
 void Canvas2D::DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect) {
     if (size.x <= 0 || size.y <= 0 || color.a <= 0)
         return;

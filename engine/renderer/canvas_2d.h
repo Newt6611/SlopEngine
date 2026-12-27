@@ -4,6 +4,7 @@
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/text_align.h"
 
+#include <cstddef>
 #include <optional>
 #include <string_view>
 
@@ -33,6 +34,9 @@ public:
                   TextAlign align = TextAlign::LEFT, float max_width = 0.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                     glm::vec4 tint = glm::vec4{1.0f}, float rotation_radians = 0.0f);
+    // Scale then rotate all items drawn since first_item around a shared canvas pivot.
+    void TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
+                          float rotation_radians);
     void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);
