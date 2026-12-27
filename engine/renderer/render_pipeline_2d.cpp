@@ -8,9 +8,8 @@
 namespace slop {
 
 void RenderPipeline2D::Init(RenderContext& context) {
-    const glm::vec3 background{0.06f, 0.08f, 0.16f};
-    const auto clear =
-        context.Swapchain.EncodesSRGB() ? glm::convertSRGBToLinear(background) : background;
+    const auto clear = context.Swapchain.EncodesSRGB() ? glm::convertSRGBToLinear(background_srgb_)
+                                                       : background_srgb_;
     background_.ClearColor = {clear.r, clear.g, clear.b, 1.0f};
 }
 

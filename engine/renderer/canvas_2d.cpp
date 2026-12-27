@@ -50,7 +50,11 @@ std::optional<glm::vec2> Canvas2D::ToCanvas(glm::vec2 drawable_position) const {
     if (scale_ == 0.0f) {
         return std::nullopt;
     }
-    const auto point = (drawable_position - offset_) / scale_;
+    auto point = (drawable_position - offset_) / scale_;
+    if (pointer_mapping_ && point.x >= 0 && point.y >= 0 && point.x < size_.x &&
+        point.y < size_.y) {
+        point = pointer_mapping_(point / size_) * size_;
+    }
     if (point.x < 0 || point.y < 0 || point.x >= size_.x || point.y >= size_.y) {
         return std::nullopt;
     }
@@ -97,6 +101,15 @@ void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 si
     }
     scene_.SpriteItems.push_back(
         {At(position + size * 0.5f), size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
+}
+
+void Canvas2D::DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect) {
+    if (size.x <= 0 || size.y <= 0 || color.a <= 0)
+        return;
+    scene_.SpriteItems.push_back({.ModelToWorld = At(position + size * 0.5f),
+                                  .Size = size,
+                                  .Color = color,
+                                  .Effect = effect});
 }
 
 void Canvas2D::FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color) {

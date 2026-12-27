@@ -2,9 +2,11 @@
 
 #include "engine/camera/camera.h"
 #include "engine/components/light.h"
+#include "engine/rhi/graphics_pipeline.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <algorithm>
@@ -15,11 +17,23 @@ namespace slop {
 
 class Model;
 class Texture;
+class Shader;
 
 struct MeshRenderItem {
     // The caller keeps the model alive through rendering.
     const slop::Model& Model;
     glm::mat4 ModelToWorld;
+};
+
+// Procedural quads use sprite vertices and no samplers. Fragment slot 0 holds
+// the output encoding flag and client parameters packed into two 16-byte rows.
+struct QuadEffect {
+    const Shader* Fragment = nullptr;
+    BlendMode Blend = BlendMode::STRAIGHT_ALPHA;
+    glm::vec3 Parameters{0.0f};
+    glm::vec4 ExtraParameters{0.0f};
+
+    bool operator==(const QuadEffect&) const = default;
 };
 
 struct SpriteRenderItem {
@@ -31,6 +45,7 @@ struct SpriteRenderItem {
     glm::vec2 UVMax{1.0f};
     glm::vec2 Pivot{0.5f};
     int Sorting = 0;
+    QuadEffect Effect{};
 };
 
 struct RenderScene {

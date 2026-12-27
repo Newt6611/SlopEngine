@@ -85,16 +85,20 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
         }
     }
     if (has_color_) {
-        if (state.BlendMode == BlendMode::STRAIGHT_ALPHA) {
+        if (state.BlendMode != BlendMode::OPAQUE) {
+            const bool additive = state.BlendMode == BlendMode::ADDITIVE;
             auto& blend = target.blend_state;
             blend.enable_blend = true;
             blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
             blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-            blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-            // Source alpha already represents coverage. Multiplying it again would square it.
+            blend.dst_color_blendfactor =
+                additive ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            // Adding light changes RGB without changing the surface coverage.
             blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-            blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-            blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            blend.src_alpha_blendfactor =
+                additive ? SDL_GPU_BLENDFACTOR_ZERO : SDL_GPU_BLENDFACTOR_ONE;
+            blend.dst_alpha_blendfactor =
+                additive ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         }
     } else if (!state.Depth) {
         log::Fatal("A pipeline without a color target requires a depth target");

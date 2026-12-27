@@ -1,5 +1,6 @@
 #include "engine/renderer/sprite_batch.h"
 
+#include "engine/assets/asset_manager.h"
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/upload_batch.h"
@@ -31,7 +32,8 @@ VertexLayout SpriteBatch::GetLayout() {
     return {sizeof(SpriteVertex), attributes};
 }
 
-void SpriteBatch::Init(RenderContext& context) {
+void SpriteBatch::Init(RenderContext& context, std::optional<TextureFormat> format) {
+    format_ = format;
     vertices_.reserve(max_vertices);
     transfer_ = context.Device.CreateTransferBuffer(max_vertices * sizeof(SpriteVertex));
     vertex_buffers_.push_back(context.Device.CreateVertexBuffer(transfer_->GetSize()));
@@ -67,7 +69,7 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         }
         const auto count = std::min<std::size_t>(sprites.size(), max_sprites);
         vertices_.clear();
-        draws_.push_back({batch, 0});
+        draws_.push_back({batch, 0, 0, sprites.front().Effect});
         for (const auto& sprite : sprites.first(count)) {
             // Preserve alpha order. A full table can still draw any texture already in it.
             auto& current = draws_.back();
@@ -75,9 +77,9 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
             while (slot < current.TextureCount && current.Textures[slot] != sprite.Texture) {
                 ++slot;
             }
-            if (slot == texture_slots) {
+            if (slot == texture_slots || current.Effect != sprite.Effect) {
                 const auto first_index = current.FirstIndex + current.IndexCount;
-                draws_.push_back({batch, first_index});
+                draws_.push_back({batch, first_index, 0, sprite.Effect});
                 slot = 0;
             }
             auto& draw = draws_.back();
@@ -109,17 +111,53 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         sprites = sprites.subspan(count);
         ++batch;
     }
+    pass.reset();
+
+    // A batch belongs to one pass format. Window and offscreen pipelines cannot be shared.
+    for (const auto& draw : draws_) {
+        const auto* fragment = draw.Effect.Fragment;
+        const auto key = std::pair{fragment, draw.Effect.Blend};
+        if (!fragment || pipelines_.contains(key))
+            continue;
+        const auto& vertex =
+            context.Assets.LoadShader("sprite", ShaderStage::VERTEX, {.UniformBuffers = 1});
+        pipelines_[key] = context.Device.CreateGraphicsPipeline(
+            format_ ? nullptr : &context.Swapchain, vertex, *fragment, GetLayout(),
+            {.BlendMode = draw.Effect.Blend, .ColorFormat = format_});
+    }
 }
 
-void SpriteBatch::Draw(RenderPass& pass, const Sampler& sampler,
+void SpriteBatch::Draw(CommandBuffer& commands, RenderPass& pass, bool encode_srgb,
+                       const GraphicsPipeline& sprites, const Sampler& sampler,
                        const Texture& white_texture) const {
     if (draws_.empty()) {
         return;
     }
     pass.BindIndexBuffer(*index_buffer_);
+    const GraphicsPipeline* bound = nullptr;
     for (const auto& draw : draws_) {
+        const auto* pipeline = draw.Effect.Fragment
+                                   ? pipelines_.at({draw.Effect.Fragment, draw.Effect.Blend}).get()
+                                   : &sprites;
+        if (pipeline != bound) {
+            pass.BindGraphicsPipeline(*pipeline);
+            bound = pipeline;
+        }
         if (draw.FirstIndex == 0) {
             pass.BindVertexBuffer(*vertex_buffers_[draw.Buffer]);
+        }
+        if (draw.Effect.Fragment) {
+            const auto& params = draw.Effect.Parameters;
+            struct QuadUniform {
+                std::uint32_t EncodeSRGB;
+                float X, Y, Z;
+                glm::vec4 Extra;
+            };
+            const QuadUniform uniform{encode_srgb, params.x, params.y, params.z,
+                                      draw.Effect.ExtraParameters};
+            commands.PushFragmentUniformData(0, std::as_bytes(std::span{&uniform, 1}));
+            pass.DrawIndexed(draw.IndexCount, draw.FirstIndex);
+            continue;
         }
         // Bind every declared slot, including unused ones and solid-color sprites.
         const auto binding = [&](std::size_t slot) -> TextureBinding {

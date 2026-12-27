@@ -4,7 +4,7 @@
 
 namespace slop {
 
-enum class Key { W, A, S, D, Q, E, R, L, ENTER, ESCAPE };
+enum class Key { W, A, S, D, Q, E, R, L, ENTER, ESCAPE, F6 };
 enum class MouseButton { LEFT, MIDDLE, RIGHT };
 
 class Input {

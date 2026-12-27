@@ -68,6 +68,8 @@ add_library(engine STATIC
     renderer/canvas_2d.cpp
     renderer/canvas_renderer.h
     renderer/canvas_renderer.cpp
+    renderer/post_process_2d.h
+    renderer/post_process_2d.cpp
     renderer/sprite_pass.h
     renderer/sprite_pass.cpp
     renderer/sprite_batch.h

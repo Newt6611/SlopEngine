@@ -20,7 +20,7 @@ void SpritePass::Init(RenderContext& context, std::optional<TextureFormat> color
     pipeline_ = context.Device.CreateGraphicsPipeline(
         color_format ? nullptr : &context.Swapchain, vertex, fragment, SpriteBatch::GetLayout(),
         {.BlendMode = BlendMode::STRAIGHT_ALPHA, .ColorFormat = color_format});
-    sprite_batch_.Init(context);
+    sprite_batch_.Init(context, color_format);
     sampler_ = context.Device.CreateSampler(
         {.Filter = Filter::NEAREST, .AddressMode = AddressMode::CLAMP_TO_EDGE});
     white_texture_ = context.Device.CreateTexture({
@@ -42,7 +42,6 @@ void SpritePass::Render(RenderContext& context, CommandBuffer& commands, const R
     if (scene.SpriteItems.empty()) {
         return;
     }
-    pass->BindGraphicsPipeline(*pipeline_);
     // Keep intermediate colors linear. Only an SDR swapchain may need manual encoding.
     const std::uint32_t encode_srgb = !target.Texture && !context.Swapchain.EncodesSRGB();
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&encode_srgb, 1}));
@@ -50,7 +49,7 @@ void SpritePass::Render(RenderContext& context, CommandBuffer& commands, const R
     view.SetAspectRatio(pass->GetAspectRatio());
     const auto view_projection = view.GetViewProjectionMatrix();
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
-    sprite_batch_.Draw(*pass, *sampler_, *white_texture_);
+    sprite_batch_.Draw(commands, *pass, encode_srgb, *pipeline_, *sampler_, *white_texture_);
 }
 
 } // namespace slop

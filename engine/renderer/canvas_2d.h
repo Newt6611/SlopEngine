@@ -22,6 +22,9 @@ public:
     // Restore a saved draw list without replacing the current viewport or camera.
     void RestoreSprites(const RenderScene& snapshot) { scene_.SpriteItems = snapshot.SpriteItems; }
     [[nodiscard]] glm::vec2 SnapToPixel(glm::vec2 position) const;
+    // Map normalized display coordinates back to source UVs for warped displays.
+    using PointerMapping = glm::vec2 (*)(glm::vec2);
+    void SetPointerMapping(PointerMapping mapping) { pointer_mapping_ = mapping; }
     [[nodiscard]] std::optional<glm::vec2> ToCanvas(glm::vec2 drawable_position) const;
 
     // Position anchors each line horizontally and the first line at its top.
@@ -30,6 +33,7 @@ public:
                   TextAlign align = TextAlign::LEFT, float max_width = 0.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                     glm::vec4 tint = glm::vec4{1.0f});
+    void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);
     void DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness = 1.0f);
@@ -39,6 +43,7 @@ public:
     [[nodiscard]] const Camera& GetCamera() const { return camera_; }
 
 private:
+    PointerMapping pointer_mapping_ = nullptr;
     glm::vec2 size_;
     glm::vec2 offset_{0.0f};
     float scale_ = 0.0f;

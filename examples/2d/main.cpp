@@ -18,10 +18,10 @@
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
+#include "engine/renderer/post_process_2d.h"
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/renderer.h"
-#include "engine/renderer/sprite_pass.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
@@ -33,9 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
-#include <initializer_list>
 #include <memory>
-#include <span>
 
 namespace {
 
@@ -44,29 +42,14 @@ public:
     explicit OffscreenPipeline(const slop::Input& input) : input_(input) {}
 
     void Init(slop::RenderContext& context) override {
-        scene_pass_.Init(context, format);
-        const auto& vertex = context.Assets.LoadShader("fullscreen", slop::ShaderStage::VERTEX);
-        constexpr slop::ShaderResources resources{.UniformBuffers = 1, .Samplers = 1};
-        const auto& grayscale =
-            context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT, resources);
-        const auto& bright =
-            context.Assets.LoadShader("bright_pass", slop::ShaderStage::FRAGMENT, resources);
-        const auto& composite = context.Assets.LoadShader("bloom", slop::ShaderStage::FRAGMENT,
-                                                          {.UniformBuffers = 1, .Samplers = 2});
-        const auto& blur =
-            context.Assets.LoadShader("blur", slop::ShaderStage::FRAGMENT, resources);
-        grayscale_ =
-            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, grayscale, {});
-        bright_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, bright, {},
-                                                        {.ColorFormat = format});
-        blur_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, blur, {},
-                                                      {.ColorFormat = format});
-        composite_ =
-            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, composite, {});
-        bright_preview_ =
-            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, bright, {});
-        blur_preview_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, blur, {});
-        sampler_ = context.Device.CreateSampler({});
+        using Output = slop::PostProcess2D::Output;
+        post_.Init(context);
+        grayscale_ = post_.CreateEffect(context, "grayscale", Output::WINDOW);
+        bright_ = post_.CreateEffect(context, "bright_pass", Output::TEXTURE);
+        blur_ = post_.CreateEffect(context, "blur", Output::TEXTURE);
+        composite_ = post_.CreateEffect(context, "bloom", Output::WINDOW, 2);
+        bright_preview_ = post_.CreateEffect(context, "bright_pass", Output::WINDOW);
+        blur_preview_ = post_.CreateEffect(context, "blur", Output::WINDOW);
     }
 
     void Render(slop::RenderContext& context, slop::RenderFrame& frame,
@@ -80,60 +63,45 @@ public:
         }
 
         const auto [width, height] = frame.Size;
-        if (!target_ || target_->GetWidth() != width || target_->GetHeight() != height) {
-            const slop::TextureDesc desc{
-                .Width = width,
-                .Height = height,
-                .Format = format,
-                .Usage = slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
-            };
-            target_ = context.Device.CreateTexture(desc);
-            highlights_ = context.Device.CreateTexture(desc);
-            intermediate_ = context.Device.CreateTexture(desc);
-        }
-
         const auto clear = glm::convertSRGBToLinear(glm::vec3{0.06f, 0.08f, 0.16f});
-        scene_pass_.Render(
-            context, frame.Commands, scene, camera,
-            {.Texture = target_.get(), .ClearColor = {clear.r, clear.g, clear.b, 1}});
-
+        const auto original =
+            post_.RenderScene(context, frame, scene, camera, {clear.r, clear.g, clear.b, 1});
         const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
-        const slop::TextureBinding original{*target_, *sampler_};
         if (input_.GetKeyDown(slop::Key::Q)) {
-            DrawFullscreen(frame.Commands, *grayscale_, {original}, nullptr, encode_srgb);
+            post_.Draw(frame.Commands, *grayscale_, {original}, nullptr, encode_srgb);
             return;
         }
 
         // Only light brighter than SDR white contributes to bloom.
         constexpr float threshold = 1.0f;
         if (input_.GetKeyDown(slop::Key::R)) {
-            DrawFullscreen(frame.Commands, *bright_preview_, {original}, nullptr,
-                           BrightUniform{threshold, encode_srgb});
+            post_.Draw(frame.Commands, *bright_preview_, {original}, nullptr,
+                       BrightUniform{threshold, encode_srgb});
             return;
         }
 
         const bool preview_blur = input_.GetKeyDown(slop::Key::E);
-        const slop::TextureBinding highlights{*highlights_, *sampler_};
+        const auto highlights = post_.PrepareTarget(context.Device, frame.Size, highlights_);
         if (!preview_blur) {
-            DrawFullscreen(frame.Commands, *bright_, {original}, highlights_.get(),
-                           BrightUniform{threshold, 0});
+            post_.Draw(frame.Commands, *bright_, {original}, highlights_.get(),
+                       BrightUniform{threshold, 0});
         }
 
-        DrawFullscreen(frame.Commands, *blur_, {preview_blur ? original : highlights},
-                       intermediate_.get(), BlurUniform{1.0f / width, 0.0f, 0});
-        const slop::TextureBinding horizontal{*intermediate_, *sampler_};
+        const auto horizontal = post_.PrepareTarget(context.Device, frame.Size, intermediate_);
+        post_.Draw(frame.Commands, *blur_, {preview_blur ? original : highlights},
+                   intermediate_.get(), BlurUniform{1.0f / width, 0.0f, 0});
         if (preview_blur) {
-            DrawFullscreen(frame.Commands, *blur_preview_, {horizontal}, nullptr,
-                           BlurUniform{0.0f, 1.0f / height, encode_srgb});
+            post_.Draw(frame.Commands, *blur_preview_, {horizontal}, nullptr,
+                       BlurUniform{0.0f, 1.0f / height, encode_srgb});
             return;
         }
 
         // Horizontal blur has consumed the sharp highlights, so reuse their texture.
-        DrawFullscreen(frame.Commands, *blur_, {horizontal}, highlights_.get(),
-                       BlurUniform{0.0f, 1.0f / height, 0});
-        DrawFullscreen(frame.Commands, *composite_, {original, highlights}, nullptr,
-                       BloomUniform{0.8f, encode_srgb, !input_.GetKeyDown(slop::Key::L),
-                                    std::exp2(static_cast<float>(exposure_stops_))});
+        post_.Draw(frame.Commands, *blur_, {horizontal}, highlights_.get(),
+                   BlurUniform{0.0f, 1.0f / height, 0});
+        post_.Draw(frame.Commands, *composite_, {original, highlights}, nullptr,
+                   BloomUniform{0.8f, encode_srgb, !input_.GetKeyDown(slop::Key::L),
+                                std::exp2(static_cast<float>(exposure_stops_))});
     }
 
 private:
@@ -156,22 +124,9 @@ private:
         std::uint32_t Padding = 0;
     };
 
-    void DrawFullscreen(slop::CommandBuffer& commands, const slop::GraphicsPipeline& pipeline,
-                        std::initializer_list<slop::TextureBinding> sources,
-                        const slop::Texture* destination, const auto& uniforms) const {
-        auto pass = commands.BeginRenderPass(
-            slop::ColorAttachment{.Texture = destination, .LoadOp = slop::LoadOp::DONT_CARE});
-        pass->BindGraphicsPipeline(pipeline);
-        pass->BindFragmentSamplers(0, sources);
-        commands.PushFragmentUniformData(0, std::as_bytes(std::span{&uniforms, 1}));
-        pass->Draw(3);
-    }
-
     const slop::Input& input_;
     int exposure_stops_ = 0;
-    static constexpr auto format = slop::TextureFormat::RGBA16_FLOAT;
-    slop::SpritePass scene_pass_;
-    std::unique_ptr<slop::Texture> target_;
+    slop::PostProcess2D post_{slop::TextureFormat::RGBA16_FLOAT};
     std::unique_ptr<slop::Texture> highlights_;
     std::unique_ptr<slop::Texture> intermediate_;
     std::unique_ptr<slop::GraphicsPipeline> bright_;
@@ -180,7 +135,6 @@ private:
     std::unique_ptr<slop::GraphicsPipeline> composite_;
     std::unique_ptr<slop::GraphicsPipeline> bright_preview_;
     std::unique_ptr<slop::GraphicsPipeline> blur_preview_;
-    std::unique_ptr<slop::Sampler> sampler_;
 };
 
 flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::vec2 position,

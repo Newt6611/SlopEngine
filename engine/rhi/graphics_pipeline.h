@@ -21,7 +21,7 @@ enum class CompareOp {
     ALWAYS
 };
 enum class CullMode { NONE, FRONT, BACK };
-enum class BlendMode { OPAQUE, STRAIGHT_ALPHA };
+enum class BlendMode { OPAQUE, STRAIGHT_ALPHA, ADDITIVE };
 enum class FillMode { FILL, LINE };
 
 struct DepthState {
