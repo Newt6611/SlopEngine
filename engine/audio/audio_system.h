@@ -22,6 +22,10 @@ struct OneShotLimits {
 
 struct OneShotOptions {
     AudioBus Bus = AudioBus::SFX;
+    float Volume = 1.f;
+    float Pitch = 1.f; // Playback rate multiplier, as in AudioSource.
+    float Pan = 0.f;
+    float DuckSeconds = 0.f;
     int Priority = 0;
     // Permit replacing an equally important instance of this clip at its per-clip limit.
     bool RestartOldest = false;
@@ -42,9 +46,18 @@ public:
         return PlayOneShot(clip, {.Bus = bus});
     }
 
+    // Stop transient effects while leaving persistent AudioSources running.
+    void StopOneShots(const AudioClip* clip = nullptr);
+
     // Bus volumes are linear gains in [0, 1]. Muting leaves playback running.
     void SetVolume(AudioBus bus, float volume);
     [[nodiscard]] float GetVolume(AudioBus bus) const;
+    // Ducking temporarily scales MUSIC without changing the configured bus volume.
+    void DuckMusic(float seconds);
+    void ReleaseMusic();
+    // AudioModule calls this once per frame. Standalone users advance the mixer manually.
+    void Update(float delta_seconds);
+
     [[nodiscard]] bool IsAvailable() const;
     [[nodiscard]] bool IsPlaying() const;
 

@@ -137,17 +137,34 @@ int main() {
     CHECK(!audio.PlayOneShot(*clip, {.RestartOldest = true}));
 
     // Both copies have priority 1. The third slot is shared across all buses.
-    CHECK(audio.PlayOneShot(*other));
+    CHECK(audio.PlayOneShot(*other, {.Volume = .5f, .Pitch = .9f, .Pan = -.25f}));
     CHECK(!audio.PlayOneShot(*alert, {.Bus = UI, .RestartOldest = true}));
-    CHECK(audio.PlayOneShot(*alert, {.Bus = UI, .Priority = 1}));
+    CHECK(audio.PlayOneShot(*alert, {.Bus = UI, .DuckSeconds = .5f, .Priority = 1}));
     CHECK(!audio.PlayOneShot(*other, {.Priority = 1}));
     CHECK(audio.PlayOneShot(*clip, {.Priority = 1, .RestartOldest = true}));
+    slop::RunFrame(world, .1f);
+    CHECK(audio.GetVolume(MUSIC) == .25f);
+    audio.SetVolume(MUSIC, .75f);
+    audio.DuckMusic(.1f);
+    slop::RunFrame(world, .2f);
+    CHECK(audio.GetVolume(MUSIC) == .75f);
+    audio.ReleaseMusic();
+    slop::RunFrame(world, .5f);
+    CHECK(audio.GetVolume(MUSIC) == .75f);
     audio.SetVolume(MASTER, 0.f);
     CHECK(audio.IsPlaying());
     audio.SetVolume(MASTER, 1.f);
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    audio.StopOneShots();
     CHECK(audio.IsPlaying());
     music.destruct();
+    CHECK(!audio.IsPlaying());
+    CHECK(audio.PlayOneShot(*clip));
+    CHECK(audio.PlayOneShot(*other));
+    audio.StopOneShots(clip);
+    CHECK(audio.IsPlaying());
+    audio.StopOneShots(other);
+    CHECK(!audio.IsPlaying());
+    CHECK(audio.PlayOneShot(*clip));
     for (int i = 0; i < 200 && audio.IsPlaying(); ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     CHECK(!audio.IsPlaying());
