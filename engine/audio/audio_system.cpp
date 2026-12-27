@@ -22,6 +22,7 @@ enum class Request { NONE, PLAY, PAUSE, STOP };
 struct AudioPlayback {
     const AudioClip* Clip = nullptr;
     Request Pending = Request::NONE;
+    AudioBus Bus = AudioBus::SFX;
 };
 
 bool Playing(const ma_sound& voice) {
@@ -32,10 +33,24 @@ bool Playing(const ma_sound& voice) {
 struct AudioSystem::Impl {
     ma_engine Engine;
     bool Ready = false;
+    std::map<AudioBus, ma_sound_group> Groups;
+
     std::map<std::filesystem::path, AudioClip> Clips;
     std::list<ma_sound> Voices;
 
     std::map<flecs::entity_t, ma_sound> Sources;
+
+    // A null parent routes directly to miniaudio's master output.
+    ma_sound_group* Group(AudioBus bus) {
+        return bus == AudioBus::MASTER ? nullptr : &Groups.at(bus);
+    }
+
+    void ShutdownMixer() {
+        for (auto& [bus, group] : Groups)
+            ma_sound_group_uninit(&group);
+        Groups.clear();
+        ma_engine_uninit(&Engine);
+    }
 
     void Stop(flecs::entity_t id) {
         if (auto it = Sources.find(id); it != Sources.end()) {
@@ -64,15 +79,27 @@ struct AudioSystem::Impl {
             it = Sources.try_emplace(id).first;
             const auto result =
                 ma_sound_init_copy(&Engine, &source.Clip->Sound, MA_SOUND_FLAG_NO_SPATIALIZATION,
-                                   nullptr, &it->second);
+                                   Group(source.Bus), &it->second);
             if (result != MA_SUCCESS) {
                 Sources.erase(it);
                 log::Warn("Cannot create audio source: {}", ma_result_description(result));
                 return;
             }
+            playback.Bus = source.Bus;
         }
 
         auto* voice = &it->second;
+        if (playback.Bus != source.Bus) {
+            // Reconnect the existing voice without resetting its cursor.
+            ma_node* parent = Group(source.Bus);
+            if (!parent)
+                parent = ma_engine_get_endpoint(&Engine);
+            const auto result = ma_node_attach_output_bus(voice, 0, parent, 0);
+            if (result == MA_SUCCESS)
+                playback.Bus = source.Bus;
+            else
+                log::Warn("Cannot route audio source: {}", ma_result_description(result));
+        }
         if (ma_sound_at_end(voice) && request != Request::PLAY) {
             Stop(id);
             return;
@@ -95,16 +122,27 @@ struct AudioSystem::Impl {
         for (auto& [path, clip] : Clips)
             ma_sound_uninit(&clip.Sound);
         if (Ready)
-            ma_engine_uninit(&Engine);
+            ShutdownMixer();
     }
 };
 
 AudioSystem::AudioSystem() : impl_(std::make_unique<Impl>()) {
-    const auto result = ma_engine_init(nullptr, &impl_->Engine);
-    impl_->Ready = result == MA_SUCCESS;
-    if (!impl_->Ready) {
+    auto result = ma_engine_init(nullptr, &impl_->Engine);
+    if (result != MA_SUCCESS) {
         log::Warn("Audio unavailable: {}", ma_result_description(result));
+        return;
     }
+    for (auto bus : {AudioBus::MUSIC, AudioBus::SFX, AudioBus::UI}) {
+        result = ma_sound_group_init(&impl_->Engine, MA_SOUND_FLAG_NO_PITCH, nullptr,
+                                     &impl_->Groups[bus]);
+        if (result != MA_SUCCESS) {
+            impl_->Groups.erase(bus);
+            log::Warn("Audio mixer unavailable: {}", ma_result_description(result));
+            impl_->ShutdownMixer();
+            return;
+        }
+    }
+    impl_->Ready = true;
 }
 
 AudioSystem::~AudioSystem() = default;
@@ -135,7 +173,25 @@ const AudioClip* AudioSystem::LoadClip(const std::filesystem::path& path) {
     return &clip;
 }
 
-bool AudioSystem::PlayOneShot(const AudioClip& clip) {
+void AudioSystem::SetVolume(AudioBus bus, float volume) {
+    if (!impl_->Ready)
+        return;
+    volume = std::clamp(volume, 0.f, 1.f);
+    if (auto* group = impl_->Group(bus))
+        ma_sound_group_set_volume(group, volume);
+    else
+        ma_engine_set_volume(&impl_->Engine, volume);
+}
+
+float AudioSystem::GetVolume(AudioBus bus) const {
+    if (!impl_->Ready)
+        return 0.f;
+    if (auto* group = impl_->Group(bus))
+        return ma_sound_group_get_volume(group);
+    return ma_engine_get_volume(&impl_->Engine);
+}
+
+bool AudioSystem::PlayOneShot(const AudioClip& clip, AudioBus bus) {
     if (!impl_->Ready || ma_sound_get_engine(&clip.Sound) != &impl_->Engine)
         return false;
 
@@ -148,7 +204,7 @@ bool AudioSystem::PlayOneShot(const AudioClip& clip) {
     });
     auto& voice = impl_->Voices.emplace_back();
     auto result = ma_sound_init_copy(&impl_->Engine, &clip.Sound, MA_SOUND_FLAG_NO_SPATIALIZATION,
-                                     nullptr, &voice);
+                                     impl_->Group(bus), &voice);
     if (result == MA_SUCCESS) {
         result = ma_sound_start(&voice);
         if (result == MA_SUCCESS)

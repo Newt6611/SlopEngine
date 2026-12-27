@@ -73,7 +73,8 @@ AudioModule::AudioModule(flecs::world& ecs) {
         .member(&AudioSource::Pitch, "Pitch")
         .member(&AudioSource::Pan, "Pan")
         .member(&AudioSource::Loop, "Loop")
-        .member(&AudioSource::PlayOnAwake, "PlayOnAwake");
+        .member(&AudioSource::PlayOnAwake, "PlayOnAwake")
+        .member(&AudioSource::Bus, "Bus");
     ecs.emplace<AudioSystem>();
     ecs.get_mut<AudioSystem>().Register(ecs);
 }

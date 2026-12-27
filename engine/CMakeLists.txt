@@ -1,6 +1,7 @@
 add_library(engine STATIC
     app/app.h
     app/app.cpp
+    audio/audio_bus.h
     audio/audio_system.h
     audio/audio_system.cpp
     assets/easing.h

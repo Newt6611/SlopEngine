@@ -25,6 +25,18 @@ int main() {
     if (!audio.IsAvailable())
         return 77;
 
+    using enum slop::AudioBus;
+    for (auto bus : {MASTER, MUSIC, SFX, UI})
+        CHECK(audio.GetVolume(bus) == 1.f);
+    audio.SetVolume(MUSIC, .25f);
+    audio.SetVolume(MASTER, .5f);
+    audio.SetVolume(UI, -1.f);
+    audio.SetVolume(SFX, 2.f);
+    CHECK(audio.GetVolume(MUSIC) == .25f);
+    CHECK(audio.GetVolume(MASTER) == .5f);
+    CHECK(audio.GetVolume(UI) == 0.f);
+    CHECK(audio.GetVolume(SFX) == 1.f);
+
     // 100 ms of silence, 8 kHz mono PCM. No game assets or audible test sounds.
     constexpr char header[] = "RIFF\x44\x06\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
                               "\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00"
@@ -46,6 +58,13 @@ int main() {
     frame();
     CHECK(!audio.IsPlaying());
     source.emit<slop::PlayAudio>();
+    frame();
+    CHECK(audio.IsPlaying());
+    // Changing the route of a live voice must not require a new PlayAudio event.
+    source.get_mut<slop::AudioSource>().Bus = UI;
+    frame();
+    CHECK(audio.IsPlaying());
+    source.get_mut<slop::AudioSource>().Bus = MASTER;
     frame();
     CHECK(audio.IsPlaying());
     source.emit<slop::PauseAudio>();
@@ -93,4 +112,9 @@ int main() {
     once.emit<slop::PlayAudio>();
     frame();
     CHECK(audio.IsPlaying());
+    once.destruct();
+    CHECK(audio.PlayOneShot(*clip, UI));
+    audio.SetVolume(MASTER, 0.f);
+    CHECK(audio.IsPlaying());
+    audio.SetVolume(MASTER, 1.f);
 }

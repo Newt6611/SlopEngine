@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/audio/audio_bus.h"
+
 namespace slop {
 
 struct AudioClip;
@@ -11,6 +13,7 @@ struct AudioSource {
     float Pan = 0.0f;
     bool Loop = false;
     bool PlayOnAwake = false;
+    AudioBus Bus = AudioBus::SFX;
 };
 
 // Emit on an entity with AudioSource. Play resumes a paused source.
