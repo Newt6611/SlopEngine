@@ -94,6 +94,17 @@ slop_configure_game(my_game sprite.slang)
 Pass `-Dslop_path=/path/to/slop` when configuring to use a different checkout.
 The examples are available only when building Slop directly.
 
+## 2D particle example
+
+Move the mouse to leave a trail of gold sparks. Left-click to set off a
+[firework](examples/particles/main.cpp) at the cursor. Each click cycles
+the color, and six sparks burst again as the outer ring expands.
+
+```sh
+cmake --build build --target particles_example
+./build/examples/particles/particles_example
+```
+
 ## UI example
 
 The standalone [stack playground](examples/ui/main.cpp) uses only a canvas.
