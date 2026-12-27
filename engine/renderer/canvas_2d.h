@@ -20,8 +20,13 @@ public:
 
     // Clear the previous draw list and fit the canvas into the current drawable.
     void Begin(glm::ivec2 drawable_size);
+    // Applies to the entire draw list until the next Begin.
+    void SetSpriteFilter(Filter filter) { scene_.SpriteFilter = filter; }
     // Restore a saved draw list without replacing the current viewport or camera.
-    void RestoreSprites(const RenderScene& snapshot) { scene_.SpriteItems = snapshot.SpriteItems; }
+    void RestoreSprites(const RenderScene& snapshot) {
+        scene_.SpriteItems = snapshot.SpriteItems;
+        scene_.SpriteFilter = snapshot.SpriteFilter;
+    }
     [[nodiscard]] glm::vec2 SnapToPixel(glm::vec2 position) const;
     // Map normalized display coordinates back to source UVs for warped displays.
     using PointerMapping = glm::vec2 (*)(glm::vec2);
@@ -39,9 +44,9 @@ public:
     void DrawSpriteClipped(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                            glm::vec2 clip_min, glm::vec2 clip_max,
                            glm::vec4 tint = glm::vec4{1.0f});
-    // Scale then rotate all items drawn since first_item around a shared canvas pivot.
+    // Scale and rotate around the canvas pivot, then translate the group.
     void TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
-                          float rotation_radians);
+                          float rotation_radians, glm::vec2 translation = {});
     void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);

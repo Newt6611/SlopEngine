@@ -37,6 +37,7 @@ struct TextureDesc {
     std::uint32_t Height;
     TextureFormat Format;
     TextureUsage Usage;
+    bool GenerateMipmaps = false; // Build the chain after uploading level zero.
 };
 
 class Texture {

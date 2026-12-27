@@ -3,6 +3,9 @@
 #include "engine/rhi/copy_pass.h"
 
 #include <cstdint>
+#include <vector>
+
+struct SDL_GPUTexture;
 
 struct SDL_GPUBuffer;
 struct SDL_GPUCommandBuffer;
@@ -37,7 +40,9 @@ private:
                         std::uint32_t destination_offset, std::uint32_t size, bool discard);
 
     SDLDevice& device_;
+    SDL_GPUCommandBuffer* commands_;
     SDL_GPUCopyPass* pass_;
+    std::vector<SDL_GPUTexture*> mipmaps_;
     bool& pass_active_;
 };
 

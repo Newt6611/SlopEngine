@@ -21,6 +21,10 @@ namespace slop {
 class Device;
 class ShaderCompiler;
 
+struct TextureOptions {
+    bool GenerateMipmaps = false;
+};
+
 class AssetManager final {
 public:
     explicit AssetManager(Device& device);
@@ -31,9 +35,11 @@ public:
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
     // Color textures use sRGB. The manager owns the returned texture.
-    [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path);
+    [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path,
+                                             TextureOptions options = {});
     // The full-image sprite shares its texture with LoadTexture().
-    [[nodiscard]] const Sprite& LoadSprite(const std::filesystem::path& path);
+    [[nodiscard]] const Sprite& LoadSprite(const std::filesystem::path& path,
+                                           TextureOptions options = {});
     [[nodiscard]] Font& LoadFont(const std::filesystem::path& path, int pixel_height,
                                  FontOptions options = {});
     // Call after preparing text and before rendering any new assets or glyphs.
@@ -67,7 +73,7 @@ private:
     std::filesystem::path base_path_;
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
-    std::unordered_map<std::filesystem::path, std::unique_ptr<Texture>> textures_;
+    std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<Texture>> textures_;
     std::unordered_map<const Texture*, Sprite> sprites_;
     std::map<std::tuple<std::filesystem::path, int, FontOptions>, Font> fonts_;
     std::vector<PendingModel> pending_models_;

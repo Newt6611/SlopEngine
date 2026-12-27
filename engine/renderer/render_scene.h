@@ -3,6 +3,7 @@
 #include "engine/camera/camera.h"
 #include "engine/components/light.h"
 #include "engine/rhi/graphics_pipeline.h"
+#include "engine/rhi/sampler.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -52,6 +53,7 @@ struct RenderScene {
     std::optional<Camera> View;
     bool PreviewLight = false;
     std::vector<SpriteRenderItem> SpriteItems;
+    Filter SpriteFilter = Filter::NEAREST;
     std::vector<MeshRenderItem> MeshItems;
     std::optional<DirectionalLight> Sun;
     std::vector<PointLight> PointLights;

@@ -7,6 +7,9 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 
+#include <algorithm>
+#include <bit>
+
 namespace slop {
 
 SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), desc_(desc) {
@@ -24,10 +27,17 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
         log::Fatal("Incompatible texture format and usage");
     }
 
+    if (desc.GenerateMipmaps &&
+        (!IsRGBA8(desc.Format) || !HasUsage(desc.Usage, TextureUsageFlags::SAMPLED)))
+        log::Fatal("Automatic mipmaps require a sampled RGBA8 texture");
+    info.num_levels = desc.GenerateMipmaps ? std::bit_width(std::max(desc.Width, desc.Height)) : 1u;
+    desc_.GenerateMipmaps = info.num_levels > 1;
+
     if (HasUsage(desc.Usage, TextureUsageFlags::DEPTH_STENCIL_TARGET)) {
         info.usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     }
-    if (HasUsage(desc.Usage, TextureUsageFlags::COLOR_TARGET)) {
+    // SDL renders into each smaller mip level when generating the chain.
+    if (desc_.GenerateMipmaps || HasUsage(desc.Usage, TextureUsageFlags::COLOR_TARGET)) {
         info.usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     }
     if (HasUsage(desc.Usage, TextureUsageFlags::SAMPLED)) {
@@ -41,7 +51,6 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
     info.width = desc.Width;
     info.height = desc.Height;
     info.layer_count_or_depth = 1;
-    info.num_levels = 1;
     info.sample_count = SDL_GPU_SAMPLECOUNT_1;
 
     texture_ = SDL_CreateGPUTexture(device_.GetNativeDevice(), &info);

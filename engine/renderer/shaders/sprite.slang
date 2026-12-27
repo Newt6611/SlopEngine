@@ -52,10 +52,11 @@ float LinearToSRGB(float value) {
     return 1.055f * pow(value, 1.0f / 2.4f) - 0.055f;
 }
 
-// Sprites use a single mip level. Explicit LOD avoids derivatives inside the switch.
+// Compute gradients before neighboring pixels branch to different texture slots.
 float4 SampleSprite(uint slot, float2 uv) {
+    float2 dx = ddx(uv), dy = ddy(uv);
     switch (slot) {
-#define SAMPLE_TEXTURE(i) case i: return SpriteTexture##i.SampleLevel(uv, 0.0f);
+#define SAMPLE_TEXTURE(i) case i: return SpriteTexture##i.SampleGrad(uv, dx, dy);
         FOR_EACH_SLOT(SAMPLE_TEXTURE)
 #undef SAMPLE_TEXTURE
     }

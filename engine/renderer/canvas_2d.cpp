@@ -27,6 +27,7 @@ Canvas2D::Canvas2D(glm::vec2 logical_size) : size_(logical_size) {
 
 void Canvas2D::Begin(glm::ivec2 drawable_size) {
     scene_.SpriteItems.clear();
+    scene_.SpriteFilter = Filter::NEAREST;
     if (drawable_size.x <= 0 || drawable_size.y <= 0) {
         scale_ = 0.0f;
         return;
@@ -125,8 +126,8 @@ void Canvas2D::DrawSpriteClipped(const Sprite& sprite, glm::vec2 position, glm::
 }
 
 void Canvas2D::TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
-                                float rotation_radians) {
-    auto transform = glm::rotate(At(pivot), -rotation_radians, glm::vec3{0, 0, 1});
+                                float rotation_radians, glm::vec2 translation) {
+    auto transform = glm::rotate(At(pivot + translation), -rotation_radians, glm::vec3{0, 0, 1});
     transform = glm::scale(transform, glm::vec3{scale, 1}) * At(-pivot);
     for (auto i = first_item; i < scene_.SpriteItems.size(); ++i) {
         auto& model = scene_.SpriteItems[i].ModelToWorld;

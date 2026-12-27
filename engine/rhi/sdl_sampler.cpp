@@ -13,6 +13,10 @@ SDLSampler::SDLSampler(SDLDevice& device, SamplerDesc desc) : device_(device) {
     info.min_filter =
         desc.Filter == Filter::NEAREST ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
     info.mag_filter = info.min_filter;
+    if (desc.Filter == Filter::LINEAR) {
+        info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+        info.max_lod = 32.f;
+    }
     info.address_mode_u = desc.AddressMode == AddressMode::REPEAT
                               ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT
                               : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;

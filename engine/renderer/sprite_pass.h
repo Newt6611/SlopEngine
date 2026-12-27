@@ -18,7 +18,7 @@ public:
 
 private:
     SpriteBatch sprite_batch_;
-    std::unique_ptr<Sampler> sampler_;
+    std::unique_ptr<Sampler> nearest_, linear_;
     std::unique_ptr<Texture> white_texture_;
     std::unique_ptr<GraphicsPipeline> pipeline_;
 };

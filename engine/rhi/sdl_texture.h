@@ -20,6 +20,7 @@ public:
     [[nodiscard]] std::uint32_t GetHeight() const override { return desc_.Height; }
     [[nodiscard]] TextureFormat GetFormat() const override { return desc_.Format; }
     [[nodiscard]] TextureUsage GetUsage() const override { return desc_.Usage; }
+    [[nodiscard]] bool HasMipmaps() const { return desc_.GenerateMipmaps; }
     [[nodiscard]] SDL_GPUTexture* GetNativeTexture() const { return texture_; }
 
     [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }

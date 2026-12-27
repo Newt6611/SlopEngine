@@ -13,7 +13,8 @@
 namespace slop {
 
 SDLCopyPass::SDLCopyPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer, bool& pass_active)
-    : device_(device), pass_(SDL_BeginGPUCopyPass(command_buffer)), pass_active_(pass_active) {
+    : device_(device), commands_(command_buffer), pass_(SDL_BeginGPUCopyPass(command_buffer)),
+      pass_active_(pass_active) {
     if (!pass_) {
         log::Fatal("Copy pass creation failed: {}", SDL_GetError());
     }
@@ -22,6 +23,9 @@ SDLCopyPass::SDLCopyPass(SDLDevice& device, SDL_GPUCommandBuffer* command_buffer
 
 SDLCopyPass::~SDLCopyPass() {
     SDL_EndGPUCopyPass(pass_);
+    // SDL requires mip generation outside a pass, before any draws sample the upload.
+    for (auto* texture : mipmaps_)
+        SDL_GenerateMipmapsForGPUTexture(commands_, texture);
     pass_active_ = false;
 }
 
@@ -82,6 +86,8 @@ void SDLCopyPass::Upload(const TransferBuffer& source, std::uint32_t offset,
     to.d = 1;
 
     SDL_UploadToGPUTexture(pass_, &from, &to, false);
+    if (texture.HasMipmaps())
+        mipmaps_.push_back(to.texture);
 }
 
 } // namespace slop

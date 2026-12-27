@@ -35,9 +35,11 @@ const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
     return model;
 }
 
-const Texture& AssetManager::LoadTexture(const std::filesystem::path& path) {
+const Texture& AssetManager::LoadTexture(const std::filesystem::path& path,
+                                         TextureOptions options) {
     const auto key = (base_path_ / path).lexically_normal();
-    if (auto it = textures_.find(key); it != textures_.end()) {
+    const auto variant = std::pair{key, options.GenerateMipmaps};
+    if (auto it = textures_.find(variant); it != textures_.end()) {
         return *it->second;
     }
 
@@ -47,14 +49,15 @@ const Texture& AssetManager::LoadTexture(const std::filesystem::path& path) {
         .Height = image.Height,
         .Format = TextureFormat::RGBA8_SRGB,
         .Usage = TextureUsageFlags::SAMPLED,
+        .GenerateMipmaps = options.GenerateMipmaps,
     });
-    auto& cached = *textures_.emplace(key, std::move(texture)).first->second;
+    auto& cached = *textures_.emplace(variant, std::move(texture)).first->second;
     pending_textures_.push_back({cached, std::move(image)});
     return cached;
 }
 
-const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path) {
-    const auto& texture = LoadTexture(path);
+const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path, TextureOptions options) {
+    const auto& texture = LoadTexture(path, options);
     return sprites_.try_emplace(&texture, texture).first->second;
 }
 
