@@ -1,5 +1,7 @@
 #include "engine/modules/modules.h"
 
+#include "engine/components/sprite_renderer.h"
+#include "engine/components/transform.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/systems/fly_camera_system.h"
 #include "engine/systems/localization_system.h"
@@ -12,6 +14,21 @@
 namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
+    ecs.component<glm::vec3>()
+        .member(&glm::vec3::x, "x")
+        .member(&glm::vec3::y, "y")
+        .member(&glm::vec3::z, "z");
+    ecs.component<glm::vec4>()
+        .member(&glm::vec4::x, "x")
+        .member(&glm::vec4::y, "y")
+        .member(&glm::vec4::z, "z")
+        .member(&glm::vec4::w, "w");
+    ecs.component<glm::quat>()
+        .member(&glm::quat::x, "x")
+        .member(&glm::quat::y, "y")
+        .member(&glm::quat::z, "z")
+        .member(&glm::quat::w, "w");
+
     detail::ConfigurePipeline(ecs);
     auto begin = ecs.entity<phase::BeginFrame>().add(flecs::Phase);
     auto camera = ecs.entity<phase::CameraControl>().add(flecs::Phase).depends_on(begin);
@@ -28,6 +45,11 @@ CoreModule::CoreModule(flecs::world& ecs) {
 
 TransformModule::TransformModule(flecs::world& ecs) {
     ecs.import<CoreModule>();
+    // WorldMatrix and WorldRotation are derived by TransformSystem.
+    ecs.component<Transform>()
+        .member(&Transform::Position, "Position")
+        .member(&Transform::Rotation, "Rotation")
+        .member(&Transform::Scale, "Scale");
     TransformSystem::Register(ecs);
 }
 
@@ -46,6 +68,7 @@ AnimationModule::AnimationModule(flecs::world& ecs) {
 
 RenderModule::RenderModule(flecs::world& ecs) {
     ecs.import<TransformModule>();
+    ecs.component<SpriteRenderer>().member(&SpriteRenderer::Color, "Color");
     Rendering.Register(ecs);
 }
 

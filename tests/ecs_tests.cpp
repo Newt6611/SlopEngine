@@ -37,6 +37,41 @@ struct Health {
     int Value;
 };
 
+void ComponentReflection() {
+    flecs::world world;
+    world.import<RenderModule>();
+    auto entity = world.entity().add<Transform>().add<SpriteRenderer>();
+
+    auto transform = world.cursor<Transform>(&entity.get_mut<Transform>());
+    CHECK(transform.push() == 0);
+    CHECK(transform.member("Position") == 0);
+    CHECK(transform.push() == 0);
+    CHECK(transform.member("x") == 0);
+    CHECK(transform.set_float(10.0) == 0);
+    CHECK(transform.pop() == 0);
+    CHECK(transform.member("Rotation") == 0);
+    CHECK(transform.push() == 0);
+    CHECK(transform.member("w") == 0);
+    CHECK(transform.get_float() == 1.0);
+    CHECK(transform.pop() == 0);
+    CHECK(transform.member("Scale") == 0);
+    CHECK(transform.get_ptr() == &entity.get<Transform>().Scale);
+    CHECK(transform.pop() == 0);
+    entity.modified<Transform>();
+    CHECK(entity.get<Transform>().Position.x == 10.0f);
+
+    auto sprite = world.cursor<SpriteRenderer>(&entity.get_mut<SpriteRenderer>());
+    CHECK(sprite.push() == 0);
+    CHECK(sprite.member("Color") == 0);
+    CHECK(sprite.push() == 0);
+    CHECK(sprite.member("w") == 0);
+    CHECK(sprite.set_float(0.25) == 0);
+    CHECK(sprite.pop() == 0);
+    CHECK(sprite.pop() == 0);
+    entity.modified<SpriteRenderer>();
+    CHECK(entity.get<SpriteRenderer>().Color.a == 0.25f);
+}
+
 void ComponentsAndQueries() {
     flecs::world world;
     auto player = world.entity();
@@ -508,6 +543,7 @@ void ParticlePlayback() {
 int main() {
     ClippedSprite();
     ParticlePlayback();
+    ComponentReflection();
     ComponentsAndQueries();
     TagsAndSceneEntities();
     Hierarchy();
