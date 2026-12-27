@@ -90,11 +90,11 @@ void SDLRenderPass::BindFragmentSamplers(std::uint32_t first_slot,
 }
 
 void SDLRenderPass::Draw(std::uint32_t vertex_count) {
-    if (vertex_stride_ == 0) {
+    if (!vertex_stride_) {
         log::Error("Bind a graphics pipeline before drawing");
         return;
     }
-    if (vertex_count > bound_vertex_bytes_ / vertex_stride_) {
+    if (*vertex_stride_ && vertex_count > bound_vertex_bytes_ / *vertex_stride_) {
         log::Error("Draw requires more vertices than are bound");
         return;
     }
@@ -106,7 +106,7 @@ void SDLRenderPass::DrawIndexed(std::uint32_t index_count, std::uint32_t first_i
     if (instance_count == 0) {
         return;
     }
-    if (vertex_stride_ == 0 || bound_vertex_bytes_ < vertex_stride_ || bound_index_count_ == 0) {
+    if (!vertex_stride_ || bound_vertex_bytes_ < *vertex_stride_ || bound_index_count_ == 0) {
         log::Error("Bind a pipeline, vertex buffer and index buffer before drawing");
         return;
     }
@@ -114,7 +114,8 @@ void SDLRenderPass::DrawIndexed(std::uint32_t index_count, std::uint32_t first_i
         log::Error("Draw requires more indices than are bound");
         return;
     }
-    if (vertex_offset > INT32_MAX || vertex_offset >= bound_vertex_bytes_ / vertex_stride_) {
+    if (vertex_offset > INT32_MAX ||
+        (*vertex_stride_ && vertex_offset >= bound_vertex_bytes_ / *vertex_stride_)) {
         log::Error("Vertex offset exceeds the bound vertex range");
         return;
     }

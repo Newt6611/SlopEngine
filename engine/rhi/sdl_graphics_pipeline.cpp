@@ -100,8 +100,8 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
         log::Fatal("A pipeline without a color target requires a depth target");
     }
 
-    if (layout.Stride == 0 || layout.Attributes.empty()) {
-        log::Fatal("Expected a non-empty vertex layout");
+    if ((layout.Stride == 0) != layout.Attributes.empty()) {
+        log::Fatal("Vertex stride and attributes must both be present or both be absent");
     }
 
     SDL_GPUVertexBufferDescription binding{};
@@ -140,10 +140,12 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
     }
 
     SDL_GPUGraphicsPipelineCreateInfo info{};
-    info.vertex_input_state.vertex_buffer_descriptions = &binding;
-    info.vertex_input_state.num_vertex_buffers = 1;
-    info.vertex_input_state.vertex_attributes = attributes.data();
-    info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attributes.size());
+    if (!attributes.empty()) {
+        info.vertex_input_state.vertex_buffer_descriptions = &binding;
+        info.vertex_input_state.num_vertex_buffers = 1;
+        info.vertex_input_state.vertex_attributes = attributes.data();
+        info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attributes.size());
+    }
     info.vertex_shader = vertex_shader.GetNativeShader();
     info.fragment_shader = fragment_shader.GetNativeShader();
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;

@@ -46,7 +46,8 @@ private:
     SDL_GPUTexture* color_texture_;
     std::optional<TextureFormat> color_format_;
     SDL_GPUTexture* depth_texture_;
-    std::uint32_t vertex_stride_ = 0;
+    // No value means no pipeline is bound. Zero means a pipeline without vertex input.
+    std::optional<std::uint32_t> vertex_stride_;
     std::uint32_t bound_vertex_bytes_ = 0;
     std::uint32_t bound_index_count_ = 0;
 };

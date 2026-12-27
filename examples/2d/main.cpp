@@ -29,8 +29,10 @@
 #include <glm/common.hpp>
 #include <glm/gtc/color_space.hpp>
 
+#include <cstdint>
 #include <exception>
 #include <memory>
+#include <span>
 
 namespace {
 
@@ -38,8 +40,12 @@ class OffscreenPipeline final : public slop::RenderPipeline {
 public:
     void Init(slop::RenderContext& context) override {
         scene_pass_.Init(context, format);
-        screen_camera_.SetPosition({0, 0, 1});
-        screen_camera_.SetOrthographic(1, 0, 2);
+        const auto& vertex = context.Assets.LoadShader("grayscale", slop::ShaderStage::VERTEX);
+        const auto& fragment = context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT,
+                                                         {.UniformBuffers = 1, .Samplers = 1});
+        grayscale_ =
+            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment, {});
+        sampler_ = context.Device.CreateSampler({});
     }
 
     void Render(slop::RenderContext& context, slop::RenderFrame& frame,
@@ -52,26 +58,30 @@ public:
                 .Format = format,
                 .Usage = slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
             });
-            // A unit-high orthographic view is one aspect ratio wide.
-            screen_.SpriteItems = {{.ModelToWorld = glm::mat4{1.0f},
-                                    .Size = {static_cast<float>(width) / height, 1},
-                                    .Texture = target_.get()}};
         }
 
         const auto clear = glm::convertSRGBToLinear(glm::vec3{0.06f, 0.08f, 0.16f});
         scene_pass_.Render(
             context, frame.Commands, scene, camera,
             {.Texture = target_.get(), .ClearColor = {clear.r, clear.g, clear.b, 1}});
-        // The first pass has ended. Draw its texture as a single sprite on the swapchain.
-        frame.SpritePass.Render(context, frame.Commands, screen_, screen_camera_, {});
+
+        // The fullscreen triangle overwrites the entire swapchain image.
+        auto pass = frame.Commands.BeginRenderPass(
+            slop::ColorAttachment{.LoadOp = slop::LoadOp::DONT_CARE});
+        pass->BindGraphicsPipeline(*grayscale_);
+        const slop::TextureBinding source{*target_, *sampler_};
+        pass->BindFragmentSamplers(0, std::span{&source, 1});
+        const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
+        frame.Commands.PushFragmentUniformData(0, std::as_bytes(std::span{&encode_srgb, 1}));
+        pass->Draw(3);
     }
 
 private:
     static constexpr auto format = slop::TextureFormat::RGBA8_SRGB;
     slop::SpritePass scene_pass_;
     std::unique_ptr<slop::Texture> target_;
-    slop::RenderScene screen_;
-    slop::Camera screen_camera_;
+    std::unique_ptr<slop::GraphicsPipeline> grayscale_;
+    std::unique_ptr<slop::Sampler> sampler_;
 };
 
 flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::vec2 position,

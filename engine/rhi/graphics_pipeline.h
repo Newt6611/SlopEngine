@@ -46,8 +46,9 @@ struct VertexAttribute {
     std::uint32_t Offset;
 };
 
+// An empty layout lets the vertex shader generate positions from the vertex ID.
 struct VertexLayout {
-    std::uint32_t Stride;
+    std::uint32_t Stride = 0;
     std::span<const VertexAttribute> Attributes;
 };
 
