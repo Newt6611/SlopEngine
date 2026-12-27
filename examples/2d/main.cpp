@@ -38,13 +38,22 @@ namespace {
 
 class OffscreenPipeline final : public slop::RenderPipeline {
 public:
+    explicit OffscreenPipeline(const slop::Input& input) : input_(input) {}
+
     void Init(slop::RenderContext& context) override {
         scene_pass_.Init(context, format);
-        const auto& vertex = context.Assets.LoadShader("grayscale", slop::ShaderStage::VERTEX);
-        const auto& fragment = context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT,
-                                                         {.UniformBuffers = 1, .Samplers = 1});
+        const auto& vertex = context.Assets.LoadShader("fullscreen", slop::ShaderStage::VERTEX);
+        constexpr slop::ShaderResources resources{.UniformBuffers = 1, .Samplers = 1};
+        const auto& grayscale =
+            context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT, resources);
+        const auto& blur =
+            context.Assets.LoadShader("blur", slop::ShaderStage::FRAGMENT, resources);
         grayscale_ =
-            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, fragment, {});
+            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, grayscale, {});
+        // The first blur pass writes to an sRGB texture. The second writes to the window.
+        horizontal_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, blur, {},
+                                                            {.ColorFormat = format});
+        vertical_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, blur, {});
         sampler_ = context.Device.CreateSampler({});
     }
 
@@ -52,12 +61,14 @@ public:
                 const slop::RenderScene& scene, const slop::Camera& camera) override {
         const auto [width, height] = frame.Size;
         if (!target_ || target_->GetWidth() != width || target_->GetHeight() != height) {
-            target_ = context.Device.CreateTexture({
+            const slop::TextureDesc desc{
                 .Width = width,
                 .Height = height,
                 .Format = format,
                 .Usage = slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
-            });
+            };
+            target_ = context.Device.CreateTexture(desc);
+            intermediate_ = context.Device.CreateTexture(desc);
         }
 
         const auto clear = glm::convertSRGBToLinear(glm::vec3{0.06f, 0.08f, 0.16f});
@@ -65,22 +76,49 @@ public:
             context, frame.Commands, scene, camera,
             {.Texture = target_.get(), .ClearColor = {clear.r, clear.g, clear.b, 1}});
 
-        // The fullscreen triangle overwrites the entire swapchain image.
-        auto pass = frame.Commands.BeginRenderPass(
-            slop::ColorAttachment{.LoadOp = slop::LoadOp::DONT_CARE});
-        pass->BindGraphicsPipeline(*grayscale_);
-        const slop::TextureBinding source{*target_, *sampler_};
-        pass->BindFragmentSamplers(0, std::span{&source, 1});
         const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
-        frame.Commands.PushFragmentUniformData(0, std::as_bytes(std::span{&encode_srgb, 1}));
-        pass->Draw(3);
+        if (input_.GetKeyDown(slop::Key::Q)) {
+            DrawFullscreen(frame.Commands, *grayscale_, *target_, nullptr,
+                           std::as_bytes(std::span{&encode_srgb, 1}));
+            return;
+        }
+
+        const BlurUniform horizontal{1.0f / width, 0.0f, 0};
+        DrawFullscreen(frame.Commands, *horizontal_, *target_, intermediate_.get(),
+                       std::as_bytes(std::span{&horizontal, 1}));
+        const BlurUniform vertical{0.0f, 1.0f / height, encode_srgb};
+        DrawFullscreen(frame.Commands, *vertical_, *intermediate_, nullptr,
+                       std::as_bytes(std::span{&vertical, 1}));
     }
 
 private:
+    struct BlurUniform {
+        float StepX;
+        float StepY;
+        std::uint32_t EncodeSRGB;
+        std::uint32_t Padding = 0;
+    };
+
+    void DrawFullscreen(slop::CommandBuffer& commands, const slop::GraphicsPipeline& pipeline,
+                        const slop::Texture& source, const slop::Texture* destination,
+                        std::span<const std::byte> uniforms) const {
+        auto pass = commands.BeginRenderPass(
+            slop::ColorAttachment{.Texture = destination, .LoadOp = slop::LoadOp::DONT_CARE});
+        pass->BindGraphicsPipeline(pipeline);
+        const slop::TextureBinding binding{source, *sampler_};
+        pass->BindFragmentSamplers(0, std::span{&binding, 1});
+        commands.PushFragmentUniformData(0, uniforms);
+        pass->Draw(3);
+    }
+
+    const slop::Input& input_;
     static constexpr auto format = slop::TextureFormat::RGBA8_SRGB;
     slop::SpritePass scene_pass_;
     std::unique_ptr<slop::Texture> target_;
+    std::unique_ptr<slop::Texture> intermediate_;
     std::unique_ptr<slop::GraphicsPipeline> grayscale_;
+    std::unique_ptr<slop::GraphicsPipeline> horizontal_;
+    std::unique_ptr<slop::GraphicsPipeline> vertical_;
     std::unique_ptr<slop::Sampler> sampler_;
 };
 
@@ -101,7 +139,7 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .Title = "Slop Engine | Shared chest animation | 0.5x   1x   2x",
+            .Title = "Slop Engine | Gaussian blur | Hold Q for grayscale",
             .Width = 1280,
             .Height = 720,
             .Resizable = true,
@@ -128,7 +166,8 @@ int main(int, char**) {
         animations.AddClip("open", open_chest);
         animations.AddClip("close", close_chest);
 
-        slop::Renderer renderer(*device, *swapchain, assets, std::make_unique<OffscreenPipeline>());
+        slop::Renderer renderer(*device, *swapchain, assets,
+                                std::make_unique<OffscreenPipeline>(input));
 
         slop::Canvas2D canvas({1280, 720});
         slop::App app(window, input, assets, renderer);
