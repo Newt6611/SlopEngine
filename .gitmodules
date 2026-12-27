@@ -26,3 +26,6 @@
 [submodule "submodule/flecs"]
 	path = submodule/flecs
 	url = https://github.com/SanderMertens/flecs.git
+[submodule "submodule/miniaudio"]
+	path = submodule/miniaudio
+	url = https://github.com/mackron/miniaudio.git

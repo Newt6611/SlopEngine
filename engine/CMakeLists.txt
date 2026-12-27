@@ -1,6 +1,8 @@
 add_library(engine STATIC
     app/app.h
     app/app.cpp
+    audio/audio_system.h
+    audio/audio_system.cpp
     assets/easing.h
     assets/animation_clip.h
     assets/animation_clip.cpp
@@ -30,6 +32,7 @@ add_library(engine STATIC
     modules/modules.cpp
     ecs/pipeline.h
     ecs/pipeline.cpp
+    components/audio_source.h
     components/button.h
     components/control.h
     components/draggable.h
@@ -152,5 +155,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE miniaudio miniaudio_common_options nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

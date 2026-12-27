@@ -22,6 +22,10 @@ struct CameraModule {
     explicit CameraModule(flecs::world& ecs);
 };
 
+struct AudioModule {
+    explicit AudioModule(flecs::world& ecs);
+};
+
 struct AnimationModule {
     explicit AnimationModule(flecs::world& ecs);
 };

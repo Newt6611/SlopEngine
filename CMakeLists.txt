@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
-        sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
+        miniaudio/CMakeLists.txt sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
         json/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
@@ -14,6 +14,9 @@ set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
 add_subdirectory(submodule/sdl EXCLUDE_FROM_ALL)
+
+set(MINIAUDIO_INSTALL OFF)
+add_subdirectory(submodule/miniaudio EXCLUDE_FROM_ALL)
 
 set(GLM_BUILD_LIBRARY OFF)
 add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
@@ -106,11 +109,18 @@ if(PROJECT_IS_TOP_LEVEL)
         slop_configure_target(slop_ecs_tests)
         target_link_libraries(slop_ecs_tests PRIVATE engine)
         add_test(NAME slop.ecs COMMAND slop_ecs_tests)
+
+        add_executable(slop_audio_tests tests/audio_tests.cpp)
+        slop_configure_target(slop_audio_tests)
+        target_link_libraries(slop_audio_tests PRIVATE engine)
+        add_test(NAME slop.audio COMMAND slop_audio_tests)
+        set_tests_properties(slop.audio PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 
     add_subdirectory(examples/sandbox)
     add_subdirectory(examples/2d)
     add_subdirectory(examples/animation)
+    add_subdirectory(examples/audio)
     add_subdirectory(examples/particles)
     add_subdirectory(examples/ui)
 endif()

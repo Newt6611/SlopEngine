@@ -1,5 +1,7 @@
 #include "engine/modules/modules.h"
 
+#include "engine/audio/audio_system.h"
+#include "engine/components/audio_source.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/pipeline.h"
@@ -40,7 +42,8 @@ CoreModule::CoreModule(flecs::world& ecs) {
     auto transform = ecs.entity<phase::Transform>().add(flecs::Phase).depends_on(animation);
     auto layout = ecs.entity<phase::UILayout>().add(flecs::Phase).depends_on(transform);
     auto input = ecs.entity<phase::UIInput>().add(flecs::Phase).depends_on(layout);
-    auto extract = ecs.entity<phase::RenderExtract>().add(flecs::Phase).depends_on(input);
+    auto audio = ecs.entity<phase::Audio>().add(flecs::Phase).depends_on(input);
+    auto extract = ecs.entity<phase::RenderExtract>().add(flecs::Phase).depends_on(audio);
     auto ui = ecs.entity<phase::UIRender>().add(flecs::Phase).depends_on(extract);
     ecs.entity<phase::RenderSubmit>().add(flecs::Phase).depends_on(ui);
 }
@@ -61,6 +64,18 @@ CameraModule::CameraModule(flecs::world& ecs) {
         auto world = it.world().get_world();
         GuardCallback(it, [&] { FlyCameraSystem::Update(world, it.delta_time()); });
     });
+}
+
+AudioModule::AudioModule(flecs::world& ecs) {
+    ecs.import<CoreModule>();
+    ecs.component<AudioSource>()
+        .member(&AudioSource::Volume, "Volume")
+        .member(&AudioSource::Pitch, "Pitch")
+        .member(&AudioSource::Pan, "Pan")
+        .member(&AudioSource::Loop, "Loop")
+        .member(&AudioSource::PlayOnAwake, "PlayOnAwake");
+    ecs.emplace<AudioSystem>();
+    ecs.get_mut<AudioSystem>().Register(ecs);
 }
 
 AnimationModule::AnimationModule(flecs::world& ecs) {
