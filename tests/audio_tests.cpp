@@ -20,6 +20,7 @@
 
 int main() {
     flecs::world world;
+    world.set<slop::OneShotLimits>({.MaxVoices = 3, .MaxPerClip = 2});
     world.import<slop::AudioModule>();
     auto& audio = world.get_mut<slop::AudioSystem>();
     if (!audio.IsAvailable())
@@ -51,6 +52,17 @@ int main() {
         CHECK(file.good());
     }
     const auto* clip = audio.LoadClip(path);
+    auto load_copy = [&](const char* suffix) {
+        auto copy = path;
+        copy += suffix;
+        std::filesystem::copy_file(path, copy);
+        const auto* loaded = audio.LoadClip(copy);
+        std::filesystem::remove(copy);
+        return loaded;
+    };
+    const auto* other = load_copy(".other.wav");
+    const auto* alert = load_copy(".alert.wav");
+    CHECK(other && alert);
     std::filesystem::remove(path);
     CHECK(clip && audio.LoadClip(path) == clip);
     auto frame = [&] { slop::RunFrame(world, .01f); };
@@ -113,8 +125,31 @@ int main() {
     frame();
     CHECK(audio.IsPlaying());
     once.destruct();
+    auto music = world.entity().set<slop::AudioSource>(
+        {.Clip = clip, .Loop = true, .PlayOnAwake = true, .Bus = MUSIC});
+    frame();
+    CHECK(audio.PlayOneShot(*clip));
     CHECK(audio.PlayOneShot(*clip, UI));
+    CHECK(!audio.PlayOneShot(*clip));
+    CHECK(audio.PlayOneShot(*clip, {.RestartOldest = true}));
+    CHECK(audio.PlayOneShot(*clip, {.Priority = 1}));
+    CHECK(audio.PlayOneShot(*clip, {.Priority = 1}));
+    CHECK(!audio.PlayOneShot(*clip, {.RestartOldest = true}));
+
+    // Both copies have priority 1. The third slot is shared across all buses.
+    CHECK(audio.PlayOneShot(*other));
+    CHECK(!audio.PlayOneShot(*alert, {.Bus = UI, .RestartOldest = true}));
+    CHECK(audio.PlayOneShot(*alert, {.Bus = UI, .Priority = 1}));
+    CHECK(!audio.PlayOneShot(*other, {.Priority = 1}));
+    CHECK(audio.PlayOneShot(*clip, {.Priority = 1, .RestartOldest = true}));
     audio.SetVolume(MASTER, 0.f);
     CHECK(audio.IsPlaying());
     audio.SetVolume(MASTER, 1.f);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    CHECK(audio.IsPlaying());
+    music.destruct();
+    for (int i = 0; i < 200 && audio.IsPlaying(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(!audio.IsPlaying());
+    CHECK(audio.PlayOneShot(*clip));
 }

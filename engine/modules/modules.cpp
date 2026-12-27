@@ -75,7 +75,8 @@ AudioModule::AudioModule(flecs::world& ecs) {
         .member(&AudioSource::Loop, "Loop")
         .member(&AudioSource::PlayOnAwake, "PlayOnAwake")
         .member(&AudioSource::Bus, "Bus");
-    ecs.emplace<AudioSystem>();
+    const auto* limits = ecs.try_get<OneShotLimits>();
+    ecs.emplace<AudioSystem>(limits ? *limits : OneShotLimits{});
     ecs.get_mut<AudioSystem>().Register(ecs);
 }
 

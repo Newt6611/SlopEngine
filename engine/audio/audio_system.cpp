@@ -19,6 +19,12 @@ struct AudioClip {
 namespace {
 enum class Request { NONE, PLAY, PAUSE, STOP };
 
+struct Voice {
+    ma_sound Sound;
+    const AudioClip* Clip;
+    int Priority;
+};
+
 struct AudioPlayback {
     const AudioClip* Clip = nullptr;
     Request Pending = Request::NONE;
@@ -36,7 +42,8 @@ struct AudioSystem::Impl {
     std::map<AudioBus, ma_sound_group> Groups;
 
     std::map<std::filesystem::path, AudioClip> Clips;
-    std::list<ma_sound> Voices;
+    OneShotLimits Limits;
+    std::list<Voice> Voices;
 
     std::map<flecs::entity_t, ma_sound> Sources;
 
@@ -118,7 +125,7 @@ struct AudioSystem::Impl {
         for (auto& [id, voice] : Sources)
             ma_sound_uninit(&voice);
         for (auto& voice : Voices)
-            ma_sound_uninit(&voice);
+            ma_sound_uninit(&voice.Sound);
         for (auto& [path, clip] : Clips)
             ma_sound_uninit(&clip.Sound);
         if (Ready)
@@ -126,7 +133,8 @@ struct AudioSystem::Impl {
     }
 };
 
-AudioSystem::AudioSystem() : impl_(std::make_unique<Impl>()) {
+AudioSystem::AudioSystem(OneShotLimits limits) : impl_(std::make_unique<Impl>()) {
+    impl_->Limits = limits;
     auto result = ma_engine_init(nullptr, &impl_->Engine);
     if (result != MA_SUCCESS) {
         log::Warn("Audio unavailable: {}", ma_result_description(result));
@@ -191,27 +199,53 @@ float AudioSystem::GetVolume(AudioBus bus) const {
     return ma_engine_get_volume(&impl_->Engine);
 }
 
-bool AudioSystem::PlayOneShot(const AudioClip& clip, AudioBus bus) {
-    if (!impl_->Ready || ma_sound_get_engine(&clip.Sound) != &impl_->Engine)
+bool AudioSystem::PlayOneShot(const AudioClip& clip, OneShotOptions options) {
+    const auto& limits = impl_->Limits;
+    if (!impl_->Ready || ma_sound_get_engine(&clip.Sound) != &impl_->Engine || !limits.MaxVoices ||
+        !limits.MaxPerClip)
         return false;
 
-    // Each voice needs a stable address and an independent playback cursor.
-    impl_->Voices.remove_if([](ma_sound& voice) {
-        if (!ma_sound_at_end(&voice))
+    auto& voices = impl_->Voices;
+    voices.remove_if([](Voice& voice) {
+        if (!ma_sound_at_end(&voice.Sound))
             return false;
-        ma_sound_uninit(&voice);
+        ma_sound_uninit(&voice.Sound);
         return true;
     });
-    auto& voice = impl_->Voices.emplace_back();
+
+    // Oldest first. Enforce the clip limit before considering unrelated sounds.
+    auto victim = voices.end();
+    if (std::cmp_greater_equal(std::ranges::count(voices, &clip, &Voice::Clip),
+                               limits.MaxPerClip)) {
+        victim = std::ranges::find_if(voices, [&](const Voice& voice) {
+            return voice.Clip == &clip &&
+                   (voice.Priority < options.Priority ||
+                    (options.RestartOldest && voice.Priority == options.Priority));
+        });
+        if (victim == voices.end())
+            return false;
+    } else if (voices.size() >= limits.MaxVoices) {
+        victim = std::ranges::min_element(voices, {}, &Voice::Priority);
+        if (victim->Priority >= options.Priority)
+            return false;
+    }
+
+    auto& voice = voices.emplace_back();
+    voice.Clip = &clip;
+    voice.Priority = options.Priority;
     auto result = ma_sound_init_copy(&impl_->Engine, &clip.Sound, MA_SOUND_FLAG_NO_SPATIALIZATION,
-                                     impl_->Group(bus), &voice);
+                                     impl_->Group(options.Bus), &voice.Sound);
     if (result == MA_SUCCESS) {
-        result = ma_sound_start(&voice);
+        if (victim != voices.end()) {
+            ma_sound_uninit(&victim->Sound);
+            voices.erase(victim);
+        }
+        result = ma_sound_start(&voice.Sound);
         if (result == MA_SUCCESS)
             return true;
-        ma_sound_uninit(&voice);
+        ma_sound_uninit(&voice.Sound);
     }
-    impl_->Voices.pop_back();
+    voices.pop_back();
     log::Warn("Cannot play audio: {}", ma_result_description(result));
     return false;
 }
@@ -219,7 +253,7 @@ bool AudioSystem::PlayOneShot(const AudioClip& clip, AudioBus bus) {
 bool AudioSystem::IsAvailable() const { return impl_->Ready; }
 
 bool AudioSystem::IsPlaying() const {
-    return std::ranges::any_of(impl_->Voices, Playing) ||
+    return std::ranges::any_of(impl_->Voices, Playing, &Voice::Sound) ||
            std::ranges::any_of(impl_->Sources,
                                [](const auto& entry) { return Playing(entry.second); });
 }

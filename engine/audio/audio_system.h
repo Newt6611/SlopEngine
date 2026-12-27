@@ -2,6 +2,7 @@
 
 #include "engine/audio/audio_bus.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 
@@ -13,16 +14,33 @@ namespace slop {
 
 struct AudioClip;
 
+// Set on the world before importing AudioModule. Persistent AudioSources are independent.
+struct OneShotLimits {
+    std::size_t MaxVoices = 8;
+    std::size_t MaxPerClip = 2;
+};
+
+struct OneShotOptions {
+    AudioBus Bus = AudioBus::SFX;
+    int Priority = 0;
+    // Permit replacing an equally important instance of this clip at its per-clip limit.
+    bool RestartOldest = false;
+};
+
 class AudioSystem final {
 public:
-    AudioSystem();
+    explicit AudioSystem(OneShotLimits limits = {});
     ~AudioSystem();
     AudioSystem(const AudioSystem&) = delete;
     AudioSystem& operator=(const AudioSystem&) = delete;
 
     // The system owns the clips. A missing device or failed load returns nullptr.
     [[nodiscard]] const AudioClip* LoadClip(const std::filesystem::path& path);
-    bool PlayOneShot(const AudioClip& clip, AudioBus bus = AudioBus::SFX);
+    // Returns false when no eligible voice can be replaced or playback fails.
+    bool PlayOneShot(const AudioClip& clip, OneShotOptions options = {});
+    bool PlayOneShot(const AudioClip& clip, AudioBus bus) {
+        return PlayOneShot(clip, {.Bus = bus});
+    }
 
     // Bus volumes are linear gains in [0, 1]. Muting leaves playback running.
     void SetVolume(AudioBus bus, float volume);
