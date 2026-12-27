@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/assets/easing.h"
+
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -18,6 +20,7 @@ template <typename T> struct Keyframe {
     T Value;
     // Controls the segment from this key to the next.
     Interpolation Mode = Interpolation::LINEAR;
+    Easing Curve = Easing::LINEAR;
 };
 
 template <typename T> class AnimationTrack {

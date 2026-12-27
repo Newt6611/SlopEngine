@@ -46,9 +46,10 @@ template <typename T> T AnimationTrack<T>::Sample(double time) const {
     if (current.Mode == Interpolation::STEP)
         return current.Value;
 
-    const float t = static_cast<float>((time - current.Time) / (next->Time - current.Time));
+    const float progress = static_cast<float>((time - current.Time) / (next->Time - current.Time));
+    const float t = Ease(progress, current.Curve);
     if constexpr (std::is_same_v<T, glm::quat>) {
-        // Interpolate rotations at constant angular speed along the shortest arc.
+        // Follow the shortest rotation arc at the eased segment time.
         return glm::slerp(current.Value, next->Value, t);
     } else {
         return glm::mix(current.Value, next->Value, t);

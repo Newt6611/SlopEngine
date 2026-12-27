@@ -39,6 +39,36 @@ struct Health {
     int Value;
 };
 
+void AnimationEasing() {
+    for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
+                       Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
+                       Easing::OUT_SINE, Easing::IN_OUT_SINE, Easing::SMOOTHSTEP}) {
+        CHECK(Ease(-1, curve) == 0 && Ease(0, curve) == 0);
+        CHECK(Ease(1, curve) == 1 && Ease(2, curve) == 1);
+        CHECK(Ease(.25f, curve) < Ease(.5f, curve));
+        CHECK(Ease(.5f, curve) < Ease(.75f, curve));
+    }
+    CHECK(Ease(.25f, Easing::IN_OUT_QUAD) == .125f);
+    CHECK(Ease(.75f, Easing::IN_OUT_CUBIC) == .9375f);
+    CHECK(Ease(.25f, Easing::SMOOTHSTEP) == .15625f);
+    CHECK(std::abs(Ease(.5f, Easing::IN_OUT_SINE) - .5f) < 1e-6f);
+
+    const AnimationTrack<float> jump("Position.y", {{1, 0, Interpolation::LINEAR, Easing::OUT_QUAD},
+                                                    {3, 8, Interpolation::LINEAR, Easing::IN_QUAD},
+                                                    {4, 0, Interpolation::STEP, Easing::OUT_SINE},
+                                                    {5, 1}});
+    CHECK(jump.Sample(2) == 6 && jump.Sample(3) == 8 && jump.Sample(3.5) == 6);
+    CHECK(jump.Sample(4.9) == 0 && jump.Sample(5) == 1);
+    const AnimationTrack<glm::vec4> fade(
+        "Color", {{0, glm::vec4(1), Interpolation::LINEAR, Easing::OUT_CUBIC}, {1, glm::vec4(0)}});
+    CHECK(fade.Sample(.5) == glm::vec4(.125f));
+    const glm::vec3 axis{0, 0, 1};
+    const AnimationTrack<glm::quat> turn(
+        "Rotation", {{0, glm::quat(1, 0, 0, 0), Interpolation::LINEAR, Easing::IN_CUBIC},
+                     {1, -glm::angleAxis(2.f, axis)}});
+    CHECK(glm::dot(turn.Sample(.5), glm::angleAxis(.25f, axis)) > .99999f);
+}
+
 void AnimationSampling() {
     const AnimationTrack<glm::vec3> position("Body/Transform.Position",
                                              {{0.5, glm::vec3(0)}, {1.5, glm::vec3(10)}});
@@ -167,6 +197,14 @@ void ComponentReflection() {
     flecs::world world;
     world.import<RenderModule>();
     auto entity = world.entity().add<Transform>().add<SpriteRenderer>();
+
+    glm::vec2 pose{};
+    auto motion = world.cursor<glm::vec2>(&pose);
+    CHECK(motion.push() == 0);
+    CHECK(motion.member("y") == 0);
+    CHECK(motion.set_float(0.5) == 0);
+    CHECK(motion.pop() == 0);
+    CHECK(pose == glm::vec2(0.0f, 0.5f));
 
     auto transform = world.cursor<Transform>(&entity.get_mut<Transform>());
     CHECK(transform.push() == 0);
@@ -669,6 +707,7 @@ void ParticlePlayback() {
 int main() {
     ClippedSprite();
     ParticlePlayback();
+    AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
     PropertyAnimation();

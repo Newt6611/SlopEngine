@@ -15,6 +15,7 @@
 namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
+    ecs.component<glm::vec2>().member(&glm::vec2::x, "x").member(&glm::vec2::y, "y");
     ecs.component<glm::vec3>()
         .member(&glm::vec3::x, "x")
         .member(&glm::vec3::y, "y")

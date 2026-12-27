@@ -38,16 +38,14 @@ int main(int, char**) {
         const glm::vec4 mint{0.08f, 0.95f, 0.72f, 1};
         const glm::vec4 coral{1, 0.24f, 0.12f, 1};
         const slop::AnimationClip jump({
-            slop::AnimationTrack<float>("Body/Transform.Position.y", {{0, 0.6f},
-                                                                      {0.2, 0.4f},
-                                                                      {0.4, 2.4f},
-                                                                      {0.6, 3.5f},
-                                                                      {0.8, 3.8f},
-                                                                      {1.0, 3.5f},
-                                                                      {1.2, 2.4f},
-                                                                      {1.4, 0.4f},
-                                                                      {1.6, 0.6f},
-                                                                      {2, 0.6f}}),
+            slop::AnimationTrack<float>(
+                "Body/Transform.Position.y",
+                {{0, 0.6f},
+                 {0.2, 0.4f, slop::Interpolation::LINEAR, slop::Easing::OUT_QUAD},
+                 {0.8, 3.8f, slop::Interpolation::LINEAR, slop::Easing::IN_QUAD},
+                 {1.4, 0.4f},
+                 {1.6, 0.6f},
+                 {2, 0.6f}}),
             slop::AnimationTrack<glm::vec3>("Body/Transform.Scale", {{0, {1, 1, 1}},
                                                                      {0.2, {1.3f, 0.66f, 1}},
                                                                      {0.4, {0.85f, 1.2f, 1}},
