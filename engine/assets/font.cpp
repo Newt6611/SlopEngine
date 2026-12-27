@@ -27,14 +27,15 @@ bool IsCjk(char32_t c) {
 struct Font::Page {
     std::unique_ptr<Texture> Atlas;
     std::vector<unsigned char> Pixels;
+    int Size;
     int X = 0;
     int Y = 0;
     int RowHeight = 0;
     bool Dirty = false;
 };
 
-Font::Font(Device& device, const std::filesystem::path& path, int pixel_height)
-    : device_(device), face_(std::make_unique<stbtt_fontinfo>()) {
+Font::Font(Device& device, const std::filesystem::path& path, int pixel_height, FontOptions options)
+    : device_(device), face_(std::make_unique<stbtt_fontinfo>()), options_(options) {
     if (pixel_height <= 0 || pixel_height > atlas_size) {
         log::Fatal("Font pixel height must be between 1 and {}", atlas_size);
     }
@@ -66,6 +67,19 @@ void Font::AddFallback(Font& font) {
     if (&font != this && std::ranges::find(fallbacks_, &font) == fallbacks_.end()) {
         fallbacks_.push_back(&font);
     }
+}
+
+void Font::SetFallbacks(std::vector<Font*> fonts) {
+    if (fallbacks_ == fonts)
+        return;
+    for (auto* font : fonts)
+        if (!font || font == this || &font->device_ != &device_)
+            log::Fatal("Invalid fallback font");
+    fallbacks_ = std::move(fonts);
+    // A shared codepoint can have different glyphs in different locales.
+    std::erase_if(glyphs_, [&](const auto& entry) {
+        return entry.first != 0 && !stbtt_FindGlyphIndex(face_.get(), entry.first);
+    });
 }
 
 void Font::Prewarm(std::string_view text) {
@@ -101,7 +115,20 @@ Font::GlyphSource Font::ResolveGlyph(char32_t codepoint) const {
 float Font::GlyphAdvance(int index) const {
     int advance;
     stbtt_GetGlyphHMetrics(face_.get(), index, &advance, nullptr);
-    return advance * scale_;
+    const float pixels = advance * scale_;
+    return options_.PixelMetrics ? std::round(pixels) : pixels;
+}
+
+float Font::Kerning(char32_t left, char32_t right) const {
+    if (!options_.PixelMetrics || !left || !right)
+        return 0;
+    const auto a = ResolveGlyph(left);
+    const auto b = ResolveGlyph(right);
+    if (a.Fallback != b.Fallback || !a.Index || !b.Index)
+        return 0;
+    const auto* font = a.Fallback ? a.Fallback : this;
+    return std::trunc(stbtt_GetGlyphKernAdvance(font->face_.get(), a.Index, b.Index) *
+                      font->scale_);
 }
 
 glm::vec2 Font::MeasureText(std::string_view text, float scale, float max_width) const {
@@ -151,6 +178,7 @@ TextLine Font::NextLine(std::string_view& text, float scale, float max_width) co
             advance = (fallback ? fallback : this)->GlyphAdvance(index);
         }
 
+        advance += Kerning(previous, c);
         if (max_width > 0 && previous && (width + advance) * scale > max_width) {
             if (!candidate.Text.empty()) {
                 text.remove_prefix(candidate.Text.size());
@@ -186,9 +214,10 @@ const Glyph& Font::GetGlyph(char32_t codepoint) {
     }
     const auto [fallback, index] = ResolveGlyph(codepoint);
     if (fallback) {
-        // Share the atlas region and align the bitmap to the primary baseline.
+        // Pixel-sized CJK faces use their own ascent inside the same line box.
         auto glyph = fallback->GetGlyph(codepoint);
-        glyph.Offset.y += ascent_ - fallback->ascent_;
+        if (!options_.PixelMetrics)
+            glyph.Offset.y += ascent_ - fallback->ascent_;
         return glyphs_.emplace(codepoint, glyph).first->second;
     }
     if (index == 0 && codepoint != 0) {
@@ -209,19 +238,22 @@ Sprite Font::Rasterize(int index, int width, int height) {
         log::Fatal("Glyph {}x{} exceeds the font atlas size", width, height);
     }
     // Pack left to right. Never move cached glyphs: existing sprites borrow their UVs.
-    if (!pages_.empty() && pages_.back().X + width > atlas_size) {
+    if (!pages_.empty() && pages_.back().X + width > pages_.back().Size) {
         auto& page = pages_.back();
         page.X = 0;
         page.Y += page.RowHeight + 1;
         page.RowHeight = 0;
     }
-    if (pages_.empty() || pages_.back().Y + height > atlas_size) {
-        auto texture = device_.CreateTexture({.Width = atlas_size,
-                                              .Height = atlas_size,
+    if (pages_.empty() || width > pages_.back().Size ||
+        pages_.back().Y + height > pages_.back().Size) {
+        // Large animated titles often use just a few glyphs at each pixel height.
+        const unsigned size = pages_.empty() && std::max(width, height) <= 256 ? 256 : atlas_size;
+        auto texture = device_.CreateTexture({.Width = size,
+                                              .Height = size,
                                               .Format = TextureFormat::RGBA8_UNORM,
                                               .Usage = TextureUsageFlags::SAMPLED});
         pages_.push_back(
-            {std::move(texture), std::vector<unsigned char>(atlas_size * atlas_size * 4)});
+            {std::move(texture), std::vector<unsigned char>(size * size * 4), int(size)});
     }
     auto& page = pages_.back();
     std::vector<unsigned char> coverage(width * height);
@@ -230,9 +262,17 @@ Sprite Font::Rasterize(int index, int width, int height) {
     // Straight-alpha sprites use white RGB so the canvas tint supplies the text color.
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            const auto pixel = ((page.Y + y) * atlas_size + page.X + x) * 4;
+            const auto pixel = ((page.Y + y) * page.Size + page.X + x) * 4;
             page.Pixels[pixel] = page.Pixels[pixel + 1] = page.Pixels[pixel + 2] = 255;
-            page.Pixels[pixel + 3] = coverage[y * width + x];
+            auto alpha = coverage[y * width + x];
+            if (options_.LightOnDark) {
+                // Match an sRGB blend over a 20% gray panel on a linear target.
+                const float encoded = .2f + .8f * (alpha / 255.f);
+                const float linear = std::pow((encoded + .055f) / 1.055f, 2.4f);
+                alpha = static_cast<unsigned char>(
+                    std::round(255.f * (linear - .033105f) / (1.f - .033105f)));
+            }
+            page.Pixels[pixel + 3] = alpha;
         }
     }
     Sprite image(*page.Atlas, {static_cast<unsigned>(page.X), static_cast<unsigned>(page.Y),

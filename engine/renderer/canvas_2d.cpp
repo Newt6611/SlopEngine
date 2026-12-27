@@ -73,6 +73,7 @@ void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, g
         auto cursor = line.Text.data();
         auto remaining = line.Text.size();
         float pen = 0.0f;
+        char32_t previous = 0;
         while (remaining) {
             const auto codepoint = SDL_StepUTF8(&cursor, &remaining);
             if (!codepoint) {
@@ -81,6 +82,8 @@ void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, g
             if (codepoint == '\r') {
                 continue;
             }
+            pen += font.Kerning(previous, codepoint);
+            previous = codepoint;
             const auto& glyph = font.GetGlyph(codepoint);
             if (glyph.Image.Texture) {
                 const glm::vec2 origin{left + std::round(pen) * scale, position.y};

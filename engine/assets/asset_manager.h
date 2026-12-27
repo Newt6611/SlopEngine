@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -33,7 +34,8 @@ public:
     [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path);
     // The full-image sprite shares its texture with LoadTexture().
     [[nodiscard]] const Sprite& LoadSprite(const std::filesystem::path& path);
-    [[nodiscard]] Font& LoadFont(const std::filesystem::path& path, int pixel_height);
+    [[nodiscard]] Font& LoadFont(const std::filesystem::path& path, int pixel_height,
+                                 FontOptions options = {});
     // Call after preparing text and before rendering any new assets or glyphs.
     void UploadPending();
 
@@ -67,7 +69,7 @@ private:
     std::unordered_map<std::filesystem::path, Model> models_;
     std::unordered_map<std::filesystem::path, std::unique_ptr<Texture>> textures_;
     std::unordered_map<const Texture*, Sprite> sprites_;
-    std::map<std::pair<std::filesystem::path, int>, Font> fonts_;
+    std::map<std::tuple<std::filesystem::path, int, FontOptions>, Font> fonts_;
     std::vector<PendingModel> pending_models_;
     std::vector<PendingTexture> pending_textures_;
     std::unique_ptr<ShaderCompiler> compiler_;

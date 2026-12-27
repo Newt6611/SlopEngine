@@ -2,6 +2,7 @@
 
 #include "engine/assets/sprite.h"
 
+#include <compare>
 #include <filesystem>
 #include <memory>
 #include <string_view>
@@ -14,6 +15,13 @@ namespace slop {
 
 class Device;
 class UploadBatch;
+
+struct FontOptions {
+    bool PixelMetrics = false;
+    // Approximate display-space coverage for bright text over a dark sRGB background.
+    bool LightOnDark = false;
+    auto operator<=>(const FontOptions&) const = default;
+};
 
 struct Glyph {
     Sprite Image;
@@ -28,13 +36,15 @@ struct TextLine {
 
 class Font final {
 public:
-    Font(Device& device, const std::filesystem::path& path, int pixel_height);
+    Font(Device& device, const std::filesystem::path& path, int pixel_height,
+         FontOptions options = {});
     ~Font();
     Font(const Font&) = delete;
     Font& operator=(const Font&) = delete;
 
     // Borrow fonts in priority order. Each must outlive this font's use.
     void AddFallback(Font& font);
+    void SetFallbacks(std::vector<Font*> fonts);
     void Prewarm(std::string_view text);
     // Layout size includes trailing spaces and blank lines. No atlas updates.
     [[nodiscard]] glm::vec2 MeasureText(std::string_view text, float scale = 1.0f,
@@ -43,6 +53,7 @@ public:
     [[nodiscard]] TextLine NextLine(std::string_view& text, float scale, float max_width) const;
     [[nodiscard]] const Glyph& GetGlyph(char32_t codepoint);
     [[nodiscard]] float GetLineHeight() const { return line_height_; }
+    [[nodiscard]] float Kerning(char32_t left, char32_t right) const;
     void QueueUpload(UploadBatch& batch);
 
 private:
@@ -59,6 +70,7 @@ private:
     // stb keeps pointers into the original font bytes.
     std::vector<unsigned char> bytes_;
     std::unique_ptr<stbtt_fontinfo> face_;
+    FontOptions options_;
     float scale_;
     float ascent_;
     float line_height_;

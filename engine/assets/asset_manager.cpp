@@ -58,9 +58,11 @@ const Sprite& AssetManager::LoadSprite(const std::filesystem::path& path) {
     return sprites_.try_emplace(&texture, texture).first->second;
 }
 
-Font& AssetManager::LoadFont(const std::filesystem::path& path, int pixel_height) {
+Font& AssetManager::LoadFont(const std::filesystem::path& path, int pixel_height,
+                             FontOptions options) {
     const auto file = (base_path_ / path).lexically_normal();
-    return fonts_.try_emplace(std::pair{file, pixel_height}, device_, file, pixel_height)
+    return fonts_
+        .try_emplace(std::tuple{file, pixel_height, options}, device_, file, pixel_height, options)
         .first->second;
 }
 
