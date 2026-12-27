@@ -19,16 +19,17 @@ SDLRenderPass::SDLRenderPass(SDLDevice& device, SDL_GPUCommandBuffer* command_bu
                              const SDL_GPUColorTargetInfo* color_target,
                              std::optional<TextureFormat> color_format,
                              const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
-                             float aspect_ratio)
+                             RenderStats& stats, float aspect_ratio)
     : device_(device), pass_(SDL_BeginGPURenderPass(command_buffer, color_target,
                                                     color_target ? 1u : 0u, depth_target)),
-      pass_active_(pass_active), aspect_ratio_(aspect_ratio),
+      pass_active_(pass_active), stats_(stats), aspect_ratio_(aspect_ratio),
       color_texture_(color_target ? color_target->texture : nullptr), color_format_(color_format),
       depth_texture_(depth_target ? depth_target->texture : nullptr) {
     if (!pass_) {
         log::Fatal("Render pass creation failed: {}", SDL_GetError());
     }
     pass_active_ = true;
+    ++stats_.RenderPasses;
 }
 
 SDLRenderPass::~SDLRenderPass() {
@@ -99,6 +100,8 @@ void SDLRenderPass::Draw(std::uint32_t vertex_count) {
         return;
     }
     SDL_DrawGPUPrimitives(pass_, vertex_count, 1, 0, 0);
+    ++stats_.DrawCalls;
+    stats_.Triangles += vertex_count / 3;
 }
 
 void SDLRenderPass::DrawIndexed(std::uint32_t index_count, std::uint32_t first_index,
@@ -121,6 +124,9 @@ void SDLRenderPass::DrawIndexed(std::uint32_t index_count, std::uint32_t first_i
     }
     SDL_DrawGPUIndexedPrimitives(pass_, index_count, instance_count, first_index,
                                  static_cast<Sint32>(vertex_offset), 0);
+    ++stats_.DrawCalls;
+    ++stats_.IndexedDrawCalls;
+    stats_.Triangles += static_cast<std::uint64_t>(index_count / 3) * instance_count;
 }
 
 } // namespace slop

@@ -48,6 +48,7 @@ void Renderer::RenderInternal(const RenderScene& scene, const Camera& camera, bo
         }
     }
     commands->Submit();
+    last_frame_stats_ = commands->GetRenderStats();
 }
 
 } // namespace slop

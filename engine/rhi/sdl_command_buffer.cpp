@@ -136,7 +136,7 @@ SDLCommandBuffer::BeginRenderPass(std::optional<ColorAttachment> color,
 
     return std::make_unique<SDLRenderPass>(device_, command_buffer_, color ? &target : nullptr,
                                            color_format, depth ? &depth_target : nullptr,
-                                           pass_active_,
+                                           pass_active_, stats_,
                                            static_cast<float>(pass_size.Width) / pass_size.Height);
 }
 

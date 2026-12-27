@@ -27,6 +27,11 @@ public:
     virtual void PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) = 0;
     virtual void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) = 0;
     virtual void Submit() = 0;
+
+    [[nodiscard]] RenderStats GetRenderStats() const { return stats_; }
+
+protected:
+    RenderStats stats_{};
 };
 
 } // namespace slop

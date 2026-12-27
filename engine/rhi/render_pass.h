@@ -41,6 +41,13 @@ struct DepthAttachment {
     float ClearDepth = 1.0f;
 };
 
+struct RenderStats {
+    std::uint32_t RenderPasses = 0;
+    std::uint32_t DrawCalls = 0;
+    std::uint32_t IndexedDrawCalls = 0; // Included in DrawCalls.
+    std::uint64_t Triangles = 0;        // Submitted triangle lists, including instances.
+};
+
 class RenderPass {
 public:
     virtual ~RenderPass() = default;

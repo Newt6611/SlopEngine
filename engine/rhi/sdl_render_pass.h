@@ -21,7 +21,7 @@ public:
                   const SDL_GPUColorTargetInfo* color_target,
                   std::optional<TextureFormat> color_format,
                   const SDL_GPUDepthStencilTargetInfo* depth_target, bool& pass_active,
-                  float aspect_ratio);
+                  RenderStats& stats, float aspect_ratio);
 
     ~SDLRenderPass() override;
 
@@ -42,6 +42,7 @@ private:
     SDLDevice& device_;
     SDL_GPURenderPass* pass_;
     bool& pass_active_;
+    RenderStats& stats_;
     float aspect_ratio_;
     SDL_GPUTexture* color_texture_;
     std::optional<TextureFormat> color_format_;
