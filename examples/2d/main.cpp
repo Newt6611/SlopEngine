@@ -46,6 +46,9 @@ public:
         constexpr slop::ShaderResources resources{.UniformBuffers = 1, .Samplers = 1};
         const auto& grayscale =
             context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT, resources);
+        const auto& bright =
+            context.Assets.LoadShader("bright_pass", slop::ShaderStage::FRAGMENT, resources);
+        bright_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, bright, {});
         const auto& blur =
             context.Assets.LoadShader("blur", slop::ShaderStage::FRAGMENT, resources);
         grayscale_ =
@@ -83,6 +86,14 @@ public:
             return;
         }
 
+        if (!input_.GetKeyDown(slop::Key::E)) {
+            // The scene is SDR, so the threshold is in the linear [0, 1] range.
+            const BrightUniform bright{0.5f, encode_srgb};
+            DrawFullscreen(frame.Commands, *bright_, *target_, nullptr,
+                           std::as_bytes(std::span{&bright, 1}));
+            return;
+        }
+
         const BlurUniform horizontal{1.0f / width, 0.0f, 0};
         DrawFullscreen(frame.Commands, *horizontal_, *target_, intermediate_.get(),
                        std::as_bytes(std::span{&horizontal, 1}));
@@ -92,6 +103,11 @@ public:
     }
 
 private:
+    struct BrightUniform {
+        float Threshold;
+        std::uint32_t EncodeSRGB;
+    };
+
     struct BlurUniform {
         float StepX;
         float StepY;
@@ -116,6 +132,7 @@ private:
     slop::SpritePass scene_pass_;
     std::unique_ptr<slop::Texture> target_;
     std::unique_ptr<slop::Texture> intermediate_;
+    std::unique_ptr<slop::GraphicsPipeline> bright_;
     std::unique_ptr<slop::GraphicsPipeline> grayscale_;
     std::unique_ptr<slop::GraphicsPipeline> horizontal_;
     std::unique_ptr<slop::GraphicsPipeline> vertical_;
@@ -139,7 +156,7 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .Title = "Slop Engine | Gaussian blur | Hold Q for grayscale",
+            .Title = "Slop Engine | Bright pass | Hold Q for grayscale or E for blur",
             .Width = 1280,
             .Height = 720,
             .Resizable = true,

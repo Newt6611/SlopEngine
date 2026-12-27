@@ -8,6 +8,7 @@ add_custom_target(example_2d_assets
         "$<TARGET_FILE_DIR:example_2d>/textures"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:example_2d>/shaders"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/bright_pass.slang"
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/grayscale.slang"
         "$<TARGET_FILE_DIR:example_2d>/shaders"
     VERBATIM
