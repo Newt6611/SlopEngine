@@ -66,6 +66,8 @@ add_library(engine STATIC
     renderer/text_align.h
     renderer/canvas_2d.h
     renderer/canvas_2d.cpp
+    renderer/particle_system_2d.h
+    renderer/particle_system_2d.cpp
     renderer/canvas_renderer.h
     renderer/canvas_renderer.cpp
     renderer/post_process_2d.h

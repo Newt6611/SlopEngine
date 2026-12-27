@@ -11,6 +11,8 @@
 #include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
+#include "engine/renderer/canvas_2d.h"
+#include "engine/renderer/particle_system_2d.h"
 
 #include <cmath>
 #include <cstdio>
@@ -456,9 +458,31 @@ void RecycledSystemIds() {
     slop::RunFrame(world, 0.5f);
     CHECK(trace == "ABC");
 }
+void ParticlePlayback() {
+    Canvas2D canvas({100, 100});
+    ParticleSystem2D particles;
+    const auto draw = [&](float time) {
+        canvas.Begin({100, 100});
+        particles.Draw(canvas, time);
+        return canvas.GetScene().SpriteItems.size();
+    };
+    particles.Emit(3, .25f, .5f,
+                   [](int i, float age) { return ParticleFrame2D{.Size = {float(i), 1 + age}}; });
+    CHECK(draw(0) == 0);
+    CHECK(draw(.25f) == 2);
+    CHECK(draw(.5f) == 2);
+    CHECK(canvas.GetScene().SpriteItems[0].Size.y == 1.5f);
+    CHECK(draw(.5f) == 2);
+    particles.Emit(1, .75f, 1.f, [](int, float) { return ParticleFrame2D{.Size = {2, 2}}; });
+    CHECK(draw(.75f) == 1);
+    particles.Clear();
+    CHECK(draw(0) == 0);
+    CHECK(draw(1) == 0);
+}
 } // namespace
 
 int main() {
+    ParticlePlayback();
     ComponentsAndQueries();
     TagsAndSceneEntities();
     Hierarchy();
