@@ -1,5 +1,6 @@
 #include "engine/assets/animation_clip.h"
 #include "engine/assets/sprite_animation_clip.h"
+#include "engine/components/animation_player.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
@@ -70,6 +71,95 @@ void AnimationSampling() {
         AnimationTrack<float>("Value", {{0.0, 1.0f}, {0.0, 2.0f}});
         CHECK(false);
     } catch (const log::FatalError&) {
+    }
+}
+
+void AnimationPlayback() {
+    const AnimationClip jump(
+        {AnimationTrack<float>("Transform.Position.y", {{0.0, 0.0f}, {0.5, 10.0f}, {1.0, 0.0f}})});
+    const AnimationClip idle({AnimationTrack<float>("Transform.Position.y", {{0.0, 0.0f}})});
+    AnimationLibrary library;
+    library.AddClip("Jump", jump);
+    library.AddClip("Idle", idle);
+
+    flecs::world world;
+    auto first = world.entity().emplace<AnimationPlayer>(library);
+    auto second = world.entity().emplace<AnimationPlayer>(library);
+    auto& a = first.get_mut<AnimationPlayer>();
+    auto& b = second.get_mut<AnimationPlayer>();
+    CHECK(!a.IsPlaying() && !a.GetCurrentClip());
+    a.Play("Jump");
+    b.Play("Jump", true);
+    CHECK(a.GetCurrentClip() == &jump && b.GetCurrentClip() == &jump);
+    a.SetSpeed(2.0f);
+    a.Advance(0.25);
+    b.Advance(2.25);
+    CHECK(a.GetTime() == 0.5 && b.GetTime() == 0.25);
+    a.Pause();
+    a.Advance(1.0);
+    CHECK(a.GetTime() == 0.5);
+    a.Seek(0.75);
+    CHECK(!a.IsPlaying() && a.GetTime() == 0.75);
+    a.Resume();
+    a.Advance(0.25);
+    CHECK(!a.IsPlaying() && a.GetTime() == 1.0);
+    a.Play("Jump");
+    CHECK(a.IsPlaying() && a.GetTime() == 0.0);
+    b.Seek(-1.0);
+    CHECK(b.GetTime() == 0.0);
+    b.Seek(2.0);
+    CHECK(b.GetTime() == 1.0);
+    b.Stop();
+    b.Resume();
+    CHECK(!b.IsPlaying() && b.GetTime() == 0.0);
+    b.Play("Idle", true);
+    b.Advance(0.1);
+    CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
+}
+
+void PropertyAnimation() {
+    const AnimationClip jump({
+        AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}}),
+        AnimationTrack<glm::vec3>("Body/Transform.Position", {{0, {0, 0, 0}}, {1, {0, 8, 0}}}),
+        AnimationTrack<glm::vec4>("Body/Icon/SpriteRenderer.Color",
+                                  {{0, glm::vec4(1)}, {1, glm::vec4(0)}}),
+    });
+    const AnimationClip invalid({AnimationTrack<float>("Transform.Scale", {{0, 2}})});
+    AnimationLibrary library;
+    library.AddClip("Jump", jump);
+    library.AddClip("Invalid", invalid);
+
+    flecs::world world;
+    world.import<AnimationModule>();
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    auto root = world.entity().add<Transform>().emplace<AnimationPlayer>(library);
+    auto body = AddChild(root).set_name("Body").add<Transform>();
+    auto icon = AddChild(body).set_name("Icon").add<Transform>().add<SpriteRenderer>();
+    auto& player = root.get_mut<AnimationPlayer>();
+    player.Play("Jump");
+    RunFrame(world, 0.25f);
+    CHECK(scene.SpriteItems.size() == 1);
+    CHECK(scene.SpriteItems.front().ModelToWorld[3] == glm::vec4(1, 2, 0, 1));
+    CHECK(scene.SpriteItems.front().Color == glm::vec4(0.75f));
+
+    icon.emplace<Health>(10);
+    player.Pause();
+    player.Seek(0.75);
+    RunFrame(world, 0.25f);
+    CHECK(icon.get<SpriteRenderer>().Color == glm::vec4(0.25f));
+    player.Resume();
+    RunFrame(world, 0.25f);
+    CHECK(!player.IsPlaying());
+    CHECK(body.get<Transform>().Position.y == 8.0f);
+    player.Stop();
+    RunFrame(world, 0);
+    CHECK(body.get<Transform>().Position.y == 0.0f);
+    player.Play("Invalid");
+    try {
+        RunFrame(world, 0);
+        CHECK(false);
+    } catch (const log::FatalError&) {
+        CHECK(root.get<Transform>().Scale == glm::vec3(1));
     }
 }
 
@@ -580,6 +670,8 @@ int main() {
     ClippedSprite();
     ParticlePlayback();
     AnimationSampling();
+    AnimationPlayback();
+    PropertyAnimation();
     ComponentReflection();
     ComponentsAndQueries();
     TagsAndSceneEntities();

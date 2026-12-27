@@ -3,6 +3,7 @@
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/pipeline.h"
+#include "engine/systems/animation_system.h"
 #include "engine/systems/fly_camera_system.h"
 #include "engine/systems/localization_system.h"
 #include "engine/systems/sprite_animation_system.h"
@@ -64,6 +65,7 @@ CameraModule::CameraModule(flecs::world& ecs) {
 AnimationModule::AnimationModule(flecs::world& ecs) {
     ecs.import<CoreModule>();
     SpriteAnimationSystem::Register(ecs);
+    AnimationSystem::Register(ecs);
 }
 
 RenderModule::RenderModule(flecs::world& ecs) {

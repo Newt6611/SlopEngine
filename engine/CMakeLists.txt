@@ -3,6 +3,8 @@ add_library(engine STATIC
     app/app.cpp
     assets/animation_clip.h
     assets/animation_clip.cpp
+    assets/animation_library.h
+    assets/animation_library.cpp
     assets/sprite_animation_clip.h
     assets/sprite_animation_clip.cpp
     assets/sprite_animation_library.h
@@ -36,6 +38,8 @@ add_library(engine STATIC
     localization/localization.cpp
     components/stack_layout.h
     components/ui_image.h
+    components/animation_player.h
+    components/animation_player.cpp
     components/sprite_animator.h
     components/sprite_animator.cpp
     components/transform.h
@@ -43,6 +47,8 @@ add_library(engine STATIC
     components/light.h
     components/mesh_renderer.h
     components/sprite_renderer.h
+    systems/animation_system.h
+    systems/animation_system.cpp
     systems/sprite_animation_system.h
     systems/sprite_animation_system.cpp
     systems/transform_system.h

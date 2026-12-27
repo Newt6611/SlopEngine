@@ -94,6 +94,17 @@ slop_configure_game(my_game sprite.slang)
 Pass `-Dslop_path=/path/to/slop` when configuring to use a different checkout.
 The examples are available only when building Slop directly.
 
+## Property animation example
+
+Three characters share one [jump clip](examples/animation/main.cpp) at 0.5×, 1× and 1.5× speed.
+The clip moves, rotates, scales and recolors each body while its shadow shrinks and fades.
+Left-click to pause or resume all three players.
+
+```sh
+cmake --build build --target animation_example
+./build/examples/animation/animation_example
+```
+
 ## 2D particle example
 
 Move the mouse to leave a trail of gold sparks. Left-click to set off a
