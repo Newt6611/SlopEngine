@@ -17,8 +17,8 @@ SDLTexture::SDLTexture(SDLDevice& device, TextureDesc desc) : device_(device), d
     SDL_GPUTextureCreateInfo info{};
     info.format = ToSDLTextureFormat(desc.Format);
     info.type = SDL_GPU_TEXTURETYPE_2D;
-    const auto target = IsRGBA8(desc.Format) ? TextureUsageFlags::COLOR_TARGET
-                                             : TextureUsageFlags::DEPTH_STENCIL_TARGET;
+    const auto target = IsColorFormat(desc.Format) ? TextureUsageFlags::COLOR_TARGET
+                                                   : TextureUsageFlags::DEPTH_STENCIL_TARGET;
     const auto allowed = target | TextureUsageFlags::SAMPLED;
     if (desc.Usage == TextureUsageFlags::NONE || (desc.Usage & allowed) != desc.Usage) {
         log::Fatal("Incompatible texture format and usage");

@@ -73,7 +73,7 @@ SDLGraphicsPipeline::SDLGraphicsPipeline(SDLDevice& device, const SDLSwapchain* 
 
     SDL_GPUColorTargetDescription target{};
     if (state.ColorFormat) {
-        if (swapchain || !IsRGBA8(*state.ColorFormat)) {
+        if (swapchain || !IsColorFormat(*state.ColorFormat)) {
             log::Fatal("Offscreen color requires an RGBA format and no swapchain");
         }
         target.format = ToSDLTextureFormat(*state.ColorFormat);

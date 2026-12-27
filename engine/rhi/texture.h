@@ -4,10 +4,14 @@
 
 namespace slop {
 
-enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM, RGBA8_SRGB };
+enum class TextureFormat { DEPTH16_UNORM, RGBA8_UNORM, RGBA8_SRGB, RGBA16_FLOAT };
 
 [[nodiscard]] constexpr bool IsRGBA8(TextureFormat format) {
     return format == TextureFormat::RGBA8_UNORM || format == TextureFormat::RGBA8_SRGB;
+}
+
+[[nodiscard]] constexpr bool IsColorFormat(TextureFormat format) {
+    return IsRGBA8(format) || format == TextureFormat::RGBA16_FLOAT;
 }
 
 using TextureUsage = std::uint32_t;

@@ -29,8 +29,11 @@
 #include <glm/common.hpp>
 #include <glm/gtc/color_space.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <exception>
+#include <initializer_list>
 #include <memory>
 #include <span>
 
@@ -48,20 +51,34 @@ public:
             context.Assets.LoadShader("grayscale", slop::ShaderStage::FRAGMENT, resources);
         const auto& bright =
             context.Assets.LoadShader("bright_pass", slop::ShaderStage::FRAGMENT, resources);
-        bright_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, bright, {});
+        const auto& composite = context.Assets.LoadShader("bloom", slop::ShaderStage::FRAGMENT,
+                                                          {.UniformBuffers = 1, .Samplers = 2});
         const auto& blur =
             context.Assets.LoadShader("blur", slop::ShaderStage::FRAGMENT, resources);
         grayscale_ =
             context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, grayscale, {});
-        // The first blur pass writes to an sRGB texture. The second writes to the window.
-        horizontal_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, blur, {},
-                                                            {.ColorFormat = format});
-        vertical_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, blur, {});
+        bright_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, bright, {},
+                                                        {.ColorFormat = format});
+        blur_ = context.Device.CreateGraphicsPipeline(nullptr, vertex, blur, {},
+                                                      {.ColorFormat = format});
+        composite_ =
+            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, composite, {});
+        bright_preview_ =
+            context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, bright, {});
+        blur_preview_ = context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, blur, {});
         sampler_ = context.Device.CreateSampler({});
     }
 
     void Render(slop::RenderContext& context, slop::RenderFrame& frame,
                 const slop::RenderScene& scene, const slop::Camera& camera) override {
+        const int step = input_.GetKeyPressed(slop::Key::W) - input_.GetKeyPressed(slop::Key::S);
+        const int stops =
+            input_.GetKeyPressed(slop::Key::ENTER) ? 0 : std::clamp(exposure_stops_ + step, -4, 4);
+        if (stops != exposure_stops_) {
+            exposure_stops_ = stops;
+            slop::log::Info("Exposure {:+} EV", exposure_stops_);
+        }
+
         const auto [width, height] = frame.Size;
         if (!target_ || target_->GetWidth() != width || target_->GetHeight() != height) {
             const slop::TextureDesc desc{
@@ -71,6 +88,7 @@ public:
                 .Usage = slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
             };
             target_ = context.Device.CreateTexture(desc);
+            highlights_ = context.Device.CreateTexture(desc);
             intermediate_ = context.Device.CreateTexture(desc);
         }
 
@@ -80,29 +98,52 @@ public:
             {.Texture = target_.get(), .ClearColor = {clear.r, clear.g, clear.b, 1}});
 
         const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
+        const slop::TextureBinding original{*target_, *sampler_};
         if (input_.GetKeyDown(slop::Key::Q)) {
-            DrawFullscreen(frame.Commands, *grayscale_, *target_, nullptr,
-                           std::as_bytes(std::span{&encode_srgb, 1}));
+            DrawFullscreen(frame.Commands, *grayscale_, {original}, nullptr, encode_srgb);
             return;
         }
 
-        if (!input_.GetKeyDown(slop::Key::E)) {
-            // The scene is SDR, so the threshold is in the linear [0, 1] range.
-            const BrightUniform bright{0.5f, encode_srgb};
-            DrawFullscreen(frame.Commands, *bright_, *target_, nullptr,
-                           std::as_bytes(std::span{&bright, 1}));
+        // Only light brighter than SDR white contributes to bloom.
+        constexpr float threshold = 1.0f;
+        if (input_.GetKeyDown(slop::Key::R)) {
+            DrawFullscreen(frame.Commands, *bright_preview_, {original}, nullptr,
+                           BrightUniform{threshold, encode_srgb});
             return;
         }
 
-        const BlurUniform horizontal{1.0f / width, 0.0f, 0};
-        DrawFullscreen(frame.Commands, *horizontal_, *target_, intermediate_.get(),
-                       std::as_bytes(std::span{&horizontal, 1}));
-        const BlurUniform vertical{0.0f, 1.0f / height, encode_srgb};
-        DrawFullscreen(frame.Commands, *vertical_, *intermediate_, nullptr,
-                       std::as_bytes(std::span{&vertical, 1}));
+        const bool preview_blur = input_.GetKeyDown(slop::Key::E);
+        const slop::TextureBinding highlights{*highlights_, *sampler_};
+        if (!preview_blur) {
+            DrawFullscreen(frame.Commands, *bright_, {original}, highlights_.get(),
+                           BrightUniform{threshold, 0});
+        }
+
+        DrawFullscreen(frame.Commands, *blur_, {preview_blur ? original : highlights},
+                       intermediate_.get(), BlurUniform{1.0f / width, 0.0f, 0});
+        const slop::TextureBinding horizontal{*intermediate_, *sampler_};
+        if (preview_blur) {
+            DrawFullscreen(frame.Commands, *blur_preview_, {horizontal}, nullptr,
+                           BlurUniform{0.0f, 1.0f / height, encode_srgb});
+            return;
+        }
+
+        // Horizontal blur has consumed the sharp highlights, so reuse their texture.
+        DrawFullscreen(frame.Commands, *blur_, {horizontal}, highlights_.get(),
+                       BlurUniform{0.0f, 1.0f / height, 0});
+        DrawFullscreen(frame.Commands, *composite_, {original, highlights}, nullptr,
+                       BloomUniform{0.8f, encode_srgb, !input_.GetKeyDown(slop::Key::L),
+                                    std::exp2(static_cast<float>(exposure_stops_))});
     }
 
 private:
+    struct BloomUniform {
+        float Strength;
+        std::uint32_t EncodeSRGB;
+        std::uint32_t ToneMap;
+        float Exposure;
+    };
+
     struct BrightUniform {
         float Threshold;
         std::uint32_t EncodeSRGB;
@@ -116,26 +157,29 @@ private:
     };
 
     void DrawFullscreen(slop::CommandBuffer& commands, const slop::GraphicsPipeline& pipeline,
-                        const slop::Texture& source, const slop::Texture* destination,
-                        std::span<const std::byte> uniforms) const {
+                        std::initializer_list<slop::TextureBinding> sources,
+                        const slop::Texture* destination, const auto& uniforms) const {
         auto pass = commands.BeginRenderPass(
             slop::ColorAttachment{.Texture = destination, .LoadOp = slop::LoadOp::DONT_CARE});
         pass->BindGraphicsPipeline(pipeline);
-        const slop::TextureBinding binding{source, *sampler_};
-        pass->BindFragmentSamplers(0, std::span{&binding, 1});
-        commands.PushFragmentUniformData(0, uniforms);
+        pass->BindFragmentSamplers(0, sources);
+        commands.PushFragmentUniformData(0, std::as_bytes(std::span{&uniforms, 1}));
         pass->Draw(3);
     }
 
     const slop::Input& input_;
-    static constexpr auto format = slop::TextureFormat::RGBA8_SRGB;
+    int exposure_stops_ = 0;
+    static constexpr auto format = slop::TextureFormat::RGBA16_FLOAT;
     slop::SpritePass scene_pass_;
     std::unique_ptr<slop::Texture> target_;
+    std::unique_ptr<slop::Texture> highlights_;
     std::unique_ptr<slop::Texture> intermediate_;
     std::unique_ptr<slop::GraphicsPipeline> bright_;
     std::unique_ptr<slop::GraphicsPipeline> grayscale_;
-    std::unique_ptr<slop::GraphicsPipeline> horizontal_;
-    std::unique_ptr<slop::GraphicsPipeline> vertical_;
+    std::unique_ptr<slop::GraphicsPipeline> blur_;
+    std::unique_ptr<slop::GraphicsPipeline> composite_;
+    std::unique_ptr<slop::GraphicsPipeline> bright_preview_;
+    std::unique_ptr<slop::GraphicsPipeline> blur_preview_;
     std::unique_ptr<slop::Sampler> sampler_;
 };
 
@@ -156,7 +200,8 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 int main(int, char**) {
     try {
         slop::SDLWindow window({
-            .Title = "Slop Engine | Bright pass | Hold Q for grayscale or E for blur",
+            .Title = "HDR Bloom | W/S exposure, Enter reset | Hold L bypass tone mapping, "
+                     "Q grayscale, E blur, R highlights",
             .Width = 1280,
             .Height = 720,
             .Resizable = true,
@@ -215,6 +260,8 @@ int main(int, char**) {
         };
         add_chest(2.5f, 0.5f);
         auto middle_chest = add_chest(5.0f, 1.0f);
+        // Boost linear RGB only. The two neighboring chests stay at normal brightness.
+        middle_chest.get_mut<slop::SpriteRenderer>().Color = {3.0f, 3.0f, 3.0f, 1.0f};
         add_chest(7.5f, 2.0f);
 
         auto camera = world.entity();
