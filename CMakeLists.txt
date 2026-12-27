@@ -108,7 +108,7 @@ if(PROJECT_IS_TOP_LEVEL)
         add_test(NAME slop.ecs COMMAND slop_ecs_tests)
     endif()
 
-    add_subdirectory(sandbox)
+    add_subdirectory(examples/sandbox)
     add_subdirectory(examples/2d)
     add_subdirectory(examples/ui)
 endif()

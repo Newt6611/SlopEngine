@@ -72,11 +72,11 @@ Run these commands from the project root.
 ```sh
 cmake -S . -B build
 cmake --build build
-./build/sandbox/sandbox
+./build/examples/sandbox/sandbox
 ```
 
 With Visual Studio's default multi-configuration generator, run
-`build\sandbox\Debug\sandbox.exe` after building.
+`build\examples\sandbox\Debug\sandbox.exe` after building.
 
 ## Using a local checkout
 
@@ -92,7 +92,7 @@ slop_configure_game(my_game sprite.slang)
 ```
 
 Pass `-Dslop_path=/path/to/slop` when configuring to use a different checkout.
-The sandbox and examples are available only when building Slop directly.
+The examples are available only when building Slop directly.
 
 ## UI example
 
@@ -954,7 +954,7 @@ Blinn-Phong specular lighting. The highlight peaks where the world normal
 aligns with the halfway vector between the light and view directions.
 Fragment slot 0 holds the camera position, one directional light and two
 arrays of local lights. Edit the `PointLight` and `SpotLight` components in
-`sandbox/main.cpp` to change the scene. The sample starts with a blue
+`examples/sandbox/main.cpp` to change the scene. The sample starts with a blue
 and an orange point light and a white spotlight. The flashlight entity
 follows the camera. Hold the right mouse button and turn to sweep its
 beam across the model. With a `Transform`, light positions are local offsets
