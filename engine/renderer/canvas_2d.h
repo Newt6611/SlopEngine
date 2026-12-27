@@ -32,7 +32,7 @@ public:
                   glm::vec4 color = glm::vec4{1.0f}, float scale = 1.0f,
                   TextAlign align = TextAlign::LEFT, float max_width = 0.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
-                    glm::vec4 tint = glm::vec4{1.0f});
+                    glm::vec4 tint = glm::vec4{1.0f}, float rotation_radians = 0.0f);
     void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);

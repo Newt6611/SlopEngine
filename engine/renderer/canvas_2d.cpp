@@ -94,13 +94,17 @@ void Canvas2D::DrawText(Font& font, std::string_view text, glm::vec2 position, g
     }
 }
 
-void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
-                          glm::vec4 tint) {
+void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size, glm::vec4 tint,
+                          float rotation_radians) {
     if (size.x <= 0 || size.y <= 0) {
         return;
     }
+    auto transform = At(position + size * 0.5f);
+    // Canvas coordinates grow downwards, so positive angles rotate clockwise.
+    if (rotation_radians != 0)
+        transform = glm::rotate(transform, -rotation_radians, glm::vec3{0, 0, 1});
     scene_.SpriteItems.push_back(
-        {At(position + size * 0.5f), size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
+        {transform, size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
 }
 
 void Canvas2D::DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect) {
