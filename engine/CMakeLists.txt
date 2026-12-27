@@ -1,6 +1,8 @@
 add_library(engine STATIC
     app/app.h
     app/app.cpp
+    assets/animation_clip.h
+    assets/animation_clip.cpp
     assets/sprite_animation_clip.h
     assets/sprite_animation_clip.cpp
     assets/sprite_animation_library.h

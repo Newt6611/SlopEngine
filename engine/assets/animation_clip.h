@@ -1,0 +1,47 @@
+#pragma once
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace slop {
+
+enum class Interpolation { STEP, LINEAR };
+
+template <typename T> struct Keyframe {
+    double Time; // Seconds from the start of the clip.
+    T Value;
+    // Controls the segment from this key to the next.
+    Interpolation Mode = Interpolation::LINEAR;
+};
+
+template <typename T> class AnimationTrack {
+public:
+    AnimationTrack(std::string path, std::vector<Keyframe<T>> keys);
+
+    [[nodiscard]] const std::string& GetPath() const { return path_; }
+    [[nodiscard]] double GetDuration() const { return keys_.back().Time; }
+    [[nodiscard]] T Sample(double time) const;
+
+private:
+    std::string path_; // Relative to the player, e.g. "Body/Transform.Position".
+    std::vector<Keyframe<T>> keys_;
+};
+
+struct AnimationClip {
+    using Track =
+        std::variant<AnimationTrack<float>, AnimationTrack<glm::vec2>, AnimationTrack<glm::vec3>,
+                     AnimationTrack<glm::vec4>, AnimationTrack<glm::quat>>;
+
+    explicit AnimationClip(std::vector<Track> tracks);
+
+    const std::vector<Track> Tracks;
+    const double Duration;
+};
+
+} // namespace slop

@@ -1,3 +1,4 @@
+#include "engine/assets/animation_clip.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
@@ -36,6 +37,41 @@ using namespace slop;
 struct Health {
     int Value;
 };
+
+void AnimationSampling() {
+    const AnimationTrack<glm::vec3> position("Body/Transform.Position",
+                                             {{0.5, glm::vec3(0)}, {1.5, glm::vec3(10)}});
+    const AnimationTrack<glm::vec4> color("SpriteRenderer.Color",
+                                          {{0.0, glm::vec4(1)}, {1.0, glm::vec4(0)}});
+    const AnimationClip clip({position, color});
+    CHECK(clip.Duration == 1.5);
+    CHECK(std::get<AnimationTrack<glm::vec3>>(clip.Tracks.front()).GetPath() ==
+          "Body/Transform.Position");
+    CHECK(position.Sample(0.0) == glm::vec3(0));
+    CHECK(position.Sample(1.0) == glm::vec3(5));
+    CHECK(color.Sample(0.25).a == 0.75f);
+    CHECK(color.Sample(clip.Duration) == glm::vec4(0));
+
+    const AnimationTrack<float> opacity(
+        "SpriteRenderer.Color.w", {{0.0, 0.0f, Interpolation::STEP}, {0.5, 1.0f}, {1.0, 0.0f}});
+    CHECK(opacity.Sample(0.49) == 0.0f);
+    CHECK(opacity.Sample(0.5) == 1.0f);
+    CHECK(opacity.Sample(0.75) == 0.5f);
+
+    const glm::vec3 axis(0, 0, 1);
+    const AnimationTrack<glm::quat> rotation(
+        "Transform.Rotation", {{0.0, glm::quat(1, 0, 0, 0)}, {1.0, -glm::angleAxis(2.0f, axis)}});
+    CHECK(glm::dot(rotation.Sample(0.25), glm::angleAxis(0.5f, axis)) > 0.99999f);
+
+    const AnimationTrack<glm::vec2> pivot("SpriteRenderer.Pivot", {{0.0, glm::vec2(0.5f)}});
+    CHECK(pivot.Sample(1.0) == glm::vec2(0.5f));
+
+    try {
+        AnimationTrack<float>("Value", {{0.0, 1.0f}, {0.0, 2.0f}});
+        CHECK(false);
+    } catch (const log::FatalError&) {
+    }
+}
 
 void ComponentReflection() {
     flecs::world world;
@@ -543,6 +579,7 @@ void ParticlePlayback() {
 int main() {
     ClippedSprite();
     ParticlePlayback();
+    AnimationSampling();
     ComponentReflection();
     ComponentsAndQueries();
     TagsAndSceneEntities();
