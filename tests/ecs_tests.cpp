@@ -458,6 +458,30 @@ void RecycledSystemIds() {
     slop::RunFrame(world, 0.5f);
     CHECK(trace == "ABC");
 }
+
+void ClippedSprite() {
+    Canvas2D canvas({100, 100});
+    canvas.Begin({200, 200});
+    Sprite sprite;
+    sprite.UVMin = {.25f, .5f};
+    sprite.UVMax = {.75f, 1.f};
+    const auto& items = canvas.GetScene().SpriteItems;
+    canvas.DrawSpriteClipped(sprite, {10, 20}, {40, 20}, {20, 0}, {60, 30});
+    CHECK(items.size() == 1);
+    CHECK(items[0].Size == glm::vec2(30, 10));
+    CHECK(items[0].ModelToWorld[3] == glm::vec4(35, -25, 0, 1));
+    CHECK(items[0].UVMin == glm::vec2(.375f, .5f));
+    CHECK(items[0].UVMax == glm::vec2(.75f, .75f));
+
+    canvas.DrawSpriteClipped(sprite, {10, 20}, {40, 20}, {20, 30}, {60, 50});
+    CHECK(items.size() == 2);
+    CHECK(items[0].UVMax.y == items[1].UVMin.y);
+    CHECK(items[1].UVMax == sprite.UVMax);
+    canvas.DrawSpriteClipped(sprite, {10, 20}, {40, 20}, {0, 40}, {100, 100});
+    canvas.DrawSpriteClipped(sprite, {10, 20}, {0, 20}, {0, 0}, {100, 100});
+    CHECK(items.size() == 2);
+}
+
 void ParticlePlayback() {
     Canvas2D canvas({100, 100});
     ParticleSystem2D particles;
@@ -482,6 +506,7 @@ void ParticlePlayback() {
 } // namespace
 
 int main() {
+    ClippedSprite();
     ParticlePlayback();
     ComponentsAndQueries();
     TagsAndSceneEntities();

@@ -110,6 +110,20 @@ void Canvas2D::DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 si
         {transform, size, tint, sprite.Texture, sprite.UVMin, sprite.UVMax});
 }
 
+void Canvas2D::DrawSpriteClipped(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
+                                 glm::vec2 clip_min, glm::vec2 clip_max, glm::vec4 tint) {
+    const auto first = glm::max(position, clip_min);
+    const auto last = glm::min(position + size, clip_max);
+    if (last.x <= first.x || last.y <= first.y)
+        return;
+
+    // Interpolate within the sprite's own atlas region.
+    auto visible = sprite;
+    visible.UVMin = glm::mix(sprite.UVMin, sprite.UVMax, (first - position) / size);
+    visible.UVMax = glm::mix(sprite.UVMin, sprite.UVMax, (last - position) / size);
+    DrawSprite(visible, first, last - first, tint);
+}
+
 void Canvas2D::TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
                                 float rotation_radians) {
     auto transform = glm::rotate(At(pivot), -rotation_radians, glm::vec3{0, 0, 1});

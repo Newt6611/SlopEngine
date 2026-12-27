@@ -34,6 +34,11 @@ public:
                   TextAlign align = TextAlign::LEFT, float max_width = 0.0f);
     void DrawSprite(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
                     glm::vec4 tint = glm::vec4{1.0f}, float rotation_radians = 0.0f);
+    // Clip an unrotated sprite to a rectangle in logical canvas coordinates.
+    // Position and size describe the full sprite, including the hidden part.
+    void DrawSpriteClipped(const Sprite& sprite, glm::vec2 position, glm::vec2 size,
+                           glm::vec2 clip_min, glm::vec2 clip_max,
+                           glm::vec4 tint = glm::vec4{1.0f});
     // Scale then rotate all items drawn since first_item around a shared canvas pivot.
     void TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
                           float rotation_radians);
