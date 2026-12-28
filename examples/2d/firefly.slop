@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "type": "scene",
+  "name": "Firefly",
+  "data": {
+    "entities": [
+      {
+        "id": "pivot",
+        "name": "Pivot",
+        "components": {
+          "Transform": {"position": [-3, 0, 0], "rotation": [0, 0, 0.70710678, 0.70710678], "scale": [2, 1, 1]}
+        }
+      },
+      {
+        "id": "tile",
+        "name": "Tile",
+        "parent": "pivot",
+        "components": {
+          "Transform": {"position": [0.5, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+          "Sprite2D": {
+            "texture": "examples/sandbox/textures/checker.png",
+            "size": [1, 2],
+            "color": [0.4, 0.9, 1, 1]
+          }
+        }
+      },
+      {
+        "id": "firework",
+        "name": "Firework",
+        "components": {
+          "Transform": {"position": [3, 1, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+          "ParticleEmitter2D": {
+            "name": "Golden sparks",
+            "data": {
+              "emission": {"count": 120, "duration": 1.8, "loop": true},
+              "shape": {"type": "circle", "angle": 360},
+              "velocity": {"min": 120, "max": 320},
+              "gravity": [0, 90],
+              "drag": 2.5,
+              "size": {"start": 6, "end": 1},
+              "color": {"start": [1, 0.8, 0.2, 1], "end": [1, 0.1, 0, 0]}
+            }
+          }
+        }
+      },
+      {
+        "id": "camera",
+        "name": "Camera",
+        "components": {
+          "Transform": {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+          "Camera2D": {"size": [15, 9]}
+        }
+      }
+    ]
+  }
+}

@@ -88,9 +88,12 @@ The file's `type` field selects the editor for each tab.
 ```sh
 cmake -S . -B build
 cmake --build build --target editor -j8
-./build/editor/editor
-./build/editor/editor courtyard.slop firework.slop
+./build/editor/editor examples/2d/firefly.slop
 ```
+
+Run these commands from the repository root so the sample texture resolves.
+Select Firework in Hierarchy to edit the sparks, or press Play to preview
+the camera. Omit the file path to start with an empty workspace.
 
 Assets lists folders and `.slop` files starting in the working directory.
 Click a folder to enter it or an asset to open or focus its tab. Refresh
