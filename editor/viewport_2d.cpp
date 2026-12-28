@@ -1,0 +1,233 @@
+#include "scene_editor.h"
+
+#include "engine/assets/asset_manager.h"
+#include "engine/core/logger.h"
+#include "engine/ecs/pipeline.h"
+#include "engine/renderer/canvas_2d.h"
+#include "engine/renderer/particle_system_2d.h"
+#include "engine/rhi/device.h"
+#include "engine/rhi/sdl_texture.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <imgui.h>
+
+namespace editor {
+using namespace slop;
+namespace {
+using Vec = glm::vec2;
+constexpr Vec flip{1, -1};
+constexpr float unit = 40.f;
+ImVec2 Point(Vec v) { return {v.x, v.y}; }
+Vec Position(flecs::entity e) { return Vec(e.get<Transform>().WorldMatrix[3]); }
+
+bool Hit(flecs::entity e, Vec world, float pixels) {
+    Vec delta = world - Position(e);
+    if (glm::length(delta) * pixels <= 9)
+        return true;
+    auto* sprite = e.try_get<Sprite2D>();
+    if (!sprite)
+        return false;
+    glm::mat2 basis(e.get<Transform>().WorldMatrix);
+    if (std::abs(glm::determinant(basis)) < 1e-8f)
+        return false;
+    return glm::all(glm::lessThanEqual(glm::abs(glm::inverse(basis) * delta), sprite->Size * .5f));
+}
+
+void Grid(Canvas2D& canvas, Vec origin, float pixels) {
+    Vec size = canvas.GetLogicalSize();
+    float step = pixels;
+    while (step < 22)
+        step *= 2;
+    while (step > 80)
+        step *= .5f;
+    constexpr glm::vec4 line{.10f, .15f, .22f, .62f};
+    for (float x = std::fmod(origin.x, step); x < size.x; x += step)
+        canvas.DrawLine({x, 0}, {x, size.y}, line);
+    for (float y = std::fmod(origin.y, step); y < size.y; y += step)
+        canvas.DrawLine({0, y}, {size.x, y}, line);
+    canvas.DrawLine({0, origin.y}, {size.x, origin.y}, {.58f, .21f, .25f, 1});
+    canvas.DrawLine({origin.x, 0}, {origin.x, size.y}, {.16f, .48f, .37f, 1});
+}
+} // namespace
+
+void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
+    if (ImGui::Button(playing_ ? "Stop" : "Play")) {
+        playing_ = !playing_;
+        playback_ = 0;
+        dragging_ = {};
+    }
+    if (!playing_) {
+        ImGui::SameLine();
+        if (ImGui::Button("Reset view")) {
+            center_ = {};
+            pixels_ = unit;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Restart FX"))
+            playback_ = 0;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%.0f%%", pixels_ * 100 / unit);
+    }
+    auto area = ImGui::GetContentRegionAvail();
+    Vec size{area.x, area.y};
+    if (size.x < 2 || size.y < 2)
+        return;
+    flecs::entity camera;
+    for (auto e : entities_)
+        if (e.has<Camera2D>())
+            camera = e;
+    const auto cursor = ImGui::GetCursorScreenPos();
+    Vec start{cursor.x, cursor.y};
+    float pixels = pixels_;
+    Vec center = center_;
+    if (playing_) {
+        auto frame = camera ? camera.get<Camera2D>().Size : Camera2D{}.Size;
+        center = camera ? Position(camera) : Vec{};
+        pixels = std::min(size.x / frame.x, size.y / frame.y);
+        start += (size - frame * pixels) * .5f;
+        size = frame * pixels;
+        if (size.x < 1 || size.y < 1)
+            return;
+    }
+    ImGui::InvisibleButton("##canvas", area,
+                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+    const auto& io = ImGui::GetIO();
+    Vec middle = start + size * .5f;
+    if (!playing_) {
+        Vec offset = (Vec{io.MousePos.x, io.MousePos.y} - middle) * flip;
+        if (ImGui::IsItemHovered() && io.MouseWheel != 0) {
+            pixels = std::clamp(pixels_ * std::pow(1.15f, io.MouseWheel), 3.f, 640.f);
+            center_ += offset * (1 / pixels_ - 1 / pixels);
+            pixels_ = pixels;
+        }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Middle))
+            center_ -= Vec{io.MouseDelta.x, io.MouseDelta.y} * flip / pixels;
+        center = center_;
+        Vec world = center + offset / pixels;
+        if (ImGui::IsItemClicked()) {
+            selected_ = {};
+            for (auto i = entities_.rbegin(); i != entities_.rend(); ++i)
+                if (Hit(*i, world, pixels)) {
+                    selected_ = *i;
+                    break;
+                }
+            dragging_ = selected_;
+            if (dragging_)
+                grab_ = world - Position(dragging_);
+        }
+        if (!ImGui::IsItemActive() || !ImGui::IsMouseDown(0))
+            dragging_ = {};
+        if (dragging_ && ImGui::IsMouseDragging(0)) {
+            auto parent = dragging_.parent();
+            glm::mat2 basis =
+                parent ? glm::mat2(parent.get<Transform>().WorldMatrix) : glm::mat2(1);
+            if (std::abs(glm::determinant(basis)) > 1e-8f) {
+                auto delta = glm::inverse(basis) * (world - grab_ - Position(dragging_));
+                auto& t = dragging_.get_mut<Transform>();
+                t.Position += glm::vec3(delta, 0);
+                dragging_.modified<Transform>();
+                Dirty = true;
+                RunFrame(world_, 0);
+            }
+        }
+    }
+    Vec origin = size * .5f - center * flip * pixels;
+    auto screen = [&](Vec world) { return Point(start + origin + world * flip * pixels); };
+    const auto scale = io.DisplayFramebufferScale;
+    unsigned w = std::max(1u, unsigned(size.x * scale.x)),
+             h = std::max(1u, unsigned(size.y * scale.y));
+    if (!target_)
+        sprites_.Init(context, TextureFormat::RGBA8_UNORM);
+    if (!target_ || target_->GetWidth() != w || target_->GetHeight() != h)
+        target_ = context.Device.CreateTexture(
+            {w, h, TextureFormat::RGBA8_UNORM,
+             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+    Canvas2D canvas(size);
+    canvas.Begin({int(w), int(h)});
+    if (!playing_)
+        Grid(canvas, origin, pixels);
+    auto view = glm::scale(glm::translate(glm::mat4(1), glm::vec3(origin * flip, 0)),
+                           glm::vec3(pixels, pixels, 1));
+    int remaining = 100000;
+    bool limited = false;
+    for (auto e : entities_) {
+        auto model = view * e.get<Transform>().WorldMatrix;
+        if (auto* sprite = e.try_get<Sprite2D>()) {
+            const Sprite* image = nullptr;
+            if (!sprite->TexturePath.empty()) {
+                auto [it, added] = textures_.try_emplace(sprite->TexturePath, nullptr);
+                if (added) {
+                    auto path = std::filesystem::current_path() / sprite->TexturePath;
+                    std::error_code ec;
+                    if (std::filesystem::is_regular_file(path, ec)) {
+                        try {
+                            it->second = &context.Assets.LoadSprite(path);
+                        } catch (const log::FatalError&) { /* Inspector offers Retry. */
+                        }
+                    }
+                }
+                image = it->second;
+            }
+            auto first = canvas.GetScene().SpriteItems.size();
+            canvas.DrawSprite(image ? *image : Sprite{}, -sprite->Size * .5f, sprite->Size,
+                              sprite->Color);
+            canvas.TransformSprites(first, model);
+        }
+        if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
+            const auto& p = emitter->Particle;
+            if (!p.Loop && playback_ >= p.Duration)
+                continue;
+            const int count = std::min(remaining, p.Count);
+            limited |= count < p.Count;
+            remaining -= count;
+            float age = float(std::fmod(playback_, p.Duration) / p.Duration);
+            auto first = canvas.GetScene().SpriteItems.size();
+            for (int i = 0; i < count; ++i) {
+                auto frame = ParticleSystem2D::Sample(p, {}, i, age);
+                canvas.DrawSprite(frame.Sprite, frame.Position, frame.Size, frame.Color);
+            }
+            canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
+        }
+    }
+    context.Assets.UploadPending();
+    sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
+                    {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(Point(start), Point(start + size), true);
+    auto* native = static_cast<SDLTexture*>(target_.get())->GetNativeTexture();
+    draw->AddImage(reinterpret_cast<ImTextureID>(native), Point(start), Point(start + size));
+    if (limited)
+        draw->AddText(Point(start + Vec{12, 10}), IM_COL32_WHITE,
+                      "Preview limited to 100,000 particles");
+    if (!playing_) {
+        constexpr auto accent = IM_COL32(71, 234, 183, 255);
+        if (camera) {
+            Vec half = camera.get<Camera2D>().Size * flip * .5f;
+            auto a = screen(Position(camera) - half);
+            draw->AddRect(a, screen(Position(camera) + half), IM_COL32(98, 166, 247, 255), 0, 2.f);
+            draw->AddText({a.x + 6, a.y + 5}, IM_COL32(98, 166, 247, 255), "Camera2D");
+        }
+        for (auto e : entities_) {
+            auto pos = screen(Position(e));
+            if (e == selected_) {
+                if (auto* sprite = e.try_get<Sprite2D>()) {
+                    auto corner = [&](float x, float y) {
+                        return screen(Vec(e.get<Transform>().WorldMatrix *
+                                          glm::vec4(sprite->Size * Vec{x, y}, 0, 1)));
+                    };
+                    draw->AddQuad(corner(-.5f, -.5f), corner(.5f, -.5f), corner(.5f, .5f),
+                                  corner(-.5f, .5f), accent, 2);
+                }
+                draw->AddCircle(pos, 8, accent, 16, 2);
+            }
+            draw->AddCircleFilled(pos, 3, e == selected_ ? accent : IM_COL32_WHITE);
+        }
+        draw->AddText(Point(start + Vec{10, size.y - 24}), IM_COL32(179, 198, 220, 255),
+                      entities_.empty() ? "+ Entity in Hierarchy to start"
+                                        : "Drag to move    Middle-drag to pan    Wheel to zoom");
+    }
+    draw->PopClipRect();
+}
+} // namespace editor

@@ -47,6 +47,8 @@ public:
     // Scale and rotate around the canvas pivot, then translate the group.
     void TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::vec2 scale,
                           float rotation_radians, glm::vec2 translation = {});
+    // Apply an affine transform in render coordinates (+Y up) to a group of sprites.
+    void TransformSprites(std::size_t first_item, const glm::mat4& transform);
     void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);

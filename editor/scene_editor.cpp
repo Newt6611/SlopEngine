@@ -1,4 +1,6 @@
 #include "scene_editor.h"
+#include "particle_editor.h"
+#include <cmath>
 
 #include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
@@ -24,6 +26,12 @@ SceneEditor::SceneEditor(const SceneDefinition& scene) : name_(scene.Name) {
     for (const auto& node : scene.Entities) {
         auto e = world_.entity();
         e.set<Identity>({node.Id, node.Name}).set<Transform>(node.Local);
+        if (node.Emitter)
+            e.set<ParticleEmitter2D>(*node.Emitter);
+        if (node.Sprite)
+            e.set<Sprite2D>(*node.Sprite);
+        if (node.Camera)
+            e.set<Camera2D>(*node.Camera);
         ids.emplace(node.Id, e);
         entities_.push_back(e);
     }
@@ -39,6 +47,12 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
         const auto parent = e.parent();
         scene.Entities.push_back(
             {id.Id, id.Name, parent ? parent.get<Identity>().Id : "", e.get<Transform>()});
+        if (auto* emitter = e.try_get<ParticleEmitter2D>())
+            scene.Entities.back().Emitter = *emitter;
+        if (auto* sprite = e.try_get<Sprite2D>())
+            scene.Entities.back().Sprite = *sprite;
+        if (auto* camera = e.try_get<Camera2D>())
+            scene.Entities.back().Camera = *camera;
     }
     SaveScene(path, scene);
 }
@@ -99,28 +113,132 @@ void SceneEditor::Inspector() {
     ImGui::PushID(int(selected_.id()));
     auto& identity = selected_.get_mut<Identity>();
     Dirty |= ImGui::InputText("Name", &identity.Name);
-    ImGui::SeparatorText("Local Transform");
+    ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
     auto& t = selected_.get_mut<Transform>();
-    bool changed = ImGui::DragFloat3("Position", &t.Position.x, .02f);
     auto angles = glm::degrees(glm::eulerAngles(t.Rotation));
-    if (ImGui::DragFloat3("Rotation", &angles.x, .5f, 0, 0, "%.1f")) {
-        t.Rotation = glm::quat(glm::radians(angles));
-        changed = true;
+    bool changed;
+    if (view2d_) {
+        changed = ImGui::DragFloat2("Position", &t.Position.x, .02f);
+        float rotation = angles.z;
+        if (ImGui::DragFloat("Rotation", &rotation, .5f, 0, 0, "%.1f deg")) {
+            t.Rotation =
+                glm::angleAxis(glm::radians(rotation - angles.z), glm::vec3(0, 0, 1)) * t.Rotation;
+            changed = true;
+        }
+        changed |= ImGui::DragFloat2("Scale", &t.Scale.x, .01f);
+    } else {
+        changed = ImGui::DragFloat3("Position", &t.Position.x, .02f);
+        if (ImGui::DragFloat3("Rotation", &angles.x, .5f, 0, 0, "%.1f")) {
+            t.Rotation = glm::quat(glm::radians(angles));
+            changed = true;
+        }
+        changed |= ImGui::DragFloat3("Scale", &t.Scale.x, .01f);
     }
-    changed |= ImGui::DragFloat3("Scale", &t.Scale.x, .01f);
     if (changed) {
         selected_.modified<Transform>();
         Dirty = true;
     }
+    auto component = [&]<typename T>(const char* label, auto edit) {
+        if (!selected_.has<T>())
+            return;
+        ImGui::PushID(label);
+        ImGui::Separator();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove")) {
+            selected_.remove<T>();
+            Dirty = true;
+        } else if (edit(selected_.get_mut<T>())) {
+            selected_.modified<T>();
+            Dirty = true;
+        }
+        ImGui::PopID();
+    };
+    auto sizeField = [](glm::vec2& size) {
+        return ImGui::DragFloat2("Size", &size.x, .02f, .01f, 10000.f, "%.2f",
+                                 ImGuiSliderFlags_AlwaysClamp);
+    };
+    component.operator()<Sprite2D>("Sprite2D", [&](Sprite2D& sprite) {
+        bool edited = sizeField(sprite.Size);
+        edited |= ImGui::ColorEdit4("Tint", &sprite.Color.x);
+        edited |= ImGui::InputText("Texture", &sprite.TexturePath);
+        if (ImGui::BeginDragDropTarget()) {
+            if (auto* payload = ImGui::AcceptDragDropPayload("TEXTURE_PATH")) {
+                sprite.TexturePath = static_cast<const char*>(payload->Data);
+                edited = true;
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (sprite.TexturePath.empty())
+            ImGui::TextDisabled("Drop a PNG or JPEG on Texture");
+        if (auto it = textures_.find(sprite.TexturePath); it != textures_.end() && !it->second) {
+            ImGui::TextUnformatted("Texture unavailable");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Retry"))
+                textures_.erase(it);
+        }
+        return edited;
+    });
+    component.operator()<Camera2D>("Camera2D",
+                                   [&](Camera2D& camera) { return sizeField(camera.Size); });
+    component.operator()<ParticleEmitter2D>("ParticleEmitter2D", [](ParticleEmitter2D& emitter) {
+        bool edited = ImGui::Checkbox("Loop", &emitter.Particle.Loop);
+        edited |= EditParticleSettings(emitter.Particle);
+        return edited;
+    });
+    ImGui::Separator();
+    if (ImGui::Button("+ Add Component"))
+        ImGui::OpenPopup("Components");
+    if (ImGui::BeginPopup("Components")) {
+        if (ImGui::MenuItem("Sprite2D", nullptr, false, !selected_.has<Sprite2D>())) {
+            selected_.add<Sprite2D>();
+            Dirty = true;
+        }
+        if (ImGui::MenuItem("ParticleEmitter2D", nullptr, false,
+                            !selected_.has<ParticleEmitter2D>())) {
+            selected_.add<ParticleEmitter2D>();
+            playback_ = 0;
+            Dirty = true;
+        }
+        bool hasCamera =
+            std::ranges::any_of(entities_, [](flecs::entity e) { return e.has<Camera2D>(); });
+        if (ImGui::MenuItem("Camera2D", nullptr, false, !hasCamera)) {
+            selected_.add<Camera2D>();
+            Dirty = true;
+        }
+        ImGui::EndPopup();
+    }
     ImGui::PopID();
 }
 
-void SceneEditor::Preview(RenderContext&, CommandBuffer&) {
+void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
     RunFrame(world_, 0);
+    playback_ += ImGui::GetIO().DeltaTime;
+    if (ImGui::RadioButton("2D", view2d_))
+        view2d_ = true;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("3D", !view2d_)) {
+        view2d_ = playing_ = false;
+        dragging_ = {};
+    }
+    ImGui::SameLine();
+    if (view2d_)
+        View2D(context, commands);
+    else
+        View3D();
+}
+
+void SceneEditor::View3D() {
     ImGui::TextDisabled("Isometric  /  Transform guides");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120);
     ImGui::SliderFloat("Zoom", &zoom_, 10, 150, "%.0f");
+    if (std::ranges::any_of(entities_,
+                            [](flecs::entity e) { return e.has<ParticleEmitter2D>(); })) {
+        ImGui::SameLine();
+        if (ImGui::Button("Restart FX"))
+            playback_ = 0;
+    }
     const auto start = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
     if (size.x <= 0 || size.y <= 0)
         return;
@@ -137,6 +255,8 @@ void SceneEditor::Preview(RenderContext&, CommandBuffer&) {
         draw->AddLine(project({i, 0, -20}), project({i, 0, 20}), color);
         draw->AddLine(project({-20, 0, i}), project({20, 0, i}), color);
     }
+    int remaining = 100000;
+    bool limited = false;
     for (auto e : entities_) {
         const auto& matrix = e.get<Transform>().WorldMatrix;
         auto corner = [&](int n) {
@@ -150,10 +270,30 @@ void SceneEditor::Preview(RenderContext&, CommandBuffer&) {
                 if (!(i & bit))
                     draw->AddLine(corner(i), corner(i | bit), color, 1.6f);
         const auto center = project(matrix[3]);
+        if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
+            const auto& p = emitter->Particle;
+            if (p.Loop || playback_ < p.Duration) {
+                const float age = float(std::fmod(playback_, p.Duration) / p.Duration);
+                const int count = std::min(remaining, p.Count);
+                limited |= count < p.Count;
+                remaining -= count;
+                for (int i = 0; i < count; ++i) {
+                    auto frame = ParticleSystem2D::Sample(p, {center.x, center.y}, i, age);
+                    const auto& c = frame.Color;
+                    const auto pos = frame.Position;
+                    draw->AddRectFilled({pos.x, pos.y},
+                                        {pos.x + frame.Size.x, pos.y + frame.Size.y},
+                                        ImGui::GetColorU32({c.r, c.g, c.b, c.a}));
+                }
+            }
+        }
         const auto& name = e.get<Identity>().Name;
         const ImVec2 label{center.x + zoom_ * .71f + 8, center.y - ImGui::GetFontSize() * .5f};
         draw->AddText(label, color, name.c_str());
     }
+    if (limited)
+        draw->AddText({start.x + 14, start.y + 14}, IM_COL32_WHITE,
+                      "Preview limited to 100,000 particles");
     if (entities_.empty())
         draw->AddText({start.x + 14, start.y + 14}, IM_COL32_WHITE,
                       "Use + Entity in Hierarchy to start.");

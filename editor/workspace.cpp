@@ -26,7 +26,9 @@ void Workspace::Browse(const fs::path& directory) {
             std::error_code ec;
             if (entry.is_directory(ec))
                 folders.push_back(entry.path());
-            else if (entry.path().extension() == ".slop" && entry.is_regular_file(ec))
+            else if (const auto ext = entry.path().extension();
+                     (ext == ".slop" || ext == ".png" || ext == ".jpg" || ext == ".jpeg") &&
+                     entry.is_regular_file(ec))
                 files.push_back(entry.path());
         }
         std::ranges::sort(folders);
@@ -53,11 +55,22 @@ void Workspace::Assets() {
     for (const auto& folder : folders_)
         if (ImGui::Selectable((folder.filename().string() + "/").c_str()))
             next = folder;
-    for (const auto& file : files_)
+    for (const auto& file : files_) {
+        if (file.extension() != ".slop") {
+            ImGui::Selectable(file.filename().string().c_str());
+            if (ImGui::BeginDragDropSource()) {
+                const auto path = file.lexically_relative(fs::current_path()).generic_string();
+                ImGui::SetDragDropPayload("TEXTURE_PATH", path.c_str(), path.size() + 1);
+                ImGui::TextUnformatted(path.c_str());
+                ImGui::EndDragDropSource();
+            }
+            continue;
+        }
         if (ImGui::Selectable(file.filename().string().c_str(), active_ && active_->Path == file)) {
             Open(file);
             break;
         }
+    }
     if (!next.empty())
         Browse(next);
 }

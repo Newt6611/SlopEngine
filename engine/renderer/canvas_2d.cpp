@@ -129,6 +129,10 @@ void Canvas2D::TransformSprites(std::size_t first_item, glm::vec2 pivot, glm::ve
                                 float rotation_radians, glm::vec2 translation) {
     auto transform = glm::rotate(At(pivot + translation), -rotation_radians, glm::vec3{0, 0, 1});
     transform = glm::scale(transform, glm::vec3{scale, 1}) * At(-pivot);
+    TransformSprites(first_item, transform);
+}
+
+void Canvas2D::TransformSprites(std::size_t first_item, const glm::mat4& transform) {
     for (auto i = first_item; i < scene_.SpriteItems.size(); ++i) {
         auto& model = scene_.SpriteItems[i].ModelToWorld;
         model = transform * model;

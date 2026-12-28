@@ -8,6 +8,7 @@ add_executable(editor
     imgui_layer.cpp
     particle_editor.cpp
     scene_editor.cpp
+    viewport_2d.cpp
     workspace.cpp
     ${imgui_dir}/imgui.cpp
     ${imgui_dir}/imgui_draw.cpp

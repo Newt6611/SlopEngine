@@ -24,6 +24,8 @@ public:
 
     // Start, duration and playback time share a clock. The sampler receives age in [0, 1).
     void Emit(int count, float start, float duration, Sampler sample);
+    // Sample one ray at normalized age [0, 1) without advancing playback.
+    static ParticleFrame2D Sample(const ParticleDefinition2D& p, glm::vec2 origin, int i, float age);
     // Emit one cycle at a canvas position. The playback owner controls looping.
     void Emit(const ParticleDefinition2D& definition, glm::vec2 origin, float start);
     // Advance monotonically, or repeat a time while paused. Clear before restarting the clock.

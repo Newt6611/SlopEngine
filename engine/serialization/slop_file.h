@@ -1,7 +1,10 @@
 #pragma once
 
 #include "engine/assets/particle_definition_2d.h"
+#include "engine/components/particle_emitter_2d.h"
+#include "engine/components/scene_2d.h"
 #include "engine/components/transform.h"
+#include <optional>
 
 #include <filesystem>
 #include <string>
@@ -14,6 +17,9 @@ struct SceneNode {
     std::string Name;
     std::string Parent;
     Transform Local;
+    std::optional<ParticleEmitter2D> Emitter{};
+    std::optional<Sprite2D> Sprite{};
+    std::optional<Camera2D> Camera{};
 };
 
 struct SceneDefinition {

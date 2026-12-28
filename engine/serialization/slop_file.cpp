@@ -85,11 +85,32 @@ void Validate(const SceneDefinition& scene) {
     if (scene.Name.empty() || !simdjson::validate_utf8(scene.Name))
         throw std::runtime_error("Expected a scene name");
     std::unordered_map<std::string, std::string> parents;
+    bool hasCamera = false;
+    auto checkSize = [](glm::vec2 size) {
+        if (!(size.x > 0 && size.y > 0 && std::isfinite(size.x) && std::isfinite(size.y)))
+            throw std::runtime_error("Invalid 2D size");
+    };
     for (const auto& node : scene.Entities) {
+        if (node.Camera) {
+            if (hasCamera)
+                throw std::runtime_error("Only one Camera2D is supported");
+            hasCamera = true;
+            checkSize(node.Camera->Size);
+        }
+        if (node.Sprite) {
+            checkSize(node.Sprite->Size);
+            if (!simdjson::validate_utf8(node.Sprite->TexturePath))
+                throw std::runtime_error("Invalid texture path");
+            for (int i = 0; i < 4; ++i)
+                if (!std::isfinite(node.Sprite->Color[i]))
+                    throw std::runtime_error("Invalid sprite color");
+        }
         if (node.Id.empty() || !parents.emplace(node.Id, node.Parent).second)
             throw std::runtime_error("Missing or duplicate entity ID");
         if (!simdjson::validate_utf8(node.Name) || !simdjson::validate_utf8(node.Id))
             throw std::runtime_error("Invalid UTF-8 in scene entity");
+        if (node.Emitter)
+            Validate(node.Emitter->Particle);
         const auto& t = node.Local;
         for (int i = 0; i < 3; ++i)
             if (!std::isfinite(t.Position[i]) || !std::isfinite(t.Scale[i]))
@@ -124,6 +145,31 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root) {
             node.Parent = parent.get_string().value();
         for (auto component : object["components"].get_object()) {
             const auto key = component.unescaped_key().value();
+            if (key == "Sprite2D") {
+                if (node.Sprite)
+                    throw std::runtime_error("Duplicate Sprite2D");
+                auto data = component.value().get_object().value();
+                auto& sprite = node.Sprite.emplace();
+                sprite.TexturePath = data["texture"].get_string().value();
+                sprite.Size = ReadVector<glm::vec2>(data["size"].get_array().value());
+                sprite.Color = ReadVector<glm::vec4>(data["color"].get_array().value());
+                continue;
+            }
+            if (key == "Camera2D") {
+                if (node.Camera)
+                    throw std::runtime_error("Duplicate Camera2D");
+                auto data = component.value().get_object().value();
+                node.Camera.emplace().Size =
+                    ReadVector<glm::vec2>(data["size"].get_array().value());
+                continue;
+            }
+            if (key == "ParticleEmitter2D") {
+                if (node.Emitter)
+                    throw std::runtime_error("Duplicate ParticleEmitter2D");
+                auto emitter = component.value().get_object().value();
+                node.Emitter = ParticleEmitter2D{ReadParticle(emitter)};
+                continue;
+            }
             if (key != "Transform")
                 throw std::runtime_error("Unsupported scene component: " + std::string(key));
             auto transform = component.value().get_object().value();
@@ -136,6 +182,35 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root) {
     }
     Validate(scene);
     return scene;
+}
+
+void WriteParticleFields(Builder& out, const ParticleDefinition2D& p) {
+    out.escape_and_append_with_quotes(p.Name);
+    out.append_raw(",\n  \"data\": {\n    \"emission\": {");
+    out.append_key_value("count", p.Count);
+    out.append_comma();
+    out.append_key_value("duration", p.Duration);
+    out.append_comma();
+    out.append_key_value("loop", p.Loop);
+    out.append_raw("},\n    \"shape\": {\"type\":\"circle\",");
+    out.append_key_value("angle", p.Angle);
+    out.append_raw("},\n    \"velocity\": {");
+    out.append_key_value("min", p.MinVelocity);
+    out.append_comma();
+    out.append_key_value("max", p.MaxVelocity);
+    out.append_raw("},\n    \"gravity\": ");
+    WriteVector(out, p.Gravity);
+    out.append_raw(",\n    ");
+    out.append_key_value("drag", p.Drag);
+    out.append_raw(",\n    \"size\": {");
+    out.append_key_value("start", p.StartSize);
+    out.append_comma();
+    out.append_key_value("end", p.EndSize);
+    out.append_raw("},\n    \"color\": {\"start\":");
+    WriteVector(out, p.StartColor);
+    out.append_raw(",\"end\":");
+    WriteVector(out, p.EndColor);
+    out.append_raw("}\n  }");
 }
 
 void WriteFile(const std::filesystem::path& path, Builder& out) {
@@ -214,7 +289,27 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) 
         WriteVector(out, glm::vec4{t.Rotation.x, t.Rotation.y, t.Rotation.z, t.Rotation.w});
         out.append_raw(R"(,"scale":)");
         WriteVector(out, t.Scale);
-        out.append_raw("}}}");
+        out.append_raw("}");
+        if (node.Sprite) {
+            out.append_raw(R"(,"Sprite2D":{)");
+            out.append_key_value("texture", node.Sprite->TexturePath);
+            out.append_raw(R"(,"size":)");
+            WriteVector(out, node.Sprite->Size);
+            out.append_raw(R"(,"color":)");
+            WriteVector(out, node.Sprite->Color);
+            out.append_raw("}");
+        }
+        if (node.Camera) {
+            out.append_raw(R"(,"Camera2D":{"size":)");
+            WriteVector(out, node.Camera->Size);
+            out.append_raw("}");
+        }
+        if (node.Emitter) {
+            out.append_raw(R"(,"ParticleEmitter2D":{"name":)");
+            WriteParticleFields(out, node.Emitter->Particle);
+            out.append_raw("}");
+        }
+        out.append_raw("}}");
     }
     out.append_raw("\n]}}\n");
     WriteFile(path, out);
@@ -224,33 +319,8 @@ void SaveParticle2D(const std::filesystem::path& path, const ParticleDefinition2
     Validate(p);
     Builder out;
     out.append_raw("{\n  \"version\": 1,\n  \"type\": \"particle2d\",\n  \"name\": ");
-    out.escape_and_append_with_quotes(p.Name);
-    out.append_raw(",\n  \"data\": {\n    \"emission\": {");
-    out.append_key_value("count", p.Count);
-    out.append_comma();
-    out.append_key_value("duration", p.Duration);
-    out.append_comma();
-    out.append_key_value("loop", p.Loop);
-    out.append_raw("},\n    \"shape\": {\"type\":\"circle\",");
-    out.append_key_value("angle", p.Angle);
-    out.append_raw("},\n    \"velocity\": {");
-    out.append_key_value("min", p.MinVelocity);
-    out.append_comma();
-    out.append_key_value("max", p.MaxVelocity);
-    out.append_raw("},\n    \"gravity\": ");
-    WriteVector(out, p.Gravity);
-    out.append_raw(",\n    ");
-    out.append_key_value("drag", p.Drag);
-    out.append_raw(",\n    \"size\": {");
-    out.append_key_value("start", p.StartSize);
-    out.append_comma();
-    out.append_key_value("end", p.EndSize);
-    out.append_raw("},\n    \"color\": {\"start\":");
-    WriteVector(out, p.StartColor);
-    out.append_raw(",\"end\":");
-    WriteVector(out, p.EndColor);
-    out.append_raw("}\n  }\n}\n");
-
+    WriteParticleFields(out, p);
+    out.append_raw("\n}\n");
     WriteFile(path, out);
 }
 } // namespace slop

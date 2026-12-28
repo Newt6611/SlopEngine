@@ -1,8 +1,11 @@
 #pragma once
 
 #include "document.h"
+#include "engine/assets/sprite.h"
+#include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
 #include <flecs.h>
+#include <unordered_map>
 
 namespace editor {
 class SceneEditor final : public Document {
@@ -19,7 +22,18 @@ private:
     flecs::entity selected_;
     std::string name_;
     int next_id_ = 1;
+    double playback_ = 0;
     float zoom_ = 54;
+    bool view2d_ = true, playing_ = false;
+    float pixels_ = 40;
+    glm::vec2 center_{};
+    flecs::entity dragging_;
+    glm::vec2 grab_{};
+    slop::SpritePass sprites_;
+    std::unique_ptr<slop::Texture> target_;
+    std::unordered_map<std::string, const slop::Sprite*> textures_;
+    void View2D(slop::RenderContext&, slop::CommandBuffer&);
+    void View3D();
     void Tree(flecs::entity entity);
 };
 } // namespace editor

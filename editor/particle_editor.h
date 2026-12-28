@@ -8,6 +8,8 @@
 
 namespace editor {
 
+bool EditParticleSettings(slop::ParticleDefinition2D& p);
+
 class ParticleEditor final : public Document {
 public:
     explicit ParticleEditor(slop::RenderContext& context);

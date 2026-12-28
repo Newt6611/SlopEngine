@@ -32,11 +32,9 @@ void ParticleEditor::Hierarchy() {
     ImGui::TextWrapped("%s", Particle.Name.c_str());
 }
 
-void ParticleEditor::Inspector() {
-    auto& p = Particle;
+bool EditParticleSettings(ParticleDefinition2D& p) {
     ImGui::PushItemWidth(-98.f);
-    Dirty |= ImGui::InputText("Name", &p.Name);
-    bool changed = false;
+    bool changed = ImGui::InputText("Name", &p.Name);
     constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
     ImGui::SeparatorText("Emission");
     changed |= ImGui::DragInt("Count", &p.Count, 1, 0, 100000, "%d", clamp);
@@ -54,9 +52,13 @@ void ParticleEditor::Inspector() {
     changed |= ImGui::ColorEdit4("Start color", &p.StartColor.x, color);
     changed |= ImGui::ColorEdit4("End color", &p.EndColor.x, color);
     ImGui::PopItemWidth();
-    if (changed) {
+    return changed;
+}
+
+void ParticleEditor::Inspector() {
+    if (EditParticleSettings(Particle)) {
         Dirty = rebuild_ = true;
-        if (time_ >= p.Duration) {
+        if (time_ >= Particle.Duration) {
             time_ = 0;
             playing_ = true;
         }

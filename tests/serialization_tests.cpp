@@ -116,6 +116,14 @@ void ParticleFile(const std::filesystem::path& path) {
 
 void SceneFile(const std::filesystem::path& path) {
     SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
+    auto& effect = scene.Entities[0].Emitter.emplace().Particle;
+    effect.Count = 83;
+    effect.Gravity = {-18, 42};
+    auto& sprite = scene.Entities[0].Sprite.emplace();
+    sprite.TexturePath = "images/ground.png";
+    sprite.Size = {4, 2};
+    sprite.Color = {1, .5f, .3f, 1};
+    scene.Entities[1].Camera = Camera2D{{12, 8}};
     auto& local = scene.Entities[0].Local;
     local.Position = {1, 2, 3};
     local.Scale = {2, 1, 1};
@@ -129,6 +137,28 @@ void SceneFile(const std::filesystem::path& path) {
               child.Local.Rotation == local.Rotation,
           "Scene child transform round trip");
     ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
+    Check(child.Emitter && child.Emitter->Particle.Count == effect.Count &&
+              child.Emitter->Particle.Gravity == effect.Gravity && child.Emitter->Particle.Loop &&
+              !result.Entities.back().Emitter,
+          "Optional emitter round trip");
+    Check(child.Sprite && child.Sprite->Size == sprite.Size &&
+              child.Sprite->Color == sprite.Color &&
+              child.Sprite->TexturePath == sprite.TexturePath && !child.Camera &&
+              result.Entities.back().Camera &&
+              result.Entities.back().Camera->Size == glm::vec2(12, 8),
+          "Sprite and camera round trip");
+    scene.Entities[0].Camera.emplace();
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    scene.Entities[0].Camera.reset();
+    sprite.Size.x = 0;
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    sprite.Size.x = 4;
+    effect.Duration = 0;
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    scene.Entities[0].Emitter.reset();
+    SaveScene(path, scene);
+    Check(!std::get<SceneDefinition>(LoadSlopFile(path)).Entities.front().Emitter,
+          "Emitter removal persists");
     scene.Entities[1].Parent = "child";
     ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
     scene.Entities[1].Parent = "unknown";

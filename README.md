@@ -97,11 +97,23 @@ Click a folder to enter it or an asset to open or focus its tab. Refresh
 rescans the current folder. Each tab keeps its own edits and selection.
 Close a tab with Ctrl+W or Command+W.
 
-Scene files store entity IDs, names, parent links and local transforms.
-Use + Entity and + Child in Hierarchy, then edit the selected entity in
-Inspector. The isometric grid shows a wireframe guide for each transform.
-Rotations appear in degrees and serialize as XYZW quaternions. This first
-version rejects scene components other than Transform to prevent data loss.
+Scenes open in 2D. Switch to 3D for the isometric wireframe view. Both
+views edit the same hierarchy and local transforms. Transform2D exposes
+XY position, Z rotation in degrees and XY scale. The scene stores rotations
+as XYZW quaternions. One world unit spans 40 pixels at 100% zoom.
+
+Use + Entity or + Child in Hierarchy. In 2D, click a sprite or entity origin
+to select it, drag to move, middle-drag to pan and scroll to zoom at the
+pointer. Reset view returns to the origin. Use + Add Component in Inspector.
+
+- Sprite2D draws a tinted rectangle. Drop a PNG or JPEG from Assets on
+  Texture or type a path relative to the working directory. Size is in world units.
+- ParticleEmitter2D stores particle settings in the scene. Restart FX replays
+  all emitters. The 2D preview uses the engine sprite pass.
+- Camera2D frames an axis-aligned view centered on its entity. A scene can
+  have one camera. Play previews that frame without editor guides, defaulting
+  to 16 by 9 units at the origin. Stop restores the editor view. Edits during
+  preview persist. Play does not launch game scripts.
 
 Use File > Open, Save or Save As to enter a path. Relative paths use the
 working directory. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S
