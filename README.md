@@ -130,9 +130,17 @@ cmake --build build --target animation_example
 
 ## 2D particle example
 
-Move the mouse to leave a trail of gold sparks. Left-click to set off a
-[firework](examples/particles/main.cpp) at the cursor. Each click cycles
-the color, and six sparks burst again as the outer ring expands.
+The [Cosmic Particle Playground](examples/particles/main.cpp) uses timed
+particle bursts and HDR bloom. Move the mouse to leave a trail of stardust.
+
+| Input | Effect |
+| --- | --- |
+| Left-click | Burst at the cursor with a random or selected pattern |
+| Hold left for at least 0.32 seconds and release | Charge and release a supernova |
+| Hold right and move | Pull nearby sparks into a vortex |
+| Release right | Scatter sparks outward |
+| Space | Trigger a meteor shower |
+| 1–6 | Select Cascade, Galaxy, Heart, Willow, Sakura or DNA. Press the same key again for random patterns. |
 
 ```sh
 cmake --build build --target particles_example
