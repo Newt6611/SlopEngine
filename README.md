@@ -54,12 +54,31 @@ stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
-For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
-For an existing checkout, run the following from the project root after
-pulling changes to the pinned revisions.
+Dawn Native builds from the pinned Git submodule by default and requires
+Python 3 for code generation. SDL GPU still renders the examples and editor
+while the Dawn RHI implementation is in progress.
+
+Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
+project root, initialize the top-level dependencies and Slang's dependencies
+after cloning or pulling changes to pinned revisions.
 
 ```sh
-git submodule update --init --recursive
+git submodule update --init
+git submodule update --init --recursive -- submodule/slang
+```
+
+On macOS, initialize just the four Dawn dependencies needed for Metal.
+This skips the rest of Dawn's Chromium development tools.
+
+```sh
+git -C submodule/dawn submodule update --init --depth 1 -- third_party/abseil-cpp third_party/spirv-headers/src third_party/jinja2 third_party/markupsafe
+```
+
+For other platforms, use Dawn's dependency script instead of the Metal
+command above.
+
+```sh
+python3 submodule/dawn/tools/fetch_dawn_dependencies.py --directory submodule/dawn
 ```
 
 CMake builds the Slang compiler library from the pinned submodule. The first
@@ -78,19 +97,19 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
-### Optional Dawn build (macOS)
+### Dawn build options
 
-SDL GPU remains the renderer. To check Dawn integration on macOS, configure
-a separate build and run the instance creation test.
+For an existing build that cached Dawn as disabled, run
+`cmake -S . -B build -DSLOP_ENABLE_DAWN=ON` once. To check the source build
+and create a WebGPU instance without opening a window, run
 
 ```sh
-cmake -S . -B build-dawn -DSLOP_ENABLE_DAWN=ON
-cmake --build build-dawn --target slop_dawn_tests
-ctest --test-dir build-dawn -R '^slop\.dawn$' --output-on-failure
+cmake --build build --target slop_dawn_tests
+ctest --test-dir build -R '^slop\.dawn$' --output-on-failure
 ```
 
-Only an enabled build downloads the pinned Dawn Apple XCFramework and
-matching headers. CMake verifies both archives with SHA-256.
+For an SDL-only build, skip the Dawn dependency step and configure with
+`cmake -S . -B build -DSLOP_ENABLE_DAWN=OFF`.
 
 ## Slop Editor
 
