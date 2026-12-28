@@ -38,7 +38,13 @@ ShaderCompiler::ShaderCompiler(Device& device) : device_(device) {
         log::Fatal("No supported shader format for {}", device.GetDriverName());
     }
 
+    // WGSL assigns separate bindings to each texture and sampler.
+    const slang::PreprocessorMacroDesc webgpu{"SLOP_WEBGPU", "1"};
     slang::SessionDesc desc{};
+    if (format_ == ShaderFormat::WGSL) {
+        desc.preprocessorMacros = &webgpu;
+        desc.preprocessorMacroCount = 1;
+    }
     desc.targets = &target;
     desc.targetCount = 1;
     desc.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_COLUMN_MAJOR;

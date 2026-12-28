@@ -79,9 +79,8 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
         log::Fatal("Expected a swapchain and shaders belonging to this Dawn device");
     if (vs->Stage != ShaderStage::VERTEX || fs->Stage != ShaderStage::FRAGMENT)
         log::Fatal("Expected a vertex shader followed by a fragment shader");
-    if (state.ColorFormat || state.Depth || state.FillMode != FillMode::FILL ||
-        state.BlendMode != BlendMode::OPAQUE)
-        log::Fatal("Dawn currently supports opaque swapchain draws without depth");
+    if (state.ColorFormat || state.Depth || state.FillMode != FillMode::FILL)
+        log::Fatal("Dawn currently supports filled swapchain draws without depth");
     if ((layout.Stride == 0) != layout.Attributes.empty() || layout.Stride % 4)
         log::Fatal("Expected vertex attributes and a four-byte aligned stride, or an empty layout");
 
@@ -114,6 +113,16 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
 
     wgpu::ColorTargetState target{};
     target.format = surface->GetFormat();
+    wgpu::BlendState blend{};
+    if (state.BlendMode != BlendMode::OPAQUE) {
+        const bool additive = state.BlendMode == BlendMode::ADDITIVE;
+        blend.color.srcFactor = wgpu::BlendFactor::SrcAlpha;
+        blend.color.dstFactor =
+            additive ? wgpu::BlendFactor::One : wgpu::BlendFactor::OneMinusSrcAlpha;
+        blend.alpha.srcFactor = additive ? wgpu::BlendFactor::Zero : wgpu::BlendFactor::One;
+        blend.alpha.dstFactor = blend.color.dstFactor;
+        target.blend = &blend;
+    }
     wgpu::FragmentState fragment_state{};
     fragment_state.module = fs->Module;
     fragment_state.entryPoint = fs->Entry.c_str();

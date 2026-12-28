@@ -1,5 +1,6 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
@@ -74,13 +75,15 @@ int main() try {
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
         slop::AssetManager assets(*device);
-        for (const auto* shader : {"triangle", "quad"}) {
+        for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
                 slop::ShaderResources resources{};
-                if (std::string_view(shader) == "quad") {
+                if (std::string_view(shader) != "triangle") {
                     resources.UniformBuffers = 1;
                     if (stage == slop::ShaderStage::FRAGMENT)
-                        resources.Samplers = 1;
+                        resources.Samplers = std::string_view(shader) == "sprite"
+                                                 ? slop::SpriteBatch::texture_slots
+                                                 : 1;
                 }
                 if (assets.LoadShader(shader, stage, resources).GetStage() != stage)
                     return 1;

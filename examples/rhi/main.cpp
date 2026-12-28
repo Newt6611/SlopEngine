@@ -1,10 +1,14 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/render_pipeline_2d.h"
+#include "engine/renderer/render_scene.h"
+#include "engine/renderer/renderer.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_main.h>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +17,52 @@
 #include <span>
 #include <string_view>
 #include <thread>
+
+namespace {
+
+void RunSprites(slop::Window& window, slop::Device& device, const slop::Swapchain& swapchain,
+                slop::AssetManager& assets) {
+    using namespace slop;
+    Renderer renderer(device, swapchain, assets, std::make_unique<RenderPipeline2D>());
+    constexpr TextureDesc desc{2, 2, TextureFormat::RGBA8_SRGB, TextureUsageFlags::SAMPLED};
+    auto warm = device.CreateTexture(desc);
+    auto cool = device.CreateTexture(desc);
+    constexpr std::uint8_t sunset[][4] = {
+        {255, 90, 36, 255}, {255, 202, 58, 255}, {255, 202, 58, 255}, {255, 90, 36, 255}};
+    constexpr std::uint8_t ocean[][4] = {
+        {24, 226, 196, 255}, {100, 68, 255, 255}, {100, 68, 255, 255}, {24, 226, 196, 255}};
+    UploadBatch upload;
+    upload.Add(std::as_bytes(std::span(sunset)), *warm);
+    upload.Add(std::as_bytes(std::span(ocean)), *cool);
+    upload.Submit(device);
+
+    RenderScene scene;
+    scene.SpriteItems = {
+        {.ModelToWorld = glm::translate(glm::mat4(1.f), {-0.6f, 0.2f, 0.f}),
+         .Size = {2.f, 2.f},
+         .Texture = warm.get()},
+        {.ModelToWorld = glm::translate(glm::mat4(1.f), {0.6f, -0.2f, 0.f}),
+         .Size = {2.f, 2.f},
+         .Color = {1.f, 1.f, 1.f, 0.65f},
+         .Texture = cool.get()},
+    };
+    Camera camera;
+    camera.SetOrthographic(4.f, 0.1f, 10.f);
+    const auto start = std::chrono::steady_clock::now();
+    while (true) {
+        window.PollEvents();
+        if (window.ShouldClose())
+            return;
+        const float time =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+        camera.SetPosition({0.35f * std::sin(time), 0.f, 1.f});
+        renderer.Render(scene, camera);
+        if (!renderer.GetLastFrameStats().RenderPasses)
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+}
+
+} // namespace
 
 int main(int argc, char** argv) try {
     using namespace slop;
@@ -27,6 +77,10 @@ int main(int argc, char** argv) try {
     auto device = CreateDevice(sdl ? Backend::SDL : Backend::Dawn);
     auto swapchain = device->CreateSwapchain(window);
     AssetManager assets(*device);
+    if (std::ranges::find(args, std::string_view("--sprites")) != args.end()) {
+        RunSprites(window, *device, *swapchain, assets);
+        return 0;
+    }
     const char* shader = triangle ? "triangle" : "quad";
     const auto uniforms = triangle ? 0u : 1u;
     const auto& vertex =
