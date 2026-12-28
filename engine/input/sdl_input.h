@@ -21,6 +21,8 @@ public:
 
     // Call once after polling window events.
     void Update();
+    // Dismiss an overlay without passing the same press to the underlying controls.
+    bool ConsumePress();
 
     [[nodiscard]] bool GetKeyDown(Key key) const override;
     [[nodiscard]] bool GetKeyPressed(Key key) const override;

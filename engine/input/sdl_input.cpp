@@ -16,12 +16,12 @@ namespace slop {
 namespace {
 
 SDL_Scancode Scancode(Key key) {
-    constexpr std::array codes{SDL_SCANCODE_W,      SDL_SCANCODE_A,  SDL_SCANCODE_S,
-                               SDL_SCANCODE_D,      SDL_SCANCODE_Q,  SDL_SCANCODE_E,
-                               SDL_SCANCODE_R,      SDL_SCANCODE_L,  SDL_SCANCODE_RETURN,
-                               SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F6, SDL_SCANCODE_SPACE,
-                               SDL_SCANCODE_1,      SDL_SCANCODE_2,  SDL_SCANCODE_3,
-                               SDL_SCANCODE_4,      SDL_SCANCODE_5,  SDL_SCANCODE_6};
+    constexpr std::array codes{
+        SDL_SCANCODE_W,      SDL_SCANCODE_A,      SDL_SCANCODE_S,    SDL_SCANCODE_D,
+        SDL_SCANCODE_Q,      SDL_SCANCODE_E,      SDL_SCANCODE_R,    SDL_SCANCODE_L,
+        SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F6,   SDL_SCANCODE_SPACE,
+        SDL_SCANCODE_1,      SDL_SCANCODE_2,      SDL_SCANCODE_3,    SDL_SCANCODE_4,
+        SDL_SCANCODE_5,      SDL_SCANCODE_6,      SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT};
     return codes.at(std::to_underlying(key));
 }
 
@@ -100,6 +100,14 @@ void SDLInput::Update() {
     mouse_focus_ = focused_ && SDL_GetMouseFocus() == window && !IsMouseCaptured() &&
                    logical.x > 0 && logical.y > 0 && drawable.x > 0 && drawable.y > 0;
     mouse_position_ = mouse_focus_ ? cursor * (drawable / logical) : glm::vec2{};
+}
+
+bool SDLInput::ConsumePress() {
+    if (keys_pressed_.none() && buttons_pressed_ == 0)
+        return false;
+    keys_pressed_.reset();
+    buttons_pressed_ = 0;
+    return true;
 }
 
 bool SDLInput::GetKeyDown(Key key) const {
