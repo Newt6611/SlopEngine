@@ -14,21 +14,20 @@
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
-#include "examples/graphics_backend.h"
 
 #include <SDL3/SDL_main.h>
 
 #include <exception>
 #include <memory>
 
-int main(int argc, char** argv) {
+int main(int, char**) {
     try {
         slop::SDLWindow window({.Title = "Slop Engine | Animation - Click to pause or resume",
                                 .Width = 960,
                                 .Height = 540,
                                 .Resizable = true});
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
+        auto device = slop::CreateDevice();
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         slop::Renderer renderer(*device, *swapchain, assets,

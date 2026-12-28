@@ -41,9 +41,23 @@ DawnTexture::DawnTexture(const wgpu::Device& device, TextureDesc desc)
         native.usage |= wgpu::TextureUsage::TextureBinding;
     if (HasUsage(desc.Usage, target))
         native.usage |= wgpu::TextureUsage::RenderAttachment;
+    // Allow consumers to sample the encoded bytes of an sRGB render target.
+    constexpr auto unorm = wgpu::TextureFormat::RGBA8Unorm;
+    if (desc.Format == TextureFormat::RGBA8_SRGB && HasUsage(desc.Usage, target) &&
+        HasUsage(desc.Usage, TextureUsageFlags::SAMPLED)) {
+        native.viewFormats = &unorm;
+        native.viewFormatCount = 1;
+    }
     texture_ = device.CreateTexture(&native);
     if (!texture_)
         log::Fatal("Dawn texture creation failed");
+    if (native.viewFormatCount) {
+        wgpu::TextureViewDescriptor view{};
+        view.format = unorm;
+        unorm_view_ = texture_.CreateView(&view);
+        if (!unorm_view_)
+            log::Fatal("Dawn unorm texture view creation failed");
+    }
     view_ = texture_.CreateView();
     if (!view_)
         log::Fatal("Dawn texture view creation failed");

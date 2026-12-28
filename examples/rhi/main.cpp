@@ -150,14 +150,13 @@ int main(int argc, char** argv) try {
     const auto has = [&](std::string_view option) {
         return std::ranges::find(args, option) != args.end();
     };
-    const bool sdl = has("--sdl");
     const bool triangle = has("--triangle");
-    SDLWindow window({.Title = sdl ? "Slop RHI - SDL GPU" : "Slop RHI - Dawn",
+    SDLWindow window({.Title = "Slop RHI - Dawn",
                       .Width = 800,
                       .Height = 500,
                       .Resizable = true,
                       .HighPixelDensity = true});
-    auto device = CreateDevice(sdl ? Backend::SDL : Backend::Dawn);
+    auto device = CreateDevice();
     auto swapchain = device->CreateSwapchain(window);
     AssetManager assets(*device);
     if (has("--sprites")) {

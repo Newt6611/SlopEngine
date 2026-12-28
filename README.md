@@ -55,10 +55,10 @@ reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 Dawn Native builds from the pinned Git submodule and requires
-Python 3 for code generation. The RHI example defaults to Dawn.
-The 3D sandbox, 2D sprite batch, animation, UI and particles examples default
-to Dawn Metal on macOS and SDL GPU on other platforms. Append `--sdl` to
-select SDL GPU explicitly.
+Python 3 for code generation. Dawn is the only graphics backend. SDL3
+provides windowing and input with its GPU subsystem disabled. The editor
+and windowed graphics examples currently require macOS with Metal.
+Other platforms can use the windowless tests with a supported GPU.
 
 Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
 project root, initialize the top-level dependencies and Slang's dependencies
@@ -94,16 +94,11 @@ Run these commands from the project root.
 cmake -S . -B build
 cmake --build build
 ./build/examples/sandbox/sandbox
-# To run the same scene with SDL GPU
-./build/examples/sandbox/sandbox --sdl
 ```
-
-With Visual Studio's default multi-configuration generator, run
-`build\examples\sandbox\Debug\sandbox.exe` after building.
 
 ### RHI geometry example
 
-On macOS, the RHI example uses Dawn's Metal backend by default. It uploads
+The RHI example uses Dawn's Metal backend. It uploads
 four vertices with UVs, six 16-bit indices and a 2×2 sRGB texture through
 `UploadBatch`. Vertex and fragment uniforms animate the quad’s horizontal
 position and tint each frame. One `DrawIndexed(6)` draws it. Use `--triangle` for
@@ -121,13 +116,11 @@ and meshes without a normal map use their geometric normals.
 Use `--lighting` to see the same shader ball under a warm directional light,
 a blue point light and an orange spotlight. This preview uses the forward
 renderer’s Blinn-Phong lighting and skips shadow mapping.
-Add `--sdl` to any mode to run SDL GPU.
-Both backends use the same Slang source for each shape.
+
 
 ```sh
 cmake --build build --target rhi_example
 ./build/examples/rhi/rhi_example
-./build/examples/rhi/rhi_example --sdl
 ./build/examples/rhi/rhi_example --triangle
 ./build/examples/rhi/rhi_example --sprites
 ./build/examples/rhi/rhi_example --mesh
@@ -325,8 +318,7 @@ cmake --build build --target example_2d
 ```
 
 On macOS, the example uses Dawn Metal for the HDR scene, bloom passes and
-canvas overlay. Run `./build/examples/2d/example_2d --sdl` for SDL GPU, which
-remains the default on other platforms.
+canvas overlay.
 
 The example in `examples/2d/main.cpp` displays Kenney's
 [Tiny Dungeon](https://kenney-assets.itch.io/tiny-dungeon) on the left
@@ -420,8 +412,7 @@ Each vertex buffer holds up to 10,000 sprites. All copies are recorded
 before the render pass. A frame with 25,000 sprites sharing one texture
 uploads 10,000, 10,000 and 5,000 quads in one copy
 pass, then issues three draws. The renderer keeps the buffers for reuse
-until it is destroyed. SDL can cycle the transfer and vertex storage
-while earlier GPU commands still reference it.
+until it is destroyed.
 
 ## Canvas2D
 
@@ -1192,8 +1183,8 @@ and ground from the sun into a 1024 × 1024 D16 texture. The light camera
 covers 10 × 10 world units regardless of the window size. Holding L uses
 the window aspect ratio for the color preview only.
 
-The shadow pipeline has zero color targets. SDL requires a fragment shader,
-so `shadow.slang` supplies an empty one. Depth testing keeps the closest
+The shadow pipeline has zero color targets and uses an empty fragment
+shader in `shadow.slang`. Depth testing keeps the closest
 surface at each texel. The pass clears depth to 1 and stores the result for
 the main pass. The main pass binds the shadow map at fragment sampler
 slot 1, leaving slot 0 for the material's base color.
@@ -1232,20 +1223,13 @@ shader immediately, so no `UploadPending()` call is needed. Pipelines share
 the cached shader when the name, stage, uniform buffer count and sampler
 count match. Each pipeline still builds its own graphics state.
 
-| Backend | In-memory output |
-| --- | --- |
-| Dawn Native | WGSL |
-| SDL GPU Vulkan | SPIR-V 1.3 |
-| SDL GPU Direct3D 12 on Windows | DXIL via the DXC library |
-| SDL GPU Metal on macOS | Metal Shading Language source |
-
+Slang compiles shaders to WGSL in memory for Dawn.
 Keep the Slang shared library accessible to the executable along with the
 shader sources. Windows builds copy the required DLLs beside the sandbox.
 
 ## Device and resource ownership
 
-The sandbox passes the backend selected by `slop::examples::SelectGraphicsBackend`
-to `slop::CreateDevice`.
+`slop::CreateDevice()` creates a Dawn device.
 The device creates resources and command buffers through the public RHI
 interfaces. Each factory returns a `std::unique_ptr` owned by the caller.
 Keep the device alive until its resources are destroyed and the window

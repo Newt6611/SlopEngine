@@ -18,7 +18,7 @@
 namespace slop {
 
 class Window;
-enum class Backend { SDL, Dawn };
+enum class Backend { Dawn };
 
 // The device must outlive all resources it creates.
 class Device {
@@ -45,6 +45,6 @@ public:
     [[nodiscard]] virtual std::unique_ptr<CommandBuffer> CreateCommandBuffer() = 0;
 };
 
-[[nodiscard]] std::unique_ptr<Device> CreateDevice(Backend backend);
+[[nodiscard]] std::unique_ptr<Device> CreateDevice(Backend backend = Backend::Dawn);
 
 } // namespace slop

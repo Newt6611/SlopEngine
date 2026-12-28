@@ -1,8 +1,8 @@
 #include "particle_editor.h"
+#include "imgui_layer.h"
 #include "engine/serialization/particle_serializer.h"
 
 #include "engine/rhi/device.h"
-#include "engine/rhi/sdl_texture.h"
 
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -15,7 +15,7 @@ namespace editor {
 using namespace slop;
 
 ParticleEditor::ParticleEditor(RenderContext& context) {
-    sprites_.Init(context, TextureFormat::RGBA8_UNORM);
+    sprites_.Init(context, TextureFormat::RGBA8_SRGB);
     Particle.Name = "Firework";
     Particle.Loop = true;
 }
@@ -96,11 +96,10 @@ void ParticleEditor::Preview(RenderContext& context, CommandBuffer& commands) {
     const auto height_px = std::max(1u, unsigned(height * scale.y));
     if (!texture_ || texture_->GetWidth() != width_px || texture_->GetHeight() != height_px) {
         texture_ = context.Device.CreateTexture(
-            {width_px, height_px, TextureFormat::RGBA8_UNORM,
+            {width_px, height_px, TextureFormat::RGBA8_SRGB,
              TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
     }
-    const auto* native = static_cast<SDLTexture*>(texture_.get())->GetNativeTexture();
-    ImGui::Image(reinterpret_cast<ImTextureID>(native), {available.x, height});
+    ImGui::Image(ImGuiLayer::PreviewImage(*texture_), {available.x, height});
     ImGui::SetNextItemWidth(-1.f);
     if (ImGui::SliderFloat("##Timeline", &time_, 0, Particle.Duration, "%.2f s",
                            ImGuiSliderFlags_AlwaysClamp)) {

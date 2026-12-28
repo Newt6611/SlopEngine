@@ -1,4 +1,5 @@
 #include "scene_editor.h"
+#include "imgui_layer.h"
 
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
@@ -6,7 +7,6 @@
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/rhi/device.h"
-#include "engine/rhi/sdl_texture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,10 +139,10 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     unsigned w = std::max(1u, unsigned(size.x * scale.x)),
              h = std::max(1u, unsigned(size.y * scale.y));
     if (!target_)
-        sprites_.Init(context, TextureFormat::RGBA8_UNORM);
+        sprites_.Init(context, TextureFormat::RGBA8_SRGB);
     if (!target_ || target_->GetWidth() != w || target_->GetHeight() != h)
         target_ = context.Device.CreateTexture(
-            {w, h, TextureFormat::RGBA8_UNORM,
+            {w, h, TextureFormat::RGBA8_SRGB,
              TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
     Canvas2D canvas(size);
     canvas.Begin({int(w), int(h)});
@@ -196,8 +196,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(Point(start), Point(start + size), true);
-    auto* native = static_cast<SDLTexture*>(target_.get())->GetNativeTexture();
-    draw->AddImage(reinterpret_cast<ImTextureID>(native), Point(start), Point(start + size));
+    draw->AddImage(ImGuiLayer::PreviewImage(*target_), Point(start), Point(start + size));
     if (limited)
         draw->AddText(Point(start + Vec{12, 10}), IM_COL32_WHITE,
                       "Preview limited to 100,000 particles");

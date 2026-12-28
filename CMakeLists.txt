@@ -12,6 +12,7 @@ endforeach()
 
 set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
+set(SDL_GPU OFF)
 set(SDL_TEST_LIBRARY OFF)
 add_subdirectory(submodule/sdl EXCLUDE_FROM_ALL)
 

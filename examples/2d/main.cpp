@@ -24,7 +24,6 @@
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
-#include "examples/graphics_backend.h"
 
 #include <SDL3/SDL_main.h>
 #include <glm/common.hpp>
@@ -152,7 +151,7 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int, char**) {
     try {
         slop::SDLWindow window({
             .Title = "HDR Bloom | W/S exposure, Enter reset | Hold L bypass tone mapping, "
@@ -162,7 +161,7 @@ int main(int argc, char** argv) {
             .Resizable = true,
         });
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
+        auto device = slop::CreateDevice();
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");

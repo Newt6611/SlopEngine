@@ -6,6 +6,9 @@
 
 namespace slop {
 
+// Borrowed encoder for native integrations. The RHI pass retains ownership.
+[[nodiscard]] WGPURenderPassEncoder GetDawnRenderPass(RenderPass& pass);
+
 class DawnDevice final : public Device {
 public:
     DawnDevice();

@@ -15,7 +15,6 @@
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
-#include "examples/graphics_backend.h"
 
 #include <SDL3/SDL_main.h>
 
@@ -37,12 +36,12 @@ constexpr slop::StackLayout defaults{slop::LayoutDirection::HORIZONTAL, 16, 24};
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int, char**) {
     try {
         slop::SDLWindow window(
             {.Title = "Slop Engine | UI Example", .Width = 960, .Height = 600, .Resizable = true});
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
+        auto device = slop::CreateDevice();
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         auto& font = assets.LoadFont("fonts/nunito.ttf", 24);

@@ -20,6 +20,7 @@ public:
 
     const wgpu::Device& GetDevice() const { return device_; }
     const wgpu::TextureView& GetView() const { return view_; }
+    const wgpu::TextureView& GetUnormView() const { return unorm_view_; }
     const wgpu::Texture& GetNativeTexture() const { return texture_; }
 
 private:
@@ -27,6 +28,7 @@ private:
     TextureDesc desc_;
     wgpu::Texture texture_;
     wgpu::TextureView view_;
+    wgpu::TextureView unorm_view_;
 };
 
 class DawnSampler final : public Sampler {

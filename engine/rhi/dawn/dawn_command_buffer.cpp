@@ -67,6 +67,8 @@ public:
         active_ = false;
     }
 
+    WGPURenderPassEncoder GetNativePass() const { return pass_.Get(); }
+
     float GetAspectRatio() const override {
         return static_cast<float>(target_.Size.Width) / target_.Size.Height;
     }
@@ -344,6 +346,10 @@ private:
 };
 
 } // namespace
+
+WGPURenderPassEncoder GetDawnRenderPass(RenderPass& pass) {
+    return dynamic_cast<DawnRenderPass&>(pass).GetNativePass();
+}
 
 std::unique_ptr<CommandBuffer> DawnDevice::CreateCommandBuffer() {
     return std::make_unique<DawnCommandBuffer>(device_, queue_);

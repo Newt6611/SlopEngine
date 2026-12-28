@@ -1,15 +1,13 @@
 #include "imgui_layer.h"
 
 #include "engine/core/logger.h"
-#include "engine/rhi/sdl_command_buffer.h"
-#include "engine/rhi/sdl_device.h"
-#include "engine/rhi/sdl_swapchain.h"
+#include "engine/rhi/dawn/dawn_device.h"
+#include "engine/rhi/dawn/dawn_swapchain.h"
+#include "engine/rhi/dawn/dawn_texture.h"
 
 #include <SDL3/SDL.h>
 #include <backends/imgui_impl_sdl3.h>
-#include <backends/imgui_impl_sdlgpu3.h>
-#include <glm/common.hpp>
-#include <glm/gtc/color_space.hpp>
+#include <backends/imgui_impl_wgpu.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -18,7 +16,8 @@
 namespace editor {
 using namespace slop;
 
-ImGuiLayer::ImGuiLayer(const SDLSwapchain& swapchain) {
+ImGuiLayer::ImGuiLayer(SDL_Window* window, const Swapchain& target) {
+    const auto& swapchain = dynamic_cast<const DawnSwapchain&>(target);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
@@ -49,38 +48,38 @@ ImGuiLayer::ImGuiLayer(const SDLSwapchain& swapchain) {
     style.Colors[ImGuiCol_TitleBg] = {0.04f, 0.12f, 0.18f, 0.96f};
     style.Colors[ImGuiCol_TitleBgActive] = {0.05f, 0.22f, 0.26f, 1.f};
 
-    // ImGui's palette is authored in sRGB. Keep alpha linear.
-    if (swapchain.EncodesSRGB()) {
-        for (auto& color : style.Colors) {
-            const auto rgb = glm::convertSRGBToLinear(glm::vec3{color.x, color.y, color.z});
-            color = {rgb.r, rgb.g, rgb.b, color.w};
-        }
-    }
-
-    auto* window = swapchain.GetNativeWindow();
-    ImGui_ImplSDLGPU3_InitInfo info;
-    info.Device = swapchain.GetDevice().GetNativeDevice();
-    info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(info.Device, window);
-    if (!ImGui_ImplSDL3_InitForSDLGPU(window)) {
+    // ImGui's WebGPU shader handles sRGB swapchain conversion.
+    ImGui_ImplWGPU_InitInfo info;
+    info.Device = swapchain.GetDevice().Get();
+    info.RenderTargetFormat = static_cast<WGPUTextureFormat>(swapchain.GetFormat());
+    if (!ImGui_ImplSDL3_InitForOther(window)) {
         ImGui::DestroyContext();
         log::Fatal("ImGui SDL3 initialization failed: {}", SDL_GetError());
     }
-    if (!ImGui_ImplSDLGPU3_Init(&info)) {
+    if (!ImGui_ImplWGPU_Init(&info)) {
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-        log::Fatal("ImGui GPU initialization failed: {}", SDL_GetError());
+        log::Fatal("ImGui WebGPU initialization failed");
     }
 }
 
 ImGuiLayer::~ImGuiLayer() {
-    ImGui_ImplSDLGPU3_Shutdown();
+    ImGui_ImplWGPU_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
 }
 
+ImTextureID ImGuiLayer::PreviewImage(const Texture& texture) {
+    // ImGui expects display colors and applies its own gamma correction.
+    const auto& view = dynamic_cast<const DawnTexture&>(texture).GetUnormView();
+    if (!view)
+        log::Fatal("Expected a sampled sRGB preview target");
+    return reinterpret_cast<ImTextureID>(view.Get());
+}
+
 void ImGuiLayer::BeginFrame() {
     const auto& io = ImGui::GetIO();
-    ImGui_ImplSDLGPU3_NewFrame();
+    ImGui_ImplWGPU_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     if (ImGui::IsKeyPressed(ImGuiKey_F3, false))
@@ -139,20 +138,9 @@ void ImGuiLayer::PerformancePanel(const RenderStats& stats) {
     ImGui::End();
 }
 
-void ImGuiLayer::Render(SDLCommandBuffer& commands) {
+void ImGuiLayer::Render(CommandBuffer& commands) {
     ImGui::Render();
-    auto* data = ImGui::GetDrawData();
-    auto* buffer = commands.GetNativeCommandBuffer();
-    ImGui_ImplSDLGPU3_PrepareDrawData(data, buffer);
-    SDL_GPUColorTargetInfo target{};
-    target.texture = commands.GetSwapchainTexture();
-    target.load_op = SDL_GPU_LOADOP_CLEAR;
-    target.clear_color = {0.01f, 0.012f, 0.02f, 1.f};
-    target.store_op = SDL_GPU_STOREOP_STORE;
-    auto* pass = SDL_BeginGPURenderPass(buffer, &target, 1, nullptr);
-    if (!pass)
-        log::Fatal("Editor render pass failed: {}", SDL_GetError());
-    ImGui_ImplSDLGPU3_RenderDrawData(data, buffer, pass);
-    SDL_EndGPURenderPass(pass);
+    auto pass = commands.BeginRenderPass(ColorAttachment{.ClearColor = {0.01f, 0.012f, 0.02f, 1.f}});
+    ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), GetDawnRenderPass(*pass));
 }
 } // namespace editor

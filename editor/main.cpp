@@ -3,9 +3,7 @@
 
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
-#include "engine/rhi/sdl_command_buffer.h"
-#include "engine/rhi/sdl_device.h"
-#include "engine/rhi/sdl_swapchain.h"
+#include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL.h>
@@ -20,11 +18,11 @@ int main(int argc, char** argv) {
     try {
         SDLWindow window({.Title = "Slop Editor", .Width = 1280, .Height = 800, .Resizable = true});
         SDL_SetWindowMinimumSize(window.GetNativeWindow(), 760, 540);
-        SDLDevice device;
-        SDLSwapchain swapchain(device, window);
-        AssetManager assets(device);
-        RenderContext context{device, swapchain, assets};
-        ImGuiLayer ui(swapchain);
+        auto device = CreateDevice();
+        auto swapchain = device->CreateSwapchain(window);
+        AssetManager assets(*device);
+        RenderContext context{*device, *swapchain, assets};
+        ImGuiLayer ui(window.GetNativeWindow(), *swapchain);
         Workspace workspace(context);
         for (int i = 1; i < argc; ++i)
             workspace.Open(argv[i]);
@@ -39,20 +37,20 @@ int main(int argc, char** argv) {
                 close_requested |=
                     event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED;
             }
-            SDLCommandBuffer commands(device);
-            const auto size = commands.AcquireSwapchainTexture(swapchain);
+            auto commands = device->CreateCommandBuffer();
+            const auto size = commands->AcquireSwapchainTexture(*swapchain);
             ui.BeginFrame();
-            workspace.Draw(ui, commands, close_requested);
+            workspace.Draw(ui, *commands, close_requested);
             if (size.Width && size.Height) {
                 ui.PerformancePanel(stats);
-                ui.Render(commands);
+                ui.Render(*commands);
             } else {
                 ImGui::EndFrame();
                 SDL_Delay(16);
             }
-            commands.Submit();
+            commands->Submit();
             workspace.FinishFrame();
-            stats = commands.GetRenderStats();
+            stats = commands->GetRenderStats();
         }
         return 0;
     } catch (const log::FatalError&) {

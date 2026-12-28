@@ -9,7 +9,7 @@ static const int sampler_stride = 2;
 static const int sampler_stride = 1;
 #endif
 
-// SDL GPU expects separate bindings. Generate declarations and cases from one list.
+// Generate separate texture bindings and switch cases from one list.
 #define FOR_EACH_SLOT(X) \
     X(0) X(1) X(2) X(3) \
     X(4) X(5) X(6) X(7) \

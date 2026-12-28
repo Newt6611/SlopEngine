@@ -16,6 +16,6 @@ float4 VertexMain(float3 position : TEXCOORD0, uint instance_id : SV_InstanceID)
     return mul(LightViewProjection, world_position);
 }
 
-// SDL requires a fragment shader even when the pipeline has no color targets.
+// The RHI takes a fragment shader even for depth-only pipelines.
 [shader("fragment")]
 void FragmentMain() {}
