@@ -1,5 +1,6 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/post_process_2d.h"
 #include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
@@ -59,6 +60,46 @@ bool CheckPixels(const slop::Texture& texture, std::span<const std::byte> expect
     return matches;
 }
 
+bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
+    using namespace slop;
+    auto source =
+        device.CreateTexture({4, 2, TextureFormat::RGBA16_FLOAT,
+                              TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+    auto output =
+        device.CreateTexture({3, 2, TextureFormat::RGBA8_UNORM, TextureUsageFlags::COLOR_TARGET});
+    auto sampler = device.CreateSampler({});
+    const auto& vertex = assets.LoadShader("fullscreen", ShaderStage::VERTEX);
+    const auto& fragment =
+        assets.LoadShader("blur", ShaderStage::FRAGMENT, {.UniformBuffers = 1, .Samplers = 1});
+    auto pipeline = device.CreateGraphicsPipeline(nullptr, vertex, fragment, {},
+                                                  {.ColorFormat = output->GetFormat()});
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginRenderPass(
+            ColorAttachment{.Texture = source.get(), .ClearColor = {2.f, 0.25f, 0.f, 1.f}});
+        if (pass->GetAspectRatio() != 2.f)
+            return false;
+    }
+    // Sample the first pass in the same command buffer, without acquiring a drawable.
+    struct BlurUniform {
+        float X, Y;
+        std::uint32_t EncodeSRGB;
+    };
+    PostProcess2D::Draw(*commands, *pipeline, {{*source, *sampler}}, output.get(),
+                        BlurUniform{0.25f, 0.f, 0});
+    {
+        auto pass = commands->BeginRenderPass(
+            ColorAttachment{.Texture = output.get(), .LoadOp = LoadOp::LOAD});
+        if (pass->GetAspectRatio() != 1.5f)
+            return false;
+    }
+    commands->Submit();
+    std::array<std::uint8_t, 4> expected[6];
+    for (auto& pixel : expected)
+        pixel = {255, 64, 0, 255};
+    return CheckPixels(*output, std::as_bytes(std::span(expected)));
+}
+
 } // namespace
 
 int main() try {
@@ -75,6 +116,8 @@ int main() try {
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
         slop::AssetManager assets(*device);
+        if (!CheckOffscreen(*device, assets))
+            return 1;
         for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
                 slop::ShaderResources resources{};

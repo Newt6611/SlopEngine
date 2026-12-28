@@ -3,6 +3,7 @@
 #include "engine/core/logger.h"
 #include "engine/rhi/dawn/dawn_device.h"
 #include "engine/rhi/dawn/dawn_swapchain.h"
+#include "engine/rhi/dawn/dawn_texture.h"
 
 #include <string>
 #include <string_view>
@@ -74,13 +75,16 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     const auto* surface = dynamic_cast<const DawnSwapchain*>(swapchain);
     const auto* vs = dynamic_cast<const DawnShader*>(&vertex);
     const auto* fs = dynamic_cast<const DawnShader*>(&fragment);
-    if (!surface || surface->GetDevice().Get() != device_.Get() || !vs || !fs ||
-        vs->Device.Get() != device_.Get() || fs->Device.Get() != device_.Get())
-        log::Fatal("Expected a swapchain and shaders belonging to this Dawn device");
+    if (state.ColorFormat.has_value() == (swapchain != nullptr))
+        log::Fatal("Expected either an offscreen color format or a swapchain");
+    if (swapchain && (!surface || surface->GetDevice().Get() != device_.Get()))
+        log::Fatal("Expected a swapchain belonging to this Dawn device");
+    if (!vs || !fs || vs->Device.Get() != device_.Get() || fs->Device.Get() != device_.Get())
+        log::Fatal("Expected shaders belonging to this Dawn device");
     if (vs->Stage != ShaderStage::VERTEX || fs->Stage != ShaderStage::FRAGMENT)
         log::Fatal("Expected a vertex shader followed by a fragment shader");
-    if (state.ColorFormat || state.Depth || state.FillMode != FillMode::FILL)
-        log::Fatal("Dawn currently supports filled swapchain draws without depth");
+    if (state.Depth || state.FillMode != FillMode::FILL)
+        log::Fatal("Dawn currently supports filled color draws without depth");
     if ((layout.Stride == 0) != layout.Attributes.empty() || layout.Stride % 4)
         log::Fatal("Expected vertex attributes and a four-byte aligned stride, or an empty layout");
 
@@ -112,7 +116,8 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     }
 
     wgpu::ColorTargetState target{};
-    target.format = surface->GetFormat();
+    target.format =
+        state.ColorFormat ? ToDawnColorFormat(*state.ColorFormat) : surface->GetFormat();
     wgpu::BlendState blend{};
     if (state.BlendMode != BlendMode::OPAQUE) {
         const bool additive = state.BlendMode == BlendMode::ADDITIVE;

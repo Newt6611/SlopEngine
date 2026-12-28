@@ -39,12 +39,18 @@ struct UniformState {
     UniformStage Vertex, Fragment;
 };
 
+struct ColorTarget {
+    wgpu::TextureView View;
+    wgpu::TextureFormat Format;
+    TextureSize Size;
+};
+
 class DawnRenderPass final : public RenderPass {
 public:
-    DawnRenderPass(wgpu::RenderPassEncoder pass, TextureSize size, bool& active,
-                   const DawnSwapchain& target, RenderStats& stats, UniformState& uniforms)
-        : pass_(std::move(pass)), size_(size), active_(active), target_(target), stats_(stats),
-          uniforms_(uniforms) {
+    DawnRenderPass(wgpu::RenderPassEncoder pass, const wgpu::Device& device, bool& active,
+                   ColorTarget target, RenderStats& stats, UniformState& uniforms)
+        : pass_(std::move(pass)), device_(device), active_(active), target_(std::move(target)),
+          stats_(stats), uniforms_(uniforms) {
         active_ = true;
     }
     ~DawnRenderPass() override {
@@ -52,11 +58,13 @@ public:
         active_ = false;
     }
 
-    float GetAspectRatio() const override { return static_cast<float>(size_.Width) / size_.Height; }
+    float GetAspectRatio() const override {
+        return static_cast<float>(target_.Size.Width) / target_.Size.Height;
+    }
     void BindGraphicsPipeline(const GraphicsPipeline& resource) override {
         const auto* pipeline = dynamic_cast<const DawnGraphicsPipeline*>(&resource);
-        if (!pipeline || pipeline->GetDevice().Get() != target_.GetDevice().Get() ||
-            pipeline->GetFormat() != target_.GetFormat())
+        if (!pipeline || pipeline->GetDevice().Get() != device_.Get() ||
+            pipeline->GetFormat() != target_.Format)
             log::Fatal("Dawn pipeline does not match the render pass");
         pass_.SetPipeline(pipeline->GetNativePipeline());
         stride_ = pipeline->GetVertexStride();
@@ -67,12 +75,12 @@ public:
         sampler_count_ = pipeline->GetSamplerCount();
     }
     void BindVertexBuffer(const VertexBuffer& buffer) override {
-        pass_.SetVertexBuffer(0, GetDawnBuffer(target_.GetDevice(), buffer), 0, buffer.GetSize());
+        pass_.SetVertexBuffer(0, GetDawnBuffer(device_, buffer), 0, buffer.GetSize());
         vertex_bytes_ = buffer.GetSize();
     }
     void BindIndexBuffer(const IndexBuffer& buffer) override {
-        pass_.SetIndexBuffer(GetDawnBuffer(target_.GetDevice(), buffer), wgpu::IndexFormat::Uint16,
-                             0, buffer.GetSize());
+        pass_.SetIndexBuffer(GetDawnBuffer(device_, buffer), wgpu::IndexFormat::Uint16, 0,
+                             buffer.GetSize());
         index_count_ = buffer.GetSize() / sizeof(std::uint16_t);
     }
     void BindFragmentSamplers(std::uint32_t first,
@@ -82,14 +90,16 @@ public:
         if (!sampler_layout_ || first != 0 || bindings.size() != sampler_count_)
             log::Fatal(
                 "Dawn requires all fragment samplers in a single bind starting at slot zero");
-        const auto& device = target_.GetDevice();
         std::vector<wgpu::BindGroupEntry> entries(2 * bindings.size());
         for (std::uint32_t i = 0; i < bindings.size(); ++i) {
             const auto* texture = dynamic_cast<const DawnTexture*>(&bindings[i].Texture);
             const auto* sampler = dynamic_cast<const DawnSampler*>(&bindings[i].Sampler);
-            if (!texture || !sampler || texture->GetDevice().Get() != device.Get() ||
-                sampler->GetDevice().Get() != device.Get())
+            if (!texture || !sampler || texture->GetDevice().Get() != device_.Get() ||
+                sampler->GetDevice().Get() != device_.Get())
                 log::Fatal("Expected a texture and sampler belonging to this Dawn device");
+            if (!HasUsage(texture->GetUsage(), TextureUsageFlags::SAMPLED) ||
+                texture->GetView().Get() == target_.View.Get())
+                log::Fatal("Cannot sample a non-sampled texture or the active color target");
             entries[2 * i].binding = 2 * i;
             entries[2 * i].textureView = texture->GetView();
             entries[2 * i + 1].binding = 2 * i + 1;
@@ -99,7 +109,7 @@ public:
         desc.layout = sampler_layout_;
         desc.entryCount = entries.size();
         desc.entries = entries.data();
-        pass_.SetBindGroup(FragmentSamplerGroup, device.CreateBindGroup(&desc));
+        pass_.SetBindGroup(FragmentSamplerGroup, device_.CreateBindGroup(&desc));
     }
     void Draw(std::uint32_t count) override {
         if (!stride_ || (*stride_ && count > vertex_bytes_ / *stride_)) {
@@ -129,14 +139,14 @@ public:
 
 private:
     void BindUniforms() {
-        uniforms_.Vertex.Bind(target_.GetDevice(), pass_, VertexUniformGroup, vertex_layout_);
-        uniforms_.Fragment.Bind(target_.GetDevice(), pass_, FragmentUniformGroup, fragment_layout_);
+        uniforms_.Vertex.Bind(device_, pass_, VertexUniformGroup, vertex_layout_);
+        uniforms_.Fragment.Bind(device_, pass_, FragmentUniformGroup, fragment_layout_);
     }
 
     wgpu::RenderPassEncoder pass_;
-    TextureSize size_;
+    const wgpu::Device& device_;
     bool& active_;
-    const DawnSwapchain& target_;
+    ColorTarget target_;
     RenderStats& stats_;
     UniformState& uniforms_;
     DawnUniformLayout vertex_layout_, fragment_layout_;
@@ -174,13 +184,25 @@ public:
 
     std::unique_ptr<RenderPass> BeginRenderPass(std::optional<ColorAttachment> color,
                                                 std::optional<DepthAttachment> depth) override {
-        if (!encoder_ || active_ || !swapchain_)
-            log::Fatal("Acquire a Dawn drawable and end the previous pass before rendering");
-        if (!color || color->Texture || depth)
-            log::Fatal("Dawn currently requires a single swapchain color attachment");
+        if (!encoder_ || active_ || !color || depth)
+            log::Fatal("Expected an idle Dawn encoder and one color attachment");
 
+        ColorTarget output{};
+        if (color->Texture) {
+            const auto* texture = dynamic_cast<const DawnTexture*>(color->Texture);
+            if (!texture || texture->GetDevice().Get() != device_.Get() ||
+                !HasUsage(texture->GetUsage(), TextureUsageFlags::COLOR_TARGET))
+                log::Fatal("Expected a color target belonging to this Dawn device");
+            output = {texture->GetView(),
+                      texture->GetNativeTexture().GetFormat(),
+                      {texture->GetWidth(), texture->GetHeight()}};
+        } else {
+            if (!swapchain_)
+                log::Fatal("Acquire a Dawn drawable before rendering to the swapchain");
+            output = {view_, swapchain_->GetFormat(), size_};
+        }
         wgpu::RenderPassColorAttachment target{};
-        target.view = view_;
+        target.view = output.View;
         // WebGPU has no discard load op. Clearing is valid for unspecified contents.
         target.loadOp = color->LoadOp == LoadOp::LOAD ? wgpu::LoadOp::Load : wgpu::LoadOp::Clear;
         target.storeOp =
@@ -194,8 +216,8 @@ public:
         if (!pass)
             log::Fatal("Cannot begin Dawn render pass");
         ++stats_.RenderPasses;
-        return std::make_unique<DawnRenderPass>(std::move(pass), size_, active_, *swapchain_,
-                                                stats_, uniforms_);
+        return std::make_unique<DawnRenderPass>(std::move(pass), device_, active_,
+                                                std::move(output), stats_, uniforms_);
     }
 
     void Submit() override {

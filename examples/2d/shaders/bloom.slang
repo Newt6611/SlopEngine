@@ -1,6 +1,10 @@
 [[vk::binding(0, 2)]]
 Sampler2D<float4> SceneTexture : register(t0, space2) : register(s0, space2);
+#ifdef SLOP_WEBGPU
+[[vk::binding(2, 2)]]
+#else
 [[vk::binding(1, 2)]]
+#endif
 Sampler2D<float4> BlurredHighlights : register(t1, space2) : register(s1, space2);
 
 [[vk::binding(0, 3)]]

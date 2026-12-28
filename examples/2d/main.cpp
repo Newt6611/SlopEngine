@@ -34,6 +34,8 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <span>
+#include <string_view>
 
 namespace {
 
@@ -151,7 +153,7 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 
 } // namespace
 
-int main(int, char**) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     try {
         slop::SDLWindow window({
             .Title = "HDR Bloom | W/S exposure, Enter reset | Hold L bypass tone mapping, "
@@ -161,7 +163,13 @@ int main(int, char**) {
             .Resizable = true,
         });
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::Backend::SDL);
+        auto backend = slop::Backend::SDL;
+#ifdef __APPLE__
+        const std::span args(argv + 1, argc - 1);
+        if (std::ranges::find(args, std::string_view("--sdl")) == args.end())
+            backend = slop::Backend::Dawn;
+#endif
+        auto device = slop::CreateDevice(backend);
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");

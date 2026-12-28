@@ -55,8 +55,8 @@ reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 Dawn Native builds from the pinned Git submodule and requires
-Python 3 for code generation. The RHI example defaults to Dawn. The other
-examples and the editor still use SDL GPU.
+Python 3 for code generation. The RHI example defaults to Dawn, as does
+the 2D sprite batch example on macOS. Other examples and the editor use SDL GPU.
 
 Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
 project root, initialize the top-level dependencies and Slang's dependencies
@@ -301,6 +301,10 @@ CMake copies the font, license and sprite shader beside the executable.
 cmake --build build --target example_2d
 ./build/examples/2d/example_2d
 ```
+
+On macOS, the example uses Dawn Metal for the HDR scene, bloom passes and
+canvas overlay. Run `./build/examples/2d/example_2d --sdl` for SDL GPU, which
+remains the default on other platforms.
 
 The example in `examples/2d/main.cpp` displays Kenney's
 [Tiny Dungeon](https://kenney-assets.itch.io/tiny-dungeon) on the left
