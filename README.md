@@ -54,7 +54,7 @@ stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
-Dawn Native builds from the pinned Git submodule by default and requires
+Dawn Native builds from the pinned Git submodule and requires
 Python 3 for code generation. SDL GPU still renders the examples and editor
 while the Dawn RHI implementation is in progress.
 
@@ -97,19 +97,17 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
-### Dawn build options
+### Dawn device test
 
-For an existing build that cached Dawn as disabled, run
-`cmake -S . -B build -DSLOP_ENABLE_DAWN=ON` once. To check the source build
-and create a WebGPU instance without opening a window, run
+The RHI can create
+a device with `slop::CreateDevice(slop::Backend::Dawn)`. On macOS this
+requests a Metal adapter. Swapchains and rendering are still SDL-only.
+To test device and queue creation on a machine with GPU access, run
 
 ```sh
 cmake --build build --target slop_dawn_tests
 ctest --test-dir build -R '^slop\.dawn$' --output-on-failure
 ```
-
-For an SDL-only build, skip the Dawn dependency step and configure with
-`cmake -S . -B build -DSLOP_ENABLE_DAWN=OFF`.
 
 ## Slop Editor
 

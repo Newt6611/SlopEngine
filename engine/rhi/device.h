@@ -18,7 +18,7 @@
 namespace slop {
 
 class Window;
-enum class Backend { SDL };
+enum class Backend { SDL, Dawn };
 
 // The device must outlive all resources it creates.
 class Device {

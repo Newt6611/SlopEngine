@@ -121,6 +121,8 @@ add_library(engine STATIC
     window/sdl_window.cpp
     rhi/device.h
     rhi/device.cpp
+    rhi/dawn/dawn_device.h
+    rhi/dawn/dawn_device.cpp
     rhi/sdl_resource.h
     rhi/transfer_buffer.h
     rhi/sdl_device.h
@@ -162,5 +164,5 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
