@@ -24,7 +24,8 @@ enum class Key {
     NUM_5,
     NUM_6,
     LEFT,
-    RIGHT
+    RIGHT,
+    F11
 };
 enum class MouseButton { LEFT, MIDDLE, RIGHT };
 

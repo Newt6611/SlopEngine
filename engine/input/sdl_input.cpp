@@ -16,12 +16,13 @@ namespace slop {
 namespace {
 
 SDL_Scancode Scancode(Key key) {
-    constexpr std::array codes{
-        SDL_SCANCODE_W,      SDL_SCANCODE_A,      SDL_SCANCODE_S,    SDL_SCANCODE_D,
-        SDL_SCANCODE_Q,      SDL_SCANCODE_E,      SDL_SCANCODE_R,    SDL_SCANCODE_L,
-        SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F6,   SDL_SCANCODE_SPACE,
-        SDL_SCANCODE_1,      SDL_SCANCODE_2,      SDL_SCANCODE_3,    SDL_SCANCODE_4,
-        SDL_SCANCODE_5,      SDL_SCANCODE_6,      SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT};
+    constexpr std::array codes{SDL_SCANCODE_W,      SDL_SCANCODE_A,     SDL_SCANCODE_S,
+                               SDL_SCANCODE_D,      SDL_SCANCODE_Q,     SDL_SCANCODE_E,
+                               SDL_SCANCODE_R,      SDL_SCANCODE_L,     SDL_SCANCODE_RETURN,
+                               SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F6,    SDL_SCANCODE_SPACE,
+                               SDL_SCANCODE_1,      SDL_SCANCODE_2,     SDL_SCANCODE_3,
+                               SDL_SCANCODE_4,      SDL_SCANCODE_5,     SDL_SCANCODE_6,
+                               SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT, SDL_SCANCODE_F11};
     return codes.at(std::to_underlying(key));
 }
 
