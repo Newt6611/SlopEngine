@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rhi/sampler.h"
 #include "engine/rhi/texture.h"
 
 #include <webgpu/webgpu_cpp.h>
@@ -16,12 +17,25 @@ public:
     TextureUsage GetUsage() const override { return desc_.Usage; }
 
     const wgpu::Device& GetDevice() const { return device_; }
+    const wgpu::TextureView& GetView() const { return view_; }
     const wgpu::Texture& GetNativeTexture() const { return texture_; }
 
 private:
     const wgpu::Device& device_;
     TextureDesc desc_;
     wgpu::Texture texture_;
+    wgpu::TextureView view_;
+};
+
+class DawnSampler final : public Sampler {
+public:
+    DawnSampler(const wgpu::Device& device, SamplerDesc desc);
+    const wgpu::Device& GetDevice() const { return device_; }
+    const wgpu::Sampler& GetNativeSampler() const { return sampler_; }
+
+private:
+    const wgpu::Device& device_;
+    wgpu::Sampler sampler_;
 };
 
 } // namespace slop

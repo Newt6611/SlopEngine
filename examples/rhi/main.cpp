@@ -28,31 +28,44 @@ int main(int argc, char** argv) try {
     AssetManager assets(*device);
     const char* shader = triangle ? "triangle" : "quad";
     const auto& vertex = assets.LoadShader(shader, ShaderStage::VERTEX);
-    const auto& fragment = assets.LoadShader(shader, ShaderStage::FRAGMENT);
+    const auto& fragment =
+        assets.LoadShader(shader, ShaderStage::FRAGMENT, {.Samplers = triangle ? 0u : 1u});
 
     struct Vertex {
         float Position[2];
-        float Color[3];
+        float UV[2];
     };
     constexpr Vertex vertices[] = {
-        {{-0.5f, 0.65f}, {1.0f, 0.30f, 0.06f}},
-        {{-0.5f, -0.65f}, {0.01f, 0.88f, 0.78f}},
-        {{0.5f, -0.65f}, {0.38f, 0.07f, 1.0f}},
-        {{0.5f, 0.65f}, {1.0f, 0.10f, 0.34f}},
+        {{-0.5f, 0.65f}, {0.f, 0.f}},
+        {{-0.5f, -0.65f}, {0.f, 1.f}},
+        {{0.5f, -0.65f}, {1.f, 1.f}},
+        {{0.5f, 0.65f}, {1.f, 0.f}},
+    };
+    constexpr std::uint8_t pixels[][4] = {
+        {255, 90, 36, 255},
+        {255, 202, 58, 255},
+        {24, 226, 196, 255},
+        {100, 68, 255, 255},
     };
     constexpr std::uint16_t indices[] = {0, 1, 2, 0, 2, 3};
     constexpr VertexAttribute attributes[] = {
         {0, VertexFormat::FLOAT2, offsetof(Vertex, Position)},
-        {1, VertexFormat::FLOAT3, offsetof(Vertex, Color)},
+        {1, VertexFormat::FLOAT2, offsetof(Vertex, UV)},
     };
     std::unique_ptr<VertexBuffer> vertex_buffer;
     std::unique_ptr<IndexBuffer> index_buffer;
+    std::unique_ptr<Texture> texture;
+    std::unique_ptr<Sampler> sampler;
     VertexLayout layout{};
     if (!triangle) {
         layout = {sizeof(Vertex), attributes};
         vertex_buffer = device->CreateVertexBuffer(sizeof(vertices));
         index_buffer = device->CreateIndexBuffer(sizeof(indices));
+        texture =
+            device->CreateTexture({2, 2, TextureFormat::RGBA8_SRGB, TextureUsageFlags::SAMPLED});
+        sampler = device->CreateSampler({});
         UploadBatch upload;
+        upload.Add(std::as_bytes(std::span(pixels)), *texture);
         upload.Add(std::as_bytes(std::span(vertices)), *vertex_buffer);
         upload.Add(std::as_bytes(std::span(indices)), *index_buffer);
         upload.Submit(*device);
@@ -78,6 +91,8 @@ int main(int argc, char** argv) try {
             } else {
                 pass->BindVertexBuffer(*vertex_buffer);
                 pass->BindIndexBuffer(*index_buffer);
+                const TextureBinding binding{*texture, *sampler};
+                pass->BindFragmentSamplers(0, std::span{&binding, 1});
                 pass->DrawIndexed(std::size(indices));
             }
         }

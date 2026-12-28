@@ -4,8 +4,10 @@
 #include "engine/rhi/dawn/dawn_buffer.h"
 #include "engine/rhi/dawn/dawn_graphics_pipeline.h"
 #include "engine/rhi/dawn/dawn_swapchain.h"
+#include "engine/rhi/dawn/dawn_texture.h"
 
 #include <utility>
+#include <vector>
 
 namespace slop {
 namespace {
@@ -30,6 +32,8 @@ public:
             log::Fatal("Dawn pipeline does not match the render pass");
         pass_.SetPipeline(pipeline->GetNativePipeline());
         stride_ = pipeline->GetVertexStride();
+        sampler_layout_ = pipeline->GetSamplerLayout();
+        sampler_count_ = pipeline->GetSamplerCount();
     }
     void BindVertexBuffer(const VertexBuffer& buffer) override {
         pass_.SetVertexBuffer(0, GetDawnBuffer(target_.GetDevice(), buffer), 0, buffer.GetSize());
@@ -40,8 +44,31 @@ public:
                              0, buffer.GetSize());
         index_count_ = buffer.GetSize() / sizeof(std::uint16_t);
     }
-    void BindFragmentSamplers(std::uint32_t, std::span<const TextureBinding>) override {
-        log::Fatal("Dawn sampler bindings are not implemented yet");
+    void BindFragmentSamplers(std::uint32_t first,
+                              std::span<const TextureBinding> bindings) override {
+        if (bindings.empty())
+            return;
+        if (!sampler_layout_ || first != 0 || bindings.size() != sampler_count_)
+            log::Fatal(
+                "Dawn requires all fragment samplers in a single bind starting at slot zero");
+        const auto& device = target_.GetDevice();
+        std::vector<wgpu::BindGroupEntry> entries(2 * bindings.size());
+        for (std::uint32_t i = 0; i < bindings.size(); ++i) {
+            const auto* texture = dynamic_cast<const DawnTexture*>(&bindings[i].Texture);
+            const auto* sampler = dynamic_cast<const DawnSampler*>(&bindings[i].Sampler);
+            if (!texture || !sampler || texture->GetDevice().Get() != device.Get() ||
+                sampler->GetDevice().Get() != device.Get())
+                log::Fatal("Expected a texture and sampler belonging to this Dawn device");
+            entries[2 * i].binding = 2 * i;
+            entries[2 * i].textureView = texture->GetView();
+            entries[2 * i + 1].binding = 2 * i + 1;
+            entries[2 * i + 1].sampler = sampler->GetNativeSampler();
+        }
+        wgpu::BindGroupDescriptor desc{};
+        desc.layout = sampler_layout_;
+        desc.entryCount = entries.size();
+        desc.entries = entries.data();
+        pass_.SetBindGroup(FragmentSamplerGroup, device.CreateBindGroup(&desc));
     }
     void Draw(std::uint32_t count) override {
         if (!stride_ || (*stride_ && count > vertex_bytes_ / *stride_)) {
@@ -73,6 +100,8 @@ private:
     bool& active_;
     const DawnSwapchain& target_;
     RenderStats& stats_;
+    wgpu::BindGroupLayout sampler_layout_;
+    std::uint32_t sampler_count_ = 0;
     std::optional<std::uint32_t> stride_;
     std::uint32_t vertex_bytes_ = 0;
     std::uint32_t index_count_ = 0;

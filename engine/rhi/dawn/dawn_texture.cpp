@@ -23,6 +23,25 @@ DawnTexture::DawnTexture(const wgpu::Device& device, TextureDesc desc)
     texture_ = device.CreateTexture(&native);
     if (!texture_)
         log::Fatal("Dawn texture creation failed");
+    view_ = texture_.CreateView();
+    if (!view_)
+        log::Fatal("Dawn texture view creation failed");
+}
+
+DawnSampler::DawnSampler(const wgpu::Device& device, SamplerDesc desc) : device_(device) {
+    wgpu::SamplerDescriptor native{};
+    native.minFilter = native.magFilter =
+        desc.Filter == Filter::LINEAR ? wgpu::FilterMode::Linear : wgpu::FilterMode::Nearest;
+    native.addressModeU = native.addressModeV = native.addressModeW =
+        desc.AddressMode == AddressMode::REPEAT ? wgpu::AddressMode::Repeat
+                                                : wgpu::AddressMode::ClampToEdge;
+    sampler_ = device.CreateSampler(&native);
+    if (!sampler_)
+        log::Fatal("Dawn sampler creation failed");
+}
+
+std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc desc) {
+    return std::make_unique<DawnSampler>(device_, desc);
 }
 
 std::unique_ptr<Texture> DawnDevice::CreateTexture(TextureDesc desc) {

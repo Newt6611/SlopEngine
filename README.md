@@ -100,8 +100,8 @@ With Visual Studio's default multi-configuration generator, run
 ### RHI geometry example
 
 On macOS, the RHI example uses Dawn's Metal backend by default. It uploads
-four interleaved position and color vertices and six 16-bit indices through
-`UploadBatch`. One `DrawIndexed(6)` draws the quad. Use `--triangle` for
+four vertices with UVs, six 16-bit indices and a 2×2 sRGB texture through
+`UploadBatch`. One `DrawIndexed(6)` draws the textured quad. Use `--triangle` for
 the bufferless `SV_VertexID` path or add `--sdl` to either mode to run SDL GPU.
 Both backends use the same Slang source for each shape.
 

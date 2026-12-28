@@ -91,8 +91,4 @@ bool DawnDevice::SupportsShaderFormat(ShaderFormat format) const {
     return format == ShaderFormat::WGSL;
 }
 
-std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc) {
-    log::Fatal("Dawn samplers are not implemented yet");
-}
-
 } // namespace slop

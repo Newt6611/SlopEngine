@@ -76,7 +76,10 @@ int main() try {
         slop::AssetManager assets(*device);
         for (const auto* shader : {"triangle", "quad"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
-                if (assets.LoadShader(shader, stage).GetStage() != stage)
+                const bool textured =
+                    std::string_view(shader) == "quad" && stage == slop::ShaderStage::FRAGMENT;
+                if (assets.LoadShader(shader, stage, {.Samplers = textured ? 1u : 0u}).GetStage() !=
+                    stage)
                     return 1;
             }
         }
