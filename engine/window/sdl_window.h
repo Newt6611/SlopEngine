@@ -27,6 +27,10 @@ public:
 
 private:
     friend class SDLInput;
+#ifdef SLOP_DEBUG_OVERLAY
+    friend class DebugOverlay;
+    class DebugOverlay* overlay_ = nullptr;
+#endif
     // Keep button transitions until SDLInput samples this frame, including quick taps.
     std::vector<SDL_Event> input_events_;
     SDL_Window* window_ = nullptr;

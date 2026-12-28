@@ -5,6 +5,10 @@
 #include "engine/renderer/forward_render_pipeline.h"
 #include "engine/rhi/device.h"
 
+#ifdef SLOP_DEBUG_OVERLAY
+#include "engine/rhi/sdl_swapchain.h"
+#endif
+
 #include <utility>
 
 namespace slop {
@@ -17,6 +21,10 @@ Renderer::Renderer(Device& device, const Swapchain& swapchain, AssetManager& ass
     : context_{device, swapchain, assets} {
     sprite_pass_.Init(context_);
     SetPipeline(std::move(pipeline));
+#ifdef SLOP_DEBUG_OVERLAY
+    if (const auto* sdl = dynamic_cast<const SDLSwapchain*>(&swapchain))
+        overlay_ = std::make_unique<DebugOverlay>(*sdl);
+#endif
 }
 
 void Renderer::SetPipeline(std::unique_ptr<RenderPipeline> pipeline) {
@@ -46,6 +54,10 @@ void Renderer::RenderInternal(const RenderScene& scene, const Camera& camera, bo
         if (canvas) {
             canvas_renderer_.Render(context_, frame, *canvas);
         }
+#ifdef SLOP_DEBUG_OVERLAY
+        if (overlay_)
+            overlay_->Render(*commands, last_frame_stats_);
+#endif
     }
     commands->Submit();
     last_frame_stats_ = commands->GetRenderStats();

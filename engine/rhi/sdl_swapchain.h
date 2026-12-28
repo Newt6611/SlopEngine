@@ -19,6 +19,7 @@ public:
 
     [[nodiscard]] bool EncodesSRGB() const override { return encodes_srgb_; }
     [[nodiscard]] SDL_Window* GetNativeWindow() const;
+    [[nodiscard]] SDLWindow& GetWindow() const { return window_; }
 
     [[nodiscard]] const SDLDevice& GetDevice() const { return device_; }
 

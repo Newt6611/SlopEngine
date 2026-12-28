@@ -47,7 +47,7 @@ Use `GetMouseDelta()` for relative camera controls.
 
 ## Build and run
 
-Use CMake 3.24 or newer and a C++23 compiler. Git pins the nine library
+Use CMake 3.24 or newer and a C++23 compiler. Git pins the library
 dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 Flecs 4.2.0 stores entities and components, GLM 1.0.3 supplies math headers,
 stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
@@ -77,6 +77,29 @@ cmake --build build
 
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
+
+## Debug performance panel
+
+Debug builds show a Dear ImGui panel in the upper-right corner of the SDL
+window. Press F3 to hide or reopen it, drag the title bar to move it, or
+click the arrow to collapse it. The graph tracks the last 120 frame times
+in milliseconds, including time spent waiting between frames.
+
+The rendering counters come from `Renderer::GetLastFrameStats()` for the
+previous frame. Draw calls include indexed draws. Triangle counts include
+instances. The panel renders after post-processing and the game UI, and its
+own pass and draws are excluded from the counters.
+
+For a single-configuration generator, build the Debug sandbox separately.
+
+```sh
+cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/debug --target sandbox
+./build/debug/examples/sandbox/sandbox
+```
+
+Only the Debug configuration compiles Dear ImGui and its SDL3 and SDL GPU
+backends. The rendering counters remain available in all configurations.
 
 ## Using a local checkout
 

@@ -3,6 +3,10 @@
 #include "engine/core/logger.h"
 #include "engine/window/sdl_window.h"
 
+#ifdef SLOP_DEBUG_OVERLAY
+#include "engine/debug/debug_overlay.h"
+#endif
+
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
@@ -89,10 +93,25 @@ void SDLInput::Update() {
     const glm::vec2 drawable = window_.GetDrawableSize();
     mouse_focus_ = focused_ && SDL_GetMouseFocus() == window && !IsMouseCaptured() &&
                    logical.x > 0 && logical.y > 0 && drawable.x > 0 && drawable.y > 0;
+#ifdef SLOP_DEBUG_OVERLAY
+    if (window_.overlay_ && window_.overlay_->CapturesMouse()) {
+        buttons_ = buttons_pressed_ = buttons_released_ = 0;
+        mouse_delta_ = {};
+        mouse_focus_ = false;
+    }
+    if (window_.overlay_ && window_.overlay_->CapturesKeyboard()) {
+        keys_pressed_.reset();
+        keys_released_.reset();
+    }
+#endif
     mouse_position_ = mouse_focus_ ? cursor * (drawable / logical) : glm::vec2{};
 }
 
 bool SDLInput::GetKeyDown(Key key) const {
+#ifdef SLOP_DEBUG_OVERLAY
+    if (window_.overlay_ && window_.overlay_->CapturesKeyboard())
+        return false;
+#endif
     return focused_ && SDL_GetKeyboardState(nullptr)[Scancode(key)];
 }
 

@@ -29,3 +29,6 @@
 [submodule "submodule/miniaudio"]
 	path = submodule/miniaudio
 	url = https://github.com/mackron/miniaudio.git
+[submodule "submodule/imgui"]
+	path = submodule/imgui
+	url = https://github.com/ocornut/imgui.git

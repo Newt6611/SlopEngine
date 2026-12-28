@@ -29,6 +29,9 @@ public:
     void Submit() override;
 
 private:
+#ifdef SLOP_DEBUG_OVERLAY
+    friend class DebugOverlay;
+#endif
     SDLDevice& device_;
     SDL_GPUCommandBuffer* command_buffer_ = nullptr;
     bool pass_active_ = false;

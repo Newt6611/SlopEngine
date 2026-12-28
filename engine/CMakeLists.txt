@@ -158,3 +158,20 @@ target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE miniaudio miniaudio_common_options nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
+
+if(CMAKE_CONFIGURATION_TYPES OR CMAKE_BUILD_TYPE MATCHES "^[Dd][Ee][Bb][Uu][Gg]$")
+    set(imgui_dir "${PROJECT_SOURCE_DIR}/submodule/imgui")
+    if(NOT EXISTS "${imgui_dir}/imgui.cpp")
+        message(FATAL_ERROR "Debug builds require git submodule update --init submodule/imgui")
+    endif()
+    target_compile_definitions(engine PUBLIC "$<$<CONFIG:Debug>:SLOP_DEBUG_OVERLAY>")
+    target_include_directories(engine PRIVATE "$<$<CONFIG:Debug>:${imgui_dir}>")
+    foreach(source IN ITEMS
+            debug/debug_overlay.cpp
+            ${imgui_dir}/imgui.cpp ${imgui_dir}/imgui_draw.cpp
+            ${imgui_dir}/imgui_tables.cpp ${imgui_dir}/imgui_widgets.cpp
+            ${imgui_dir}/backends/imgui_impl_sdl3.cpp
+            ${imgui_dir}/backends/imgui_impl_sdlgpu3.cpp)
+        target_sources(engine PRIVATE "$<$<CONFIG:Debug>:${source}>")
+    endforeach()
+endif()
