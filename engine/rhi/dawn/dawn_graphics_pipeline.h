@@ -14,6 +14,13 @@ inline constexpr std::uint32_t VertexUniformGroup = 1;
 inline constexpr std::uint32_t FragmentSamplerGroup = 2;
 inline constexpr std::uint32_t FragmentUniformGroup = 3;
 
+struct DawnTargetFormats {
+    wgpu::TextureFormat Color = wgpu::TextureFormat::Undefined;
+    wgpu::TextureFormat Depth = wgpu::TextureFormat::Undefined;
+
+    bool operator==(const DawnTargetFormats&) const = default;
+};
+
 struct DawnUniformLayout {
     std::uint32_t Count = 0;
     wgpu::BindGroupLayout Layout;
@@ -21,10 +28,10 @@ struct DawnUniformLayout {
 
 class DawnGraphicsPipeline final : public GraphicsPipeline {
 public:
-    DawnGraphicsPipeline(const wgpu::Device& device, wgpu::TextureFormat format,
+    DawnGraphicsPipeline(const wgpu::Device& device, DawnTargetFormats formats,
                          std::uint32_t stride, wgpu::RenderPipeline pipeline,
                          std::uint32_t vertex_uniforms, ShaderResources fragment)
-        : device_(device), format_(format), stride_(stride), pipeline_(std::move(pipeline)),
+        : device_(device), formats_(formats), stride_(stride), pipeline_(std::move(pipeline)),
           samplers_(fragment.Samplers) {
         if (vertex_uniforms)
             vertex_uniforms_ = {vertex_uniforms, pipeline_.GetBindGroupLayout(VertexUniformGroup)};
@@ -40,13 +47,13 @@ public:
     const wgpu::BindGroupLayout& GetSamplerLayout() const { return sampler_layout_; }
 
     [[nodiscard]] const wgpu::Device& GetDevice() const { return device_; }
-    [[nodiscard]] wgpu::TextureFormat GetFormat() const { return format_; }
+    [[nodiscard]] DawnTargetFormats GetFormats() const { return formats_; }
     [[nodiscard]] std::uint32_t GetVertexStride() const { return stride_; }
     [[nodiscard]] const wgpu::RenderPipeline& GetNativePipeline() const { return pipeline_; }
 
 private:
     const wgpu::Device& device_;
-    wgpu::TextureFormat format_;
+    DawnTargetFormats formats_;
     std::uint32_t stride_;
     wgpu::RenderPipeline pipeline_;
     std::uint32_t samplers_;

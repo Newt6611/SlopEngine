@@ -119,7 +119,8 @@ cmake --build build --target rhi_example
 ```
 
 Only the Metal backend currently supports a Dawn swapchain in Slop.
-To test device creation, WGSL shaders and geometry uploads on a machine with GPU access, run
+The Dawn tests run without a window and require GPU access. They cover shader
+compilation, uploads, offscreen rendering and depth testing with pixel readback.
 
 ```sh
 cmake --build build --target slop_dawn_tests

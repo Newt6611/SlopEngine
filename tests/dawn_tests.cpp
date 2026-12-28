@@ -100,6 +100,89 @@ bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
     return CheckPixels(*output, std::as_bytes(std::span(expected)));
 }
 
+bool CheckDepth(slop::Device& device) {
+    using namespace slop;
+    constexpr auto format = TextureFormat::DEPTH16_UNORM;
+    auto depth = device.CreateTexture(
+        {1, 1, format, TextureUsageFlags::DEPTH_STENCIL_TARGET | TextureUsageFlags::SAMPLED});
+    auto color =
+        device.CreateTexture({1, 1, TextureFormat::RGBA8_UNORM, TextureUsageFlags::COLOR_TARGET});
+    // Two fullscreen triangles share XY. Near fragments are red and far fragments are blue.
+    constexpr std::string_view source = R"(
+        @group(1) @binding(0) var<uniform> z: f32;
+        @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+            let xy = array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+            return vec4f(xy[i], z, 1);
+        }
+        @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
+            return select(vec4f(1,0,0,1), vec4f(0,0,1,1), p.z > 0.5);
+        }
+        @fragment fn depthOnly() {}
+    )";
+    const std::span code(reinterpret_cast<const std::uint8_t*>(source.data()), source.size());
+    auto vs = device.CreateShader(ShaderStage::VERTEX, ShaderFormat::WGSL, code, "vertex",
+                                  {.UniformBuffers = 1});
+    auto fs = device.CreateShader(ShaderStage::FRAGMENT, ShaderFormat::WGSL, code, "fragment");
+    using Pixel = std::array<std::uint8_t, 4>;
+    constexpr Pixel red{255, 0, 0, 255}, blue{0, 0, 255, 255}, green{0, 255, 0, 255};
+    const auto draw = [](CommandBuffer& commands, RenderPass& pass, float z) {
+        commands.PushVertexUniformData(0, std::as_bytes(std::span{&z, 1}));
+        pass.Draw(3);
+    };
+    const auto check = [&](DepthState state, float clear, Pixel expected) {
+        auto pipeline = device.CreateGraphicsPipeline(
+            nullptr, *vs, *fs, {}, {.ColorFormat = color->GetFormat(), .Depth = state});
+        auto commands = device.CreateCommandBuffer();
+        {
+            auto pass = commands->BeginRenderPass(
+                ColorAttachment{.Texture = color.get(), .ClearColor = {0, 1, 0, 1}},
+                DepthAttachment{.Texture = *depth, .ClearDepth = clear});
+            pass->BindGraphicsPipeline(*pipeline);
+            draw(*commands, *pass, 0.f);
+            draw(*commands, *pass, 0.75f);
+        }
+        commands->Submit();
+        if (CheckPixels(*color, std::as_bytes(std::span(expected))))
+            return true;
+        log::Error("Depth mismatch for compare op {}, clear {}, test {}, write {}",
+                   static_cast<int>(state.CompareOp), clear, state.EnableTest, state.EnableWrite);
+        return false;
+    };
+    if (!check({format, CompareOp::LESS}, 1, red) ||
+        !check({.Format = format, .EnableWrite = false}, 1, blue) ||
+        !check({.Format = format, .CompareOp = CompareOp::NEVER, .EnableTest = false}, 1, blue) ||
+        !check({format, CompareOp::NEVER}, 1, green) ||
+        !check({format, CompareOp::EQUAL}, 0, red) ||
+        !check({format, CompareOp::LESS_OR_EQUAL}, 0, red) ||
+        !check({format, CompareOp::GREATER}, 0, blue) ||
+        !check({format, CompareOp::GREATER_OR_EQUAL}, 0, blue) ||
+        !check({format, CompareOp::NOT_EQUAL}, 0, blue) ||
+        !check({format, CompareOp::ALWAYS}, 1, blue))
+        return false;
+
+    auto empty = device.CreateShader(ShaderStage::FRAGMENT, ShaderFormat::WGSL, code, "depthOnly");
+    auto prepass =
+        device.CreateGraphicsPipeline(nullptr, *vs, *empty, {}, {.Depth = DepthState{format}});
+    auto shaded = device.CreateGraphicsPipeline(
+        nullptr, *vs, *fs, {}, {.ColorFormat = color->GetFormat(), .Depth = DepthState{format}});
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginRenderPass(
+            std::nullopt, DepthAttachment{.Texture = *depth, .StoreOp = StoreOp::STORE});
+        pass->BindGraphicsPipeline(*prepass);
+        draw(*commands, *pass, 0.25f);
+    }
+    {
+        auto pass = commands->BeginRenderPass(
+            ColorAttachment{.Texture = color.get(), .ClearColor = {0, 1, 0, 1}},
+            DepthAttachment{.Texture = *depth, .LoadOp = LoadOp::LOAD});
+        pass->BindGraphicsPipeline(*shaded);
+        draw(*commands, *pass, 0.75f);
+    }
+    commands->Submit();
+    return CheckPixels(*color, std::as_bytes(std::span(green)));
+}
+
 } // namespace
 
 int main() try {
@@ -116,7 +199,7 @@ int main() try {
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckOffscreen(*device, assets))
+        if (!CheckOffscreen(*device, assets) || !CheckDepth(*device))
             return 1;
         for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {

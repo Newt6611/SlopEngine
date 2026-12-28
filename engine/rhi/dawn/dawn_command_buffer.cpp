@@ -39,16 +39,25 @@ struct UniformState {
     UniformStage Vertex, Fragment;
 };
 
-struct ColorTarget {
-    wgpu::TextureView View;
-    wgpu::TextureFormat Format;
-    TextureSize Size;
+struct RenderTargets {
+    wgpu::TextureView Color, Depth;
+    DawnTargetFormats Formats;
+    TextureSize Size{};
 };
+
+wgpu::LoadOp ToDawnLoadOp(LoadOp op) {
+    // WebGPU has no discard load op. Clearing is valid for unspecified contents.
+    return op == LoadOp::LOAD ? wgpu::LoadOp::Load : wgpu::LoadOp::Clear;
+}
+
+wgpu::StoreOp ToDawnStoreOp(StoreOp op) {
+    return op == StoreOp::STORE ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
+}
 
 class DawnRenderPass final : public RenderPass {
 public:
     DawnRenderPass(wgpu::RenderPassEncoder pass, const wgpu::Device& device, bool& active,
-                   ColorTarget target, RenderStats& stats, UniformState& uniforms)
+                   RenderTargets target, RenderStats& stats, UniformState& uniforms)
         : pass_(std::move(pass)), device_(device), active_(active), target_(std::move(target)),
           stats_(stats), uniforms_(uniforms) {
         active_ = true;
@@ -64,7 +73,7 @@ public:
     void BindGraphicsPipeline(const GraphicsPipeline& resource) override {
         const auto* pipeline = dynamic_cast<const DawnGraphicsPipeline*>(&resource);
         if (!pipeline || pipeline->GetDevice().Get() != device_.Get() ||
-            pipeline->GetFormat() != target_.Format)
+            pipeline->GetFormats() != target_.Formats)
             log::Fatal("Dawn pipeline does not match the render pass");
         pass_.SetPipeline(pipeline->GetNativePipeline());
         stride_ = pipeline->GetVertexStride();
@@ -98,8 +107,9 @@ public:
                 sampler->GetDevice().Get() != device_.Get())
                 log::Fatal("Expected a texture and sampler belonging to this Dawn device");
             if (!HasUsage(texture->GetUsage(), TextureUsageFlags::SAMPLED) ||
-                texture->GetView().Get() == target_.View.Get())
-                log::Fatal("Cannot sample a non-sampled texture or the active color target");
+                texture->GetView().Get() == target_.Color.Get() ||
+                texture->GetView().Get() == target_.Depth.Get())
+                log::Fatal("Cannot sample a non-sampled texture or an active attachment");
             entries[2 * i].binding = 2 * i;
             entries[2 * i].textureView = texture->GetView();
             entries[2 * i + 1].binding = 2 * i + 1;
@@ -146,7 +156,7 @@ private:
     wgpu::RenderPassEncoder pass_;
     const wgpu::Device& device_;
     bool& active_;
-    ColorTarget target_;
+    RenderTargets target_;
     RenderStats& stats_;
     UniformState& uniforms_;
     DawnUniformLayout vertex_layout_, fragment_layout_;
@@ -184,34 +194,49 @@ public:
 
     std::unique_ptr<RenderPass> BeginRenderPass(std::optional<ColorAttachment> color,
                                                 std::optional<DepthAttachment> depth) override {
-        if (!encoder_ || active_ || !color || depth)
-            log::Fatal("Expected an idle Dawn encoder and one color attachment");
+        if (!encoder_ || active_ || (!color && !depth))
+            log::Fatal("Expected an idle Dawn encoder and at least one attachment");
 
-        ColorTarget output{};
-        if (color->Texture) {
-            const auto* texture = dynamic_cast<const DawnTexture*>(color->Texture);
-            if (!texture || texture->GetDevice().Get() != device_.Get() ||
-                !HasUsage(texture->GetUsage(), TextureUsageFlags::COLOR_TARGET))
-                log::Fatal("Expected a color target belonging to this Dawn device");
-            output = {texture->GetView(),
-                      texture->GetNativeTexture().GetFormat(),
-                      {texture->GetWidth(), texture->GetHeight()}};
-        } else {
-            if (!swapchain_)
-                log::Fatal("Acquire a Dawn drawable before rendering to the swapchain");
-            output = {view_, swapchain_->GetFormat(), size_};
-        }
-        wgpu::RenderPassColorAttachment target{};
-        target.view = output.View;
-        // WebGPU has no discard load op. Clearing is valid for unspecified contents.
-        target.loadOp = color->LoadOp == LoadOp::LOAD ? wgpu::LoadOp::Load : wgpu::LoadOp::Clear;
-        target.storeOp =
-            color->StoreOp == StoreOp::STORE ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
-        const auto& c = color->ClearColor;
-        target.clearValue = {c.R, c.G, c.B, c.A};
+        RenderTargets output{};
         wgpu::RenderPassDescriptor desc{};
-        desc.colorAttachmentCount = 1;
-        desc.colorAttachments = &target;
+        wgpu::RenderPassColorAttachment color_target{};
+        if (color) {
+            if (color->Texture) {
+                const auto& texture = Attachment(*color->Texture, TextureUsageFlags::COLOR_TARGET);
+                output.Color = texture.GetView();
+                output.Formats.Color = texture.GetNativeTexture().GetFormat();
+                output.Size = {texture.GetWidth(), texture.GetHeight()};
+            } else {
+                if (!swapchain_)
+                    log::Fatal("Acquire a Dawn drawable before rendering to the swapchain");
+                output.Color = view_;
+                output.Formats.Color = swapchain_->GetFormat();
+                output.Size = size_;
+            }
+            color_target.view = output.Color;
+            color_target.loadOp = ToDawnLoadOp(color->LoadOp);
+            color_target.storeOp = ToDawnStoreOp(color->StoreOp);
+            const auto& c = color->ClearColor;
+            color_target.clearValue = {c.R, c.G, c.B, c.A};
+            desc.colorAttachmentCount = 1;
+            desc.colorAttachments = &color_target;
+        }
+        wgpu::RenderPassDepthStencilAttachment depth_target{};
+        if (depth) {
+            const auto& texture =
+                Attachment(depth->Texture, TextureUsageFlags::DEPTH_STENCIL_TARGET);
+            if (color && (texture.GetWidth() != output.Size.Width ||
+                          texture.GetHeight() != output.Size.Height))
+                log::Fatal("Color and depth attachment sizes must match");
+            output.Size = {texture.GetWidth(), texture.GetHeight()};
+            output.Depth = texture.GetView();
+            output.Formats.Depth = texture.GetNativeTexture().GetFormat();
+            depth_target.view = output.Depth;
+            depth_target.depthLoadOp = ToDawnLoadOp(depth->LoadOp);
+            depth_target.depthStoreOp = ToDawnStoreOp(depth->StoreOp);
+            depth_target.depthClearValue = depth->LoadOp == LoadOp::CLEAR ? depth->ClearDepth : 1.f;
+            desc.depthStencilAttachment = &depth_target;
+        }
         auto pass = encoder_.BeginRenderPass(&desc);
         if (!pass)
             log::Fatal("Cannot begin Dawn render pass");
@@ -246,6 +271,14 @@ public:
     }
 
 private:
+    const DawnTexture& Attachment(const Texture& resource, TextureUsage usage) const {
+        const auto* texture = dynamic_cast<const DawnTexture*>(&resource);
+        if (!texture || texture->GetDevice().Get() != device_.Get() ||
+            !HasUsage(texture->GetUsage(), usage))
+            log::Fatal("Expected a compatible attachment belonging to this Dawn device");
+        return *texture;
+    }
+
     void Push(UniformStage& stage, std::uint32_t slot, std::span<const std::byte> data) {
         if (!encoder_)
             log::Fatal("Dawn command buffer already submitted");

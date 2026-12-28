@@ -12,6 +12,28 @@
 namespace slop {
 namespace {
 
+wgpu::CompareFunction ToDawnCompare(CompareOp op) {
+    switch (op) {
+    case CompareOp::NEVER:
+        return wgpu::CompareFunction::Never;
+    case CompareOp::LESS:
+        return wgpu::CompareFunction::Less;
+    case CompareOp::EQUAL:
+        return wgpu::CompareFunction::Equal;
+    case CompareOp::LESS_OR_EQUAL:
+        return wgpu::CompareFunction::LessEqual;
+    case CompareOp::GREATER:
+        return wgpu::CompareFunction::Greater;
+    case CompareOp::NOT_EQUAL:
+        return wgpu::CompareFunction::NotEqual;
+    case CompareOp::GREATER_OR_EQUAL:
+        return wgpu::CompareFunction::GreaterEqual;
+    case CompareOp::ALWAYS:
+        return wgpu::CompareFunction::Always;
+    }
+    log::Fatal("Unknown Dawn depth comparison");
+}
+
 class DawnShader final : public Shader {
 public:
     DawnShader(const wgpu::Device& device, ShaderStage stage, const char* entry,
@@ -75,16 +97,18 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     const auto* surface = dynamic_cast<const DawnSwapchain*>(swapchain);
     const auto* vs = dynamic_cast<const DawnShader*>(&vertex);
     const auto* fs = dynamic_cast<const DawnShader*>(&fragment);
-    if (state.ColorFormat.has_value() == (swapchain != nullptr))
-        log::Fatal("Expected either an offscreen color format or a swapchain");
+    if (state.ColorFormat && (swapchain || !IsColorFormat(*state.ColorFormat)))
+        log::Fatal("Offscreen color requires a color format and no swapchain");
+    if (!swapchain && !state.ColorFormat && !state.Depth)
+        log::Fatal("A Dawn pipeline needs a color or depth attachment");
     if (swapchain && (!surface || surface->GetDevice().Get() != device_.Get()))
         log::Fatal("Expected a swapchain belonging to this Dawn device");
     if (!vs || !fs || vs->Device.Get() != device_.Get() || fs->Device.Get() != device_.Get())
         log::Fatal("Expected shaders belonging to this Dawn device");
     if (vs->Stage != ShaderStage::VERTEX || fs->Stage != ShaderStage::FRAGMENT)
         log::Fatal("Expected a vertex shader followed by a fragment shader");
-    if (state.Depth || state.FillMode != FillMode::FILL)
-        log::Fatal("Dawn currently supports filled color draws without depth");
+    if (state.FillMode != FillMode::FILL)
+        log::Fatal("Dawn currently supports only filled triangles");
     if ((layout.Stride == 0) != layout.Attributes.empty() || layout.Stride % 4)
         log::Fatal("Expected vertex attributes and a four-byte aligned stride, or an empty layout");
 
@@ -116,8 +140,10 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     }
 
     wgpu::ColorTargetState target{};
-    target.format =
-        state.ColorFormat ? ToDawnColorFormat(*state.ColorFormat) : surface->GetFormat();
+    if (state.ColorFormat)
+        target.format = ToDawnTextureFormat(*state.ColorFormat);
+    else if (surface)
+        target.format = surface->GetFormat();
     wgpu::BlendState blend{};
     if (state.BlendMode != BlendMode::OPAQUE) {
         const bool additive = state.BlendMode == BlendMode::ADDITIVE;
@@ -131,9 +157,21 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     wgpu::FragmentState fragment_state{};
     fragment_state.module = fs->Module;
     fragment_state.entryPoint = fs->Entry.c_str();
-    fragment_state.targetCount = 1;
-    fragment_state.targets = &target;
+    if (surface || state.ColorFormat) {
+        fragment_state.targetCount = 1;
+        fragment_state.targets = &target;
+    }
     wgpu::RenderPipelineDescriptor desc{};
+    wgpu::DepthStencilState depth{};
+    if (state.Depth) {
+        if (state.Depth->Format != TextureFormat::DEPTH16_UNORM)
+            log::Fatal("Expected a depth format for the Dawn pipeline");
+        depth.format = ToDawnTextureFormat(state.Depth->Format);
+        depth.depthWriteEnabled = state.Depth->EnableWrite;
+        depth.depthCompare = state.Depth->EnableTest ? ToDawnCompare(state.Depth->CompareOp)
+                                                     : wgpu::CompareFunction::Always;
+        desc.depthStencil = &depth;
+    }
     wgpu::VertexBufferLayout binding{};
     if (!attributes.empty()) {
         binding.arrayStride = layout.Stride;
@@ -165,9 +203,9 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     CheckValidation(instance_, device_, "graphics pipeline");
     if (!pipeline)
         log::Fatal("Failed to create Dawn graphics pipeline");
-    return std::make_unique<DawnGraphicsPipeline>(device_, target.format, layout.Stride,
-                                                  std::move(pipeline), vs->Resources.UniformBuffers,
-                                                  fs->Resources);
+    return std::make_unique<DawnGraphicsPipeline>(
+        device_, DawnTargetFormats{target.format, depth.format}, layout.Stride, std::move(pipeline),
+        vs->Resources.UniformBuffers, fs->Resources);
 }
 
 } // namespace slop

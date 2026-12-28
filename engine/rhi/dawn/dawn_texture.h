@@ -7,7 +7,7 @@
 
 namespace slop {
 
-[[nodiscard]] wgpu::TextureFormat ToDawnColorFormat(TextureFormat format);
+[[nodiscard]] wgpu::TextureFormat ToDawnTextureFormat(TextureFormat format);
 
 class DawnTexture final : public Texture {
 public:

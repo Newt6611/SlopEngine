@@ -5,8 +5,10 @@
 
 namespace slop {
 
-wgpu::TextureFormat ToDawnColorFormat(TextureFormat format) {
+wgpu::TextureFormat ToDawnTextureFormat(TextureFormat format) {
     switch (format) {
+    case TextureFormat::DEPTH16_UNORM:
+        return wgpu::TextureFormat::Depth16Unorm;
     case TextureFormat::RGBA8_UNORM:
         return wgpu::TextureFormat::RGBA8Unorm;
     case TextureFormat::RGBA8_SRGB:
@@ -14,15 +16,17 @@ wgpu::TextureFormat ToDawnColorFormat(TextureFormat format) {
     case TextureFormat::RGBA16_FLOAT:
         return wgpu::TextureFormat::RGBA16Float;
     default:
-        log::Fatal("Expected a Dawn color texture format");
+        log::Fatal("Unknown Dawn texture format");
     }
 }
 
 DawnTexture::DawnTexture(const wgpu::Device& device, TextureDesc desc)
     : device_(device), desc_(desc) {
-    constexpr auto supported = TextureUsageFlags::SAMPLED | TextureUsageFlags::COLOR_TARGET;
+    const auto target = IsColorFormat(desc.Format) ? TextureUsageFlags::COLOR_TARGET
+                                                   : TextureUsageFlags::DEPTH_STENCIL_TARGET;
+    const auto supported = TextureUsageFlags::SAMPLED | target;
     if (!desc.Usage || (desc.Usage & ~supported) || desc.GenerateMipmaps)
-        log::Fatal("Dawn requires a sampled or renderable color texture without mipmaps");
+        log::Fatal("Invalid Dawn texture usage or unsupported mipmaps");
     wgpu::Limits limits{};
     if (!desc.Width || !desc.Height || !device.GetLimits(&limits) ||
         desc.Width > limits.maxTextureDimension2D || desc.Height > limits.maxTextureDimension2D)
@@ -30,11 +34,12 @@ DawnTexture::DawnTexture(const wgpu::Device& device, TextureDesc desc)
 
     wgpu::TextureDescriptor native{};
     native.size = {desc.Width, desc.Height, 1};
-    native.format = ToDawnColorFormat(desc.Format);
-    native.usage = wgpu::TextureUsage::CopySrc | wgpu::TextureUsage::CopyDst;
+    native.format = ToDawnTextureFormat(desc.Format);
+    if (IsColorFormat(desc.Format))
+        native.usage = wgpu::TextureUsage::CopySrc | wgpu::TextureUsage::CopyDst;
     if (HasUsage(desc.Usage, TextureUsageFlags::SAMPLED))
         native.usage |= wgpu::TextureUsage::TextureBinding;
-    if (HasUsage(desc.Usage, TextureUsageFlags::COLOR_TARGET))
+    if (HasUsage(desc.Usage, target))
         native.usage |= wgpu::TextureUsage::RenderAttachment;
     texture_ = device.CreateTexture(&native);
     if (!texture_)
