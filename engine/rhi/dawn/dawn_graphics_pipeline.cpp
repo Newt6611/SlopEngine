@@ -1,0 +1,116 @@
+#include "engine/rhi/dawn/dawn_graphics_pipeline.h"
+
+#include "engine/core/logger.h"
+#include "engine/rhi/dawn/dawn_device.h"
+#include "engine/rhi/dawn/dawn_swapchain.h"
+
+#include <string>
+#include <string_view>
+
+namespace slop {
+namespace {
+
+class DawnShader final : public Shader {
+public:
+    DawnShader(const wgpu::Device& device, ShaderStage stage, const char* entry,
+               wgpu::ShaderModule module)
+        : Device(device), Stage(stage), Entry(entry), Module(std::move(module)) {}
+
+    ShaderStage GetStage() const override { return Stage; }
+
+    const wgpu::Device& Device;
+    ShaderStage Stage;
+    std::string Entry;
+    wgpu::ShaderModule Module;
+};
+
+// WebGPU can return a non-null error object. Check validation before caching it.
+void CheckValidation(const wgpu::Instance& instance, const wgpu::Device& device,
+                     std::string_view label) {
+    bool success = false;
+    auto result = device.PopErrorScope(
+        wgpu::CallbackMode::WaitAnyOnly,
+        [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
+            if (status == wgpu::PopErrorScopeStatus::Success && type == wgpu::ErrorType::NoError)
+                success = true;
+            else
+                log::Error("Dawn validation: {}", std::string_view(message));
+        });
+    if (instance.WaitAny(result, UINT64_MAX) != wgpu::WaitStatus::Success || !success)
+        log::Fatal("Dawn validation failed for {}", label);
+}
+
+} // namespace
+
+std::unique_ptr<Shader> DawnDevice::CreateShader(ShaderStage stage, ShaderFormat format,
+                                                 std::span<const std::uint8_t> code,
+                                                 const char* entry, ShaderResources resources) {
+    if (!SupportsShaderFormat(format) || code.empty() || !entry || !*entry)
+        log::Fatal("Dawn requires WGSL source and an entry point");
+    if (resources.UniformBuffers || resources.Samplers)
+        log::Fatal("Dawn shader bindings are not implemented yet");
+
+    wgpu::ShaderSourceWGSL source{};
+    source.code = wgpu::StringView(reinterpret_cast<const char*>(code.data()), code.size());
+    wgpu::ShaderModuleDescriptor desc{};
+    desc.label = entry;
+    desc.nextInChain = &source;
+    device_.PushErrorScope(wgpu::ErrorFilter::Validation);
+    auto module = device_.CreateShaderModule(&desc);
+    CheckValidation(instance_, device_, entry);
+    if (!module)
+        log::Fatal("Failed to create Dawn shader {}", entry);
+    return std::make_unique<DawnShader>(device_, stage, entry, std::move(module));
+}
+
+std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapchain* swapchain,
+                                                                     const Shader& vertex,
+                                                                     const Shader& fragment,
+                                                                     VertexLayout layout,
+                                                                     GraphicsPipelineState state) {
+    const auto* surface = dynamic_cast<const DawnSwapchain*>(swapchain);
+    const auto* vs = dynamic_cast<const DawnShader*>(&vertex);
+    const auto* fs = dynamic_cast<const DawnShader*>(&fragment);
+    if (!surface || surface->GetDevice().Get() != device_.Get() || !vs || !fs ||
+        vs->Device.Get() != device_.Get() || fs->Device.Get() != device_.Get())
+        log::Fatal("Expected a swapchain and shaders belonging to this Dawn device");
+    if (vs->Stage != ShaderStage::VERTEX || fs->Stage != ShaderStage::FRAGMENT)
+        log::Fatal("Expected a vertex shader followed by a fragment shader");
+    if (layout.Stride || !layout.Attributes.empty() || state.ColorFormat || state.Depth ||
+        state.FillMode != FillMode::FILL || state.BlendMode != BlendMode::OPAQUE)
+        log::Fatal("Dawn currently supports opaque swapchain draws with an empty vertex layout");
+
+    wgpu::ColorTargetState target{};
+    target.format = surface->GetFormat();
+    wgpu::FragmentState fragment_state{};
+    fragment_state.module = fs->Module;
+    fragment_state.entryPoint = fs->Entry.c_str();
+    fragment_state.targetCount = 1;
+    fragment_state.targets = &target;
+    wgpu::RenderPipelineDescriptor desc{};
+    desc.vertex.module = vs->Module;
+    desc.vertex.entryPoint = vs->Entry.c_str();
+    desc.fragment = &fragment_state;
+    desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+    desc.primitive.frontFace = wgpu::FrontFace::CCW;
+    switch (state.CullMode) {
+    case CullMode::NONE:
+        desc.primitive.cullMode = wgpu::CullMode::None;
+        break;
+    case CullMode::FRONT:
+        desc.primitive.cullMode = wgpu::CullMode::Front;
+        break;
+    case CullMode::BACK:
+        desc.primitive.cullMode = wgpu::CullMode::Back;
+        break;
+    }
+
+    device_.PushErrorScope(wgpu::ErrorFilter::Validation);
+    auto pipeline = device_.CreateRenderPipeline(&desc);
+    CheckValidation(instance_, device_, "graphics pipeline");
+    if (!pipeline)
+        log::Fatal("Failed to create Dawn graphics pipeline");
+    return std::make_unique<DawnGraphicsPipeline>(device_, target.format, std::move(pipeline));
+}
+
+} // namespace slop

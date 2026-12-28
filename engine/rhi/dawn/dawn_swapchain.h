@@ -17,6 +17,8 @@ public:
     DawnSwapchain(Window& window, const wgpu::Instance& instance, const wgpu::Adapter& adapter,
                   const wgpu::Device& device);
 
+    [[nodiscard]] wgpu::TextureFormat GetFormat() const { return config_.format; }
+    [[nodiscard]] const wgpu::Device& GetDevice() const { return config_.device; }
     bool EncodesSRGB() const override {
         return config_.format == wgpu::TextureFormat::BGRA8UnormSrgb;
     }

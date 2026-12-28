@@ -1,3 +1,4 @@
+#include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
 #include "engine/rhi/device.h"
 
@@ -18,6 +19,13 @@ int main() try {
         if (driver != "metal")
             return 1;
 #endif
+        if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
+            return 1;
+        slop::AssetManager assets(*device);
+        for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
+            if (assets.LoadShader("triangle", stage).GetStage() != stage)
+                return 1;
+        }
     }
 
     // Some Dawn archives override libc++ filebuf and break the exclusive

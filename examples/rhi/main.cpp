@@ -1,3 +1,4 @@
+#include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
@@ -18,6 +19,10 @@ int main(int argc, char** argv) try {
                       .HighPixelDensity = true});
     auto device = CreateDevice(sdl ? Backend::SDL : Backend::Dawn);
     auto swapchain = device->CreateSwapchain(window);
+    AssetManager assets(*device);
+    const auto& vertex = assets.LoadShader("triangle", ShaderStage::VERTEX);
+    const auto& fragment = assets.LoadShader("triangle", ShaderStage::FRAGMENT);
+    auto pipeline = device->CreateGraphicsPipeline(swapchain.get(), vertex, fragment, {});
     TextureSize previous{};
     while (true) {
         window.PollEvents();
@@ -31,7 +36,9 @@ int main(int argc, char** argv) try {
         }
         if (size.Width && size.Height) {
             auto pass = commands->BeginRenderPass(
-                ColorAttachment{.ClearColor = {0.02f, 0.22f, 0.45f, 1.0f}});
+                ColorAttachment{.ClearColor = {0.009f, 0.014f, 0.036f, 1.0f}});
+            pass->BindGraphicsPipeline(*pipeline);
+            pass->Draw(3);
         }
         commands->Submit();
         if (!size.Width || !size.Height)

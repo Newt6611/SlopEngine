@@ -18,6 +18,8 @@ SDL_GPUShaderFormat ToSDLFormat(ShaderFormat format) {
         return SDL_GPU_SHADERFORMAT_SPIRV;
     case ShaderFormat::DXIL:
         return SDL_GPU_SHADERFORMAT_DXIL;
+    case ShaderFormat::WGSL:
+        return SDL_GPU_SHADERFORMAT_INVALID;
     }
     log::Fatal("Unknown shader format");
 }

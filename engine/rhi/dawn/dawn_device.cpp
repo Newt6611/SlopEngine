@@ -87,7 +87,9 @@ const char* DawnDevice::GetDriverName() const {
     }
 }
 
-bool DawnDevice::SupportsShaderFormat(ShaderFormat) const { return false; }
+bool DawnDevice::SupportsShaderFormat(ShaderFormat format) const {
+    return format == ShaderFormat::WGSL;
+}
 
 std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc) {
     log::Fatal("Dawn samplers are not implemented yet");
@@ -103,17 +105,6 @@ std::unique_ptr<IndexBuffer> DawnDevice::CreateIndexBuffer(std::uint32_t) {
 }
 std::unique_ptr<TransferBuffer> DawnDevice::CreateTransferBuffer(std::uint32_t) {
     log::Fatal("Dawn transfer buffers are not implemented yet");
-}
-std::unique_ptr<Shader> DawnDevice::CreateShader(ShaderStage, ShaderFormat,
-                                                 std::span<const std::uint8_t>, const char*,
-                                                 ShaderResources) {
-    log::Fatal("Dawn shaders are not implemented yet");
-}
-std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapchain*,
-                                                                     const Shader&, const Shader&,
-                                                                     VertexLayout,
-                                                                     GraphicsPipelineState) {
-    log::Fatal("Dawn graphics pipelines are not implemented yet");
 }
 
 } // namespace slop

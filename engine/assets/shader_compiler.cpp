@@ -18,7 +18,10 @@ ShaderCompiler::ShaderCompiler(Device& device) : device_(device) {
     const slang::CompilerOptionEntry no_spirv_opt{slang::CompilerOptionName::Optimization,
                                                   {.intValue0 = SLANG_OPTIMIZATION_LEVEL_NONE}};
     slang::TargetDesc target{};
-    if (device.SupportsShaderFormat(ShaderFormat::MSL)) {
+    if (device.SupportsShaderFormat(ShaderFormat::WGSL)) {
+        format_ = ShaderFormat::WGSL;
+        target.format = SLANG_WGSL;
+    } else if (device.SupportsShaderFormat(ShaderFormat::MSL)) {
         format_ = ShaderFormat::MSL;
         target.format = SLANG_METAL;
     } else if (device.SupportsShaderFormat(ShaderFormat::DXIL)) {
@@ -67,7 +70,7 @@ std::unique_ptr<Shader> ShaderCompiler::Compile(const std::filesystem::path& pat
         log::Fatal("Missing shader entry point {} in {}", entry, file);
     }
 
-    // Link only the requested stage so SDL gets one entry point per shader.
+    // Link only the requested stage so each shader has one entry point.
     slang::IComponentType* parts[] = {module, function.get()};
     Slang::ComPtr<slang::IComponentType> program;
     check(SLANG_SUCCEEDED(session_->createCompositeComponentType(parts, 2, program.writeRef(),

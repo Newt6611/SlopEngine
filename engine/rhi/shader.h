@@ -5,7 +5,7 @@
 namespace slop {
 
 enum class ShaderStage { VERTEX, FRAGMENT };
-enum class ShaderFormat { MSL, SPIRV, DXIL };
+enum class ShaderFormat { MSL, SPIRV, DXIL, WGSL };
 
 struct ShaderResources {
     std::uint32_t UniformBuffers = 0;

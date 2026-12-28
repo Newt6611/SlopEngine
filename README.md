@@ -97,10 +97,12 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
-### RHI clear screen example
+### RHI triangle example
 
-On macOS, the RHI example clears a resizable SDL window to blue using
-Dawn's Metal backend. Run the same example with `--sdl` to compare SDL GPU.
+On macOS, the RHI example draws a three-color triangle with Dawn's Metal
+backend. Slang compiles `triangle.slang` to WGSL for Dawn and MSL for SDL
+GPU on Metal. The vertex shader generates positions from `SV_VertexID`.
+Run the same example with `--sdl` to compare SDL GPU.
 The example logs the drawable size in pixels when it changes.
 
 ```sh
@@ -110,7 +112,7 @@ cmake --build build --target rhi_example
 ```
 
 Only the Metal backend currently supports a Dawn swapchain in Slop.
-To test device and queue creation on a machine with GPU access, run
+To test device creation and both WGSL shader stages on a machine with GPU access, run
 
 ```sh
 cmake --build build --target slop_dawn_tests

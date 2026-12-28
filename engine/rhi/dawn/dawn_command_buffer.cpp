@@ -1,6 +1,7 @@
 #include "engine/rhi/dawn/dawn_device.h"
 
 #include "engine/core/logger.h"
+#include "engine/rhi/dawn/dawn_graphics_pipeline.h"
 #include "engine/rhi/dawn/dawn_swapchain.h"
 
 #include <utility>
@@ -10,8 +11,9 @@ namespace {
 
 class DawnRenderPass final : public RenderPass {
 public:
-    DawnRenderPass(wgpu::RenderPassEncoder pass, TextureSize size, bool& active)
-        : pass_(std::move(pass)), size_(size), active_(active) {
+    DawnRenderPass(wgpu::RenderPassEncoder pass, TextureSize size, bool& active,
+                   const DawnSwapchain& target, RenderStats& stats)
+        : pass_(std::move(pass)), size_(size), active_(active), target_(target), stats_(stats) {
         active_ = true;
     }
     ~DawnRenderPass() override {
@@ -20,24 +22,42 @@ public:
     }
 
     float GetAspectRatio() const override { return static_cast<float>(size_.Width) / size_.Height; }
-    void BindGraphicsPipeline(const GraphicsPipeline&) override { Unsupported(); }
+    void BindGraphicsPipeline(const GraphicsPipeline& resource) override {
+        const auto* pipeline = dynamic_cast<const DawnGraphicsPipeline*>(&resource);
+        if (!pipeline || pipeline->GetDevice().Get() != target_.GetDevice().Get() ||
+            pipeline->GetFormat() != target_.GetFormat())
+            log::Fatal("Dawn pipeline does not match the render pass");
+        pass_.SetPipeline(pipeline->GetNativePipeline());
+        bound_ = true;
+    }
     void BindVertexBuffer(const VertexBuffer&) override { Unsupported(); }
     void BindIndexBuffer(const IndexBuffer&) override { Unsupported(); }
     void BindFragmentSamplers(std::uint32_t, std::span<const TextureBinding>) override {
         Unsupported();
     }
-    void Draw(std::uint32_t) override { Unsupported(); }
+    void Draw(std::uint32_t count) override {
+        if (!bound_) {
+            log::Error("Bind a graphics pipeline before drawing");
+            return;
+        }
+        pass_.Draw(count);
+        ++stats_.DrawCalls;
+        stats_.Triangles += count / 3;
+    }
     void DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
         Unsupported();
     }
 
 private:
     [[noreturn]] static void Unsupported() {
-        log::Fatal("Dawn render passes only support clears so far");
+        log::Fatal("Dawn vertex, index and sampler bindings are not implemented yet");
     }
     wgpu::RenderPassEncoder pass_;
     TextureSize size_;
     bool& active_;
+    const DawnSwapchain& target_;
+    RenderStats& stats_;
+    bool bound_ = false;
 };
 
 class DawnCommandBuffer final : public CommandBuffer {
@@ -87,7 +107,8 @@ public:
         if (!pass)
             log::Fatal("Cannot begin Dawn render pass");
         ++stats_.RenderPasses;
-        return std::make_unique<DawnRenderPass>(std::move(pass), size_, active_);
+        return std::make_unique<DawnRenderPass>(std::move(pass), size_, active_, *swapchain_,
+                                                stats_);
     }
 
     void Submit() override {
