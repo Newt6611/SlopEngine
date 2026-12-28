@@ -1,5 +1,10 @@
+#include "engine/components/button.h"
+#include "engine/components/control.h"
+#include "engine/components/light.h"
+#include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
 #include "engine/localization/localization.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/serialization/particle_serializer.h"
@@ -152,6 +157,66 @@ void ParticleLinks(const std::filesystem::path& dir) {
     std::filesystem::remove(dir / "sub");
 }
 
+void ReflectedScene(const std::filesystem::path& path) {
+    flecs::world world;
+    world.import<TransformModule>();
+    RegisterSceneComponents(world);
+    RegisterSceneComponents(world);
+    auto entity = world.entity();
+    for (const auto& type : ComponentRegistry())
+        type.Write(entity, {});
+    Check(entity.get<PointLight>().Intensity == 1.f, "Registered components retain C++ defaults");
+    Check(ecs_struct_get_member(world, world.id<PointLight>(), "Color")->type ==
+              world.id<glm::vec3>(),
+          "Flecs reflection");
+    entity.get_mut<Button>().Clicked = true;
+    entity.get_mut<Control>().Position = {45, 75};
+    ApplySceneComponents(
+        entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
+                 {"Button", {{"Disabled", true}}},
+                 {"Control", {{"OffsetMin", glm::vec2(5, 6)}}},
+                 {"UIImage", {{"Color", glm::vec4(1, .5f, .2f, 1)}}}});
+    SceneDefinition scene{"Registry", {{"one", "Entity", "", {}}}};
+    auto& components = scene.Entities.front().Components;
+    components = CaptureSceneComponents(entity);
+    Check(components.size() == ComponentRegistry().size() &&
+              !components.at("Button").contains("Clicked") &&
+              !components.at("Control").contains("Position"),
+          "Exclude transient ECS fields");
+    SaveScene(path, scene);
+    auto loaded = std::get<SceneDefinition>(LoadSlopFile(path));
+    flecs::world second;
+    second.import<TransformModule>();
+    RegisterSceneComponents(second);
+    auto restored = second.entity();
+    ApplySceneComponents(restored, loaded.Entities.front().Components);
+    Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
+              !restored.get<Button>().Clicked && restored.get<PointLight>().Intensity == 3.5f &&
+              restored.get<PointLight>().Color == glm::vec3(.2f, .4f, .6f) &&
+              restored.get<Control>().OffsetMin == glm::vec2(5, 6) &&
+              restored.get<UIImage>().Color == glm::vec4(1, .5f, .2f, 1),
+          "Registry round trip across worlds");
+    restored.remove<PointLight>();
+    Check(!CaptureSceneComponents(restored).contains("PointLight"), "Removed reflected component");
+    components["PointLight"]["Intensity"] = true;
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    const auto read = [&](const char* json) {
+        std::ofstream(path)
+            << R"({"version":1,"type":"scene","name":"Test","data":{"entities":[{"id":"one","name":"A","components":)"
+            << json << "}]}}";
+        return std::get<SceneDefinition>(LoadSlopFile(path));
+    };
+    for (auto json : {R"({"Button":{"Disabled":1}})", R"({"PointLight":{"Color":[1,2]}})",
+                      R"({"PointLight":{"Unknown":4}})", R"({"Button":{},"Button":{}})",
+                      R"({"PointLight":{"Intensity":2,"Intensity":3}})"})
+        ExpectFailure<std::runtime_error>([&] { (void)read(json); });
+    auto partial = read(R"({"PointLight":{"Intensity":7}})");
+    ApplySceneComponents(restored, partial.Entities.front().Components);
+    Check(restored.get<PointLight>().Color == glm::vec3(1) &&
+              restored.get<PointLight>().Intensity == 7,
+          "Missing fields retain defaults");
+}
+
 void SceneFile(const std::filesystem::path& path) {
     SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
     auto& effect = scene.Entities[0].Emitter.emplace().Particle;
@@ -220,6 +285,7 @@ int main() {
     ParticleFile(dir / "firework.slop");
     SceneFile(dir / "scene.slop");
     ParticleLinks(dir);
+    ReflectedScene(dir / "scene.slop");
     std::filesystem::remove(dir / "scene.slop");
     std::filesystem::remove(dir / "strings.json");
     std::filesystem::remove(dir / "firework.slop");

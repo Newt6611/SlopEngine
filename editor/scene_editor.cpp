@@ -19,10 +19,28 @@ namespace {
 struct Identity {
     std::string Id, Name;
 };
+bool EditField(const std::string& name, SceneValue& value) {
+    const auto* label = name.c_str();
+    return std::visit(
+        [&]<typename T>(T& v) {
+            if constexpr (std::is_same_v<T, bool>)
+                return ImGui::Checkbox(label, &v);
+            else if constexpr (std::is_same_v<T, float>)
+                return ImGui::DragFloat(label, &v, .01f);
+            else {
+                if (name == "Color" && v.length() >= 3)
+                    return v.length() == 3 ? ImGui::ColorEdit3(label, &v.x)
+                                           : ImGui::ColorEdit4(label, &v.x);
+                return ImGui::DragScalarN(label, ImGuiDataType_Float, &v.x, v.length(), .01f);
+            }
+        },
+        value);
+}
 } // namespace
 
 SceneEditor::SceneEditor(const SceneDefinition& scene) : name_(scene.Name) {
     world_.import<TransformModule>();
+    RegisterSceneComponents(world_);
     std::unordered_map<std::string, flecs::entity> ids;
     for (const auto& node : scene.Entities) {
         auto e = world_.entity();
@@ -33,6 +51,7 @@ SceneEditor::SceneEditor(const SceneDefinition& scene) : name_(scene.Name) {
             e.set<Sprite2D>(*node.Sprite);
         if (node.Camera)
             e.set<Camera2D>(*node.Camera);
+        ApplySceneComponents(e, node.Components);
         ids.emplace(node.Id, e);
         entities_.push_back(e);
     }
@@ -54,6 +73,7 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
             scene.Entities.back().Sprite = *sprite;
         if (auto* camera = e.try_get<Camera2D>())
             scene.Entities.back().Camera = *camera;
+        scene.Entities.back().Components = CaptureSceneComponents(e);
     }
     SaveScene(path, scene);
 }
@@ -243,6 +263,29 @@ void SceneEditor::Inspector() {
         edited |= EditParticleSettings(emitter.Particle);
         return edited;
     });
+    for (const auto& type : ComponentRegistry()) {
+        const auto id = type.Id(world_);
+        if (!selected_.has(id))
+            continue;
+        ImGui::PushID(type.Name.c_str());
+        ImGui::Separator();
+        ImGui::TextUnformatted(type.Name.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove")) {
+            selected_.remove(id);
+            Dirty = true;
+        } else {
+            auto fields = type.Read(selected_);
+            for (const auto& field : type.Fields) {
+                auto& value = fields.at(field.Name);
+                if (EditField(field.Name, value)) {
+                    type.Write(selected_, {{field.Name, value}});
+                    Dirty = true;
+                }
+            }
+        }
+        ImGui::PopID();
+    }
     ImGui::Separator();
     if (ImGui::Button("+ Add Component"))
         ImGui::OpenPopup("Components");
@@ -262,6 +305,13 @@ void SceneEditor::Inspector() {
         if (ImGui::MenuItem("Camera2D", nullptr, false, !hasCamera)) {
             selected_.add<Camera2D>();
             Dirty = true;
+        }
+        for (const auto& type : ComponentRegistry()) {
+            auto id = type.Id(world_);
+            if (ImGui::MenuItem(type.Name.c_str(), nullptr, false, !selected_.has(id))) {
+                selected_.add(id);
+                Dirty = true;
+            }
         }
         ImGui::EndPopup();
     }

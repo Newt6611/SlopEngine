@@ -4,6 +4,7 @@
 #include "engine/components/particle_emitter_2d.h"
 #include "engine/components/scene_2d.h"
 #include "engine/components/transform.h"
+#include "engine/serialization/component_registry.h"
 #include <optional>
 
 #include <filesystem>
@@ -20,6 +21,7 @@ struct SceneNode {
     std::optional<ParticleEmitter2D> Emitter{};
     std::optional<Sprite2D> Sprite{};
     std::optional<Camera2D> Camera{};
+    SceneComponents Components{};
 };
 
 struct SceneDefinition {

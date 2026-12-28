@@ -81,6 +81,27 @@ ParticleDefinition2D ReadParticle(simdjson::ondemand::object& root) {
     Validate(p);
     return p;
 }
+
+SceneFields ReadFields(const SceneComponent& type, simdjson::ondemand::object object) {
+    SceneFields fields;
+    for (auto item : object) {
+        const auto& field = type.Field(item.unescaped_key().value());
+        auto value = std::visit(
+            [&]<typename T>(T) -> SceneValue {
+                if constexpr (std::is_same_v<T, float>)
+                    return item.value().get_float().value();
+                else if constexpr (std::is_same_v<T, bool>)
+                    return item.value().get_bool().value();
+                else
+                    return ReadVector<T>(item.value().get_array().value());
+            },
+            field.Default);
+        if (!fields.emplace(field.Name, value).second)
+            throw std::runtime_error("Duplicate field: " + type.Name + "." + field.Name);
+    }
+    return fields;
+}
+
 void Validate(const SceneDefinition& scene) {
     if (scene.Name.empty() || !simdjson::validate_utf8(scene.Name))
         throw std::runtime_error("Expected a scene name");
@@ -91,6 +112,25 @@ void Validate(const SceneDefinition& scene) {
             throw std::runtime_error("Invalid 2D size");
     };
     for (const auto& node : scene.Entities) {
+        for (const auto& [name, values] : node.Components) {
+            const auto& type = FindSceneComponent(name);
+            for (const auto& [key, value] : values) {
+                bool finite = std::visit(
+                    []<typename T>(T v) {
+                        if constexpr (std::is_arithmetic_v<T>)
+                            return bool(std::isfinite(v));
+                        else {
+                            for (int i = 0; i < v.length(); ++i)
+                                if (!std::isfinite(v[i]))
+                                    return false;
+                            return true;
+                        }
+                    },
+                    value);
+                if (!finite || type.Field(key).Default.index() != value.index())
+                    throw std::runtime_error("Invalid field: " + name + "." + key);
+            }
+        }
         if (node.Camera) {
             if (hasCamera)
                 throw std::runtime_error("Only one Camera2D is supported");
@@ -182,8 +222,13 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
                 }
                 continue;
             }
-            if (key != "Transform")
-                throw std::runtime_error("Unsupported scene component: " + std::string(key));
+            if (key != "Transform") {
+                const auto& type = FindSceneComponent(key);
+                auto fields = ReadFields(type, component.value().get_object().value());
+                if (!node.Components.emplace(type.Name, std::move(fields)).second)
+                    throw std::runtime_error("Duplicate component: " + type.Name);
+                continue;
+            }
             auto transform = component.value().get_object().value();
             node.Local.Position = ReadVector<glm::vec3>(transform["position"].get_array().value());
             auto q = ReadVector<glm::vec4>(transform["rotation"].get_array().value());
@@ -353,6 +398,28 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) 
         } else if (node.Emitter) {
             out.append_raw(R"(,"ParticleEmitter2D":{"name":)");
             WriteParticleFields(out, node.Emitter->Particle);
+            out.append_raw("}");
+        }
+        for (const auto& [name, fields] : node.Components) {
+            out.append_comma();
+            out.escape_and_append_with_quotes(name);
+            out.append_raw(":{");
+            bool firstField = true;
+            for (const auto& [key, value] : fields) {
+                if (!firstField)
+                    out.append_comma();
+                firstField = false;
+                out.escape_and_append_with_quotes(key);
+                out.append_raw(":");
+                std::visit(
+                    [&]<typename T>(T v) {
+                        if constexpr (std::is_arithmetic_v<T>)
+                            out.append(v);
+                        else
+                            WriteVector(out, v);
+                    },
+                    value);
+            }
             out.append_raw("}");
         }
         out.append_raw("}}");

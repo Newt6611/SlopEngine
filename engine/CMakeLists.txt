@@ -7,6 +7,8 @@ add_library(engine STATIC
     assets/easing.h
     assets/particle_definition_2d.h
     serialization/particle_serializer.h
+    serialization/component_registry.cpp
+    serialization/component_registry.h
     serialization/slop_file.cpp
     serialization/slop_file.h
     assets/animation_clip.h

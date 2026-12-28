@@ -78,6 +78,20 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
+### Optional Dawn build (macOS)
+
+SDL GPU remains the renderer. To check Dawn integration on macOS, configure
+a separate build and run the instance creation test.
+
+```sh
+cmake -S . -B build-dawn -DSLOP_ENABLE_DAWN=ON
+cmake --build build-dawn --target slop_dawn_tests
+ctest --test-dir build-dawn -R '^slop\.dawn$' --output-on-failure
+```
+
+Only an enabled build downloads the pinned Dawn Apple XCFramework and
+matching headers. CMake verifies both archives with SHA-256.
+
 ## Slop Editor
 
 The standalone editor opens an empty workspace. Use File > New to create
@@ -121,6 +135,33 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
   have one camera. Play previews that frame without editor guides, defaulting
   to 16 by 9 units at the origin. Stop restores the editor view. Edits during
   preview persist. Play does not launch game scripts.
+
+### Reflected scene components
+
+Select an entity and use + Add Component to edit PointLight, DirectionalLight,
+SpotLight, FlyCameraController, Control, Button, Draggable or UIImage.
+The editor saves their registered properties. The preview does not run
+lighting, camera controls or UI systems. UIImage currently stores only Color.
+
+Add a default-constructible component to `ComponentRegistry()` in
+`engine/serialization/component_registry.cpp` to expose its editable fields.
+
+```cpp
+Component<PointLight>("PointLight")
+    .Member("Position", &PointLight::Position)
+    .Member("Color", &PointLight::Color)
+    .Member("Intensity", &PointLight::Intensity),
+```
+
+The same declaration registers Flecs Meta members, populates the Inspector
+and defines the JSON keys under each entity's `components` object.
+Fields support float, bool and GLM float vectors of length 2–4. A missing
+field uses its C++ default when creating the component. Register only
+persistent properties. Leave runtime pointers, callbacks and derived fields
+out. Transform, Sprite2D, Camera2D and ParticleEmitter2D retain their
+specialized controls and existing file formats.
+
+### Editor shortcuts and layout
 
 Use File > Open, Save or Save As to enter a path. Relative paths use the
 working directory. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S
