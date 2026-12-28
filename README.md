@@ -80,15 +80,28 @@ With Visual Studio's default multi-configuration generator, run
 
 ## Slop Editor
 
-The standalone editor opens a looping particle preview by default. Build it
-from the project root or pass a version 1 particle file on the command line.
+The standalone editor opens an empty workspace. Use File > New to create
+a Scene or Particle 2D document. Open one or more existing version 1
+`.slop` files from the command line, File > Open or the Assets browser.
+The file's `type` field selects the editor for each tab.
 
 ```sh
 cmake -S . -B build
 cmake --build build --target editor -j8
 ./build/editor/editor
-./build/editor/editor firework.slop
+./build/editor/editor courtyard.slop firework.slop
 ```
+
+Assets lists folders and `.slop` files starting in the working directory.
+Click a folder to enter it or an asset to open or focus its tab. Refresh
+rescans the current folder. Each tab keeps its own edits and selection.
+Close a tab with Ctrl+W or Command+W.
+
+Scene files store entity IDs, names, parent links and local transforms.
+Use + Entity and + Child in Hierarchy, then edit the selected entity in
+Inspector. The isometric grid shows a wireframe guide for each transform.
+Rotations appear in degrees and serialize as XYZW quaternions. This first
+version rejects scene components other than Transform to prevent data loss.
 
 Use File > Open, Save or Save As to enter a path. Relative paths use the
 working directory. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S
@@ -99,7 +112,7 @@ Drag panel tabs to rearrange the workspace. The editor stores its docking
 layout in the SDL preferences directory. Window > Reset layout restores the
 default arrangement. F3 toggles Performance. The graph shows the last 120
 frame times. The draw counters cover the previous preview frame and exclude
-the editor UI.
+the editor UI, including the isometric guides.
 
 Dear ImGui is linked only into the editor. Configure with
 `-DSLOP_BUILD_EDITOR=OFF` to build without the editor dependency.

@@ -3,6 +3,7 @@
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/serialization/particle_serializer.h"
+#include "engine/serialization/slop_file.h"
 
 #include <chrono>
 #include <filesystem>
@@ -65,6 +66,8 @@ void ParticleFile(const std::filesystem::path& path) {
         "name": "煙火", "type": "particle2d", "version": 1
     })";
     std::ofstream(path) << source;
+    Check(std::holds_alternative<ParticleDefinition2D>(LoadSlopFile(path)),
+          "Dispatch particle asset");
     auto p = LoadParticle2D(path);
     Check(p.Name == "煙火" && p.Count == 50 && p.Gravity.y == 40.5f, "Read particle");
     p.Name += " \"A\"\n";
@@ -110,6 +113,34 @@ void ParticleFile(const std::filesystem::path& path) {
     reject("2.5", "-1");
     reject("40.5", "invalid");
 }
+
+void SceneFile(const std::filesystem::path& path) {
+    SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
+    auto& local = scene.Entities[0].Local;
+    local.Position = {1, 2, 3};
+    local.Scale = {2, 1, 1};
+    local.Rotation = glm::quat{0, 0, 1, 0};
+    SaveScene(path, scene);
+    auto result = std::get<SceneDefinition>(LoadSlopFile(path));
+    Check(result.Name == scene.Name && result.Entities.size() == 2, "Scene dispatch");
+    const auto& child = result.Entities.front();
+    Check(child.Parent == "root" && child.Id == "child" && child.Name == "Child" &&
+              child.Local.Position == local.Position && child.Local.Scale == local.Scale &&
+              child.Local.Rotation == local.Rotation,
+          "Scene child transform round trip");
+    ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
+    scene.Entities[1].Parent = "child";
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    scene.Entities[1].Parent = "unknown";
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    scene.Entities[1].Id = "child";
+    ExpectFailure<std::runtime_error>([&] { SaveScene(path, scene); });
+    std::ofstream(path)
+        << R"({"version":1,"type":"scene","name":"Test","data":{"entities":[{"id":"root","name":"root","components":{"Unknown":{}}}]}})";
+    ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(path); });
+    std::ofstream(path) << R"({"version":1,"type":"unknown","name":"Test","data":{}})";
+    ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(path); });
+}
 } // namespace
 
 int main() {
@@ -119,6 +150,8 @@ int main() {
     std::filesystem::create_directory(dir);
     Translations(dir / "strings.json");
     ParticleFile(dir / "firework.slop");
+    SceneFile(dir / "scene.slop");
+    std::filesystem::remove(dir / "scene.slop");
     std::filesystem::remove(dir / "strings.json");
     std::filesystem::remove(dir / "firework.slop");
     std::filesystem::remove(dir);

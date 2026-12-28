@@ -1,0 +1,256 @@
+#include "engine/serialization/slop_file.h"
+#include "engine/serialization/particle_serializer.h"
+#include <unordered_map>
+#include <unordered_set>
+
+#include <simdjson.h>
+
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+#include <system_error>
+
+namespace slop {
+namespace {
+using Builder = simdjson::builder::string_builder;
+
+void Validate(const ParticleDefinition2D& p) {
+    if (p.Name.empty() || !simdjson::validate_utf8(p.Name))
+        throw std::runtime_error("Expected a nonempty UTF-8 particle name");
+    if (p.Count < 0 || !std::isfinite(p.Duration) || p.Duration <= 0)
+        throw std::runtime_error("Invalid particle count or duration");
+    if (!(p.Angle >= 0 && p.Angle <= 360))
+        throw std::runtime_error("Expected a circle angle from 0 to 360 degrees");
+    if (!(p.MaxVelocity >= p.MinVelocity))
+        throw std::runtime_error("Particle velocity range is reversed");
+    for (float value : {p.MinVelocity, p.MaxVelocity, p.Drag, p.StartSize, p.EndSize})
+        if (!std::isfinite(value) || value < 0)
+            throw std::runtime_error("Expected finite nonnegative particle speed, drag and size");
+    for (float value : {p.Gravity.x, p.Gravity.y, p.StartColor.r, p.StartColor.g, p.StartColor.b,
+                        p.StartColor.a, p.EndColor.r, p.EndColor.g, p.EndColor.b, p.EndColor.a})
+        if (!std::isfinite(value))
+            throw std::runtime_error("Expected finite particle gravity and colors");
+}
+
+template <class Vec> Vec ReadVector(simdjson::ondemand::array array) {
+    Vec result{};
+    int i = 0;
+    for (auto value : array) {
+        if (i == result.length())
+            throw std::runtime_error("Too many vector components");
+        result[i++] = value.get_float().value();
+    }
+    if (i != result.length())
+        throw std::runtime_error("Missing vector components");
+    return result;
+}
+
+void WriteVector(Builder& out, const auto& vector) {
+    out.start_array();
+    for (int i = 0; i < vector.length(); ++i) {
+        if (i)
+            out.append_comma();
+        out.append(vector[i]);
+    }
+    out.end_array();
+}
+
+ParticleDefinition2D ReadParticle(simdjson::ondemand::object& root) {
+    ParticleDefinition2D p;
+    p.Name = root["name"].get_string().value();
+    auto data = root["data"].get_object().value();
+    auto emission = data["emission"].get_object().value();
+    p.Count = emission["count"].get_int32().value();
+    p.Duration = emission["duration"].get_float().value();
+    p.Loop = emission["loop"].get_bool().value();
+    auto shape = data["shape"].get_object().value();
+    if (shape["type"].get_string().value() != "circle")
+        throw std::runtime_error("Unsupported particle shape");
+    p.Angle = shape["angle"].get_float().value();
+    auto velocity = data["velocity"].get_object().value();
+    p.MinVelocity = velocity["min"].get_float().value();
+    p.MaxVelocity = velocity["max"].get_float().value();
+    p.Gravity = ReadVector<glm::vec2>(data["gravity"].get_array().value());
+    p.Drag = data["drag"].get_float().value();
+    auto size = data["size"].get_object().value();
+    p.StartSize = size["start"].get_float().value();
+    p.EndSize = size["end"].get_float().value();
+    auto color = data["color"].get_object().value();
+    p.StartColor = ReadVector<glm::vec4>(color["start"].get_array().value());
+    p.EndColor = ReadVector<glm::vec4>(color["end"].get_array().value());
+    Validate(p);
+    return p;
+}
+void Validate(const SceneDefinition& scene) {
+    if (scene.Name.empty() || !simdjson::validate_utf8(scene.Name))
+        throw std::runtime_error("Expected a scene name");
+    std::unordered_map<std::string, std::string> parents;
+    for (const auto& node : scene.Entities) {
+        if (node.Id.empty() || !parents.emplace(node.Id, node.Parent).second)
+            throw std::runtime_error("Missing or duplicate entity ID");
+        if (!simdjson::validate_utf8(node.Name) || !simdjson::validate_utf8(node.Id))
+            throw std::runtime_error("Invalid UTF-8 in scene entity");
+        const auto& t = node.Local;
+        for (int i = 0; i < 3; ++i)
+            if (!std::isfinite(t.Position[i]) || !std::isfinite(t.Scale[i]))
+                throw std::runtime_error("Invalid transform");
+        const float norm = glm::length(t.Rotation);
+        if (!std::isfinite(norm) || std::abs(norm - 1.f) > 0.001f)
+            throw std::runtime_error("Expected a unit quaternion");
+    }
+    std::unordered_set<std::string> checked;
+    for (const auto& node : scene.Entities) {
+        std::unordered_set<std::string> chain;
+        for (auto id = node.Id; !id.empty() && !checked.contains(id); id = parents.at(id)) {
+            if (!parents.contains(id))
+                throw std::runtime_error("Unknown parent: " + id);
+            if (!chain.insert(id).second)
+                throw std::runtime_error("Cycle in scene hierarchy");
+        }
+        checked.insert(chain.begin(), chain.end());
+    }
+}
+
+SceneDefinition ReadScene(simdjson::ondemand::object& root) {
+    SceneDefinition scene;
+    scene.Name = root["name"].get_string().value();
+    for (auto item : root["data"]["entities"].get_array()) {
+        SceneNode node;
+        auto object = item.get_object().value();
+        node.Id = object["id"].get_string().value();
+        node.Name = object["name"].get_string().value();
+        auto parent = object["parent"];
+        if (parent.error() != simdjson::NO_SUCH_FIELD)
+            node.Parent = parent.get_string().value();
+        for (auto component : object["components"].get_object()) {
+            const auto key = component.unescaped_key().value();
+            if (key != "Transform")
+                throw std::runtime_error("Unsupported scene component: " + std::string(key));
+            auto transform = component.value().get_object().value();
+            node.Local.Position = ReadVector<glm::vec3>(transform["position"].get_array().value());
+            auto q = ReadVector<glm::vec4>(transform["rotation"].get_array().value());
+            node.Local.Rotation = glm::quat{q.w, q.x, q.y, q.z};
+            node.Local.Scale = ReadVector<glm::vec3>(transform["scale"].get_array().value());
+        }
+        scene.Entities.push_back(std::move(node));
+    }
+    Validate(scene);
+    return scene;
+}
+
+void WriteFile(const std::filesystem::path& path, Builder& out) {
+    // Only replace the previous asset after the complete document reaches disk.
+    const auto json = out.view().value();
+    auto temporary = path;
+    temporary += ".tmp";
+    std::ofstream file(temporary, std::ios::binary | std::ios::noreplace);
+    if (!file)
+        throw std::runtime_error("Cannot create " + temporary.string());
+    file << json;
+    file.close();
+    std::error_code error;
+    if (file)
+        std::filesystem::rename(temporary, path, error);
+    if (!file || error) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error("Cannot save asset " + path.string());
+    }
+}
+
+} // namespace
+
+SlopFile LoadSlopFile(const std::filesystem::path& path) {
+    try {
+        auto input = simdjson::padded_string::load(path.native()).value();
+        simdjson::ondemand::parser parser;
+        auto doc = parser.iterate(input).value();
+        if (auto error = doc.validate())
+            throw simdjson::simdjson_error(error);
+        auto root = doc.get_object().value();
+        if (root["version"].get_uint64().value() != 1)
+            throw std::runtime_error("Unsupported .slop version");
+        const auto type = root["type"].get_string().value();
+        if (type == "particle2d")
+            return ReadParticle(root);
+        if (type == "scene")
+            return ReadScene(root);
+        throw std::runtime_error("Unsupported .slop type: " + std::string(type));
+    } catch (const std::exception& error) {
+        throw std::runtime_error(path.string() + ": " + error.what());
+    }
+}
+
+ParticleDefinition2D LoadParticle2D(const std::filesystem::path& path) {
+    auto file = LoadSlopFile(path);
+    if (auto* p = std::get_if<ParticleDefinition2D>(&file))
+        return std::move(*p);
+    throw std::runtime_error("Expected a particle2d file: " + path.string());
+}
+
+void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) {
+    Validate(scene);
+    Builder out;
+    out.append_raw(R"({"version":1,"type":"scene",)");
+    out.append_key_value("name", scene.Name);
+    out.append_raw(R"(,"data":{"entities":[)");
+    bool first = true;
+    for (const auto& node : scene.Entities) {
+        if (!first)
+            out.append_comma();
+        first = false;
+        out.append_raw("\n  {");
+        out.append_key_value("id", node.Id);
+        out.append_comma();
+        out.append_key_value("name", node.Name);
+        if (!node.Parent.empty()) {
+            out.append_comma();
+            out.append_key_value("parent", node.Parent);
+        }
+        const auto& t = node.Local;
+        out.append_raw(R"(,"components":{"Transform":{"position":)");
+        WriteVector(out, t.Position);
+        out.append_raw(R"(,"rotation":)");
+        WriteVector(out, glm::vec4{t.Rotation.x, t.Rotation.y, t.Rotation.z, t.Rotation.w});
+        out.append_raw(R"(,"scale":)");
+        WriteVector(out, t.Scale);
+        out.append_raw("}}}");
+    }
+    out.append_raw("\n]}}\n");
+    WriteFile(path, out);
+}
+
+void SaveParticle2D(const std::filesystem::path& path, const ParticleDefinition2D& p) {
+    Validate(p);
+    Builder out;
+    out.append_raw("{\n  \"version\": 1,\n  \"type\": \"particle2d\",\n  \"name\": ");
+    out.escape_and_append_with_quotes(p.Name);
+    out.append_raw(",\n  \"data\": {\n    \"emission\": {");
+    out.append_key_value("count", p.Count);
+    out.append_comma();
+    out.append_key_value("duration", p.Duration);
+    out.append_comma();
+    out.append_key_value("loop", p.Loop);
+    out.append_raw("},\n    \"shape\": {\"type\":\"circle\",");
+    out.append_key_value("angle", p.Angle);
+    out.append_raw("},\n    \"velocity\": {");
+    out.append_key_value("min", p.MinVelocity);
+    out.append_comma();
+    out.append_key_value("max", p.MaxVelocity);
+    out.append_raw("},\n    \"gravity\": ");
+    WriteVector(out, p.Gravity);
+    out.append_raw(",\n    ");
+    out.append_key_value("drag", p.Drag);
+    out.append_raw(",\n    \"size\": {");
+    out.append_key_value("start", p.StartSize);
+    out.append_comma();
+    out.append_key_value("end", p.EndSize);
+    out.append_raw("},\n    \"color\": {\"start\":");
+    WriteVector(out, p.StartColor);
+    out.append_raw(",\"end\":");
+    WriteVector(out, p.EndColor);
+    out.append_raw("}\n  }\n}\n");
+
+    WriteFile(path, out);
+}
+} // namespace slop

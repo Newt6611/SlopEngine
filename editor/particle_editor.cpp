@@ -1,4 +1,5 @@
 #include "particle_editor.h"
+#include "engine/serialization/particle_serializer.h"
 
 #include "engine/rhi/device.h"
 #include "engine/rhi/sdl_texture.h"
@@ -24,6 +25,11 @@ void ParticleEditor::SetParticle(ParticleDefinition2D particle) {
     time_ = 0;
     playing_ = rebuild_ = true;
     Dirty = false;
+}
+
+void ParticleEditor::Hierarchy() {
+    ImGui::TextDisabled("Particle 2D");
+    ImGui::TextWrapped("%s", Particle.Name.c_str());
 }
 
 void ParticleEditor::Inspector() {
@@ -119,12 +125,7 @@ void ParticleEditor::Preview(RenderContext& context, CommandBuffer& commands) {
                     {.Texture = texture_.get(), .ClearColor = {.003f, .006f, .018f, 1.f}});
 }
 
-void ParticleEditor::Draw(RenderContext& context, CommandBuffer& commands) {
-    if (ImGui::Begin("Inspector"))
-        Inspector();
-    ImGui::End();
-    if (ImGui::Begin("Preview"))
-        Preview(context, commands);
-    ImGui::End();
+void ParticleEditor::Save(const std::filesystem::path& path) const {
+    SaveParticle2D(path, Particle);
 }
 } // namespace editor

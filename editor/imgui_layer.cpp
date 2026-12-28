@@ -37,7 +37,8 @@ ImGuiLayer::ImGuiLayer(const SDLSwapchain& swapchain) {
     style.ItemSpacing = {8, 7};
     style.WindowMinSize = {180, 100};
     style.Colors[ImGuiCol_Header] = {0.14f, 0.26f, 0.26f, 1.f};
-    style.Colors[ImGuiCol_TabSelected] = {0.17f, 0.23f, 0.27f, 1.f};
+    style.Colors[ImGuiCol_Tab] = {0.12f, 0.15f, 0.20f, 1.f};
+    style.Colors[ImGuiCol_TabSelected] = {0.09f, 0.35f, 0.32f, 1.f};
     style.Colors[ImGuiCol_TabSelectedOverline] = {0.34f, 0.84f, 0.70f, 1.f};
     style.Colors[ImGuiCol_Button] = {0.11f, 0.33f, 0.31f, 1.f};
     style.Colors[ImGuiCol_ButtonHovered] = {0.13f, 0.45f, 0.41f, 1.f};
@@ -92,15 +93,19 @@ void ImGuiLayer::BeginFrame() {
 }
 
 void ImGuiLayer::DockSpace(bool reset) {
-    const auto id = ImGui::GetID("SlopWorkspace");
+    const auto id = ImGui::GetID("SlopDocuments");
     if (reset || !ImGui::DockBuilderGetNode(id)) {
         ImGui::DockBuilderRemoveNode(id);
         ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(id, ImGui::GetMainViewport()->WorkSize);
-        ImGuiID preview, inspector, performance;
+        ImGuiID preview, inspector, performance, left, assets;
         ImGui::DockBuilderSplitNode(id, ImGuiDir_Right, 0.27f, &inspector, &preview);
         ImGui::DockBuilderSplitNode(inspector, ImGuiDir_Down, 0.34f, &performance, &inspector);
-        ImGui::DockBuilderDockWindow("Preview", preview);
+        ImGui::DockBuilderSplitNode(preview, ImGuiDir_Left, 0.24f, &left, &preview);
+        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.48f, &assets, &left);
+        ImGui::DockBuilderDockWindow("Hierarchy", left);
+        ImGui::DockBuilderDockWindow("Assets", assets);
+        ImGui::DockBuilderDockWindow("Workspace", preview);
         ImGui::DockBuilderDockWindow("Inspector", inspector);
         ImGui::DockBuilderDockWindow("Performance", performance);
         ImGui::DockBuilderFinish(id);

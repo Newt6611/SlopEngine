@@ -1,0 +1,331 @@
+#include "workspace.h"
+#include "engine/serialization/slop_file.h"
+#include "imgui_layer.h"
+#include "particle_editor.h"
+#include "scene_editor.h"
+
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace editor {
+namespace fs = std::filesystem;
+using namespace slop;
+
+Workspace::Workspace(RenderContext& context) : context_(context) { Browse(fs::current_path()); }
+
+void Workspace::Browse(const fs::path& directory) {
+    try {
+        std::vector<fs::path> folders, files;
+        for (const auto& entry :
+             fs::directory_iterator(directory, fs::directory_options::skip_permission_denied)) {
+            if (entry.path().filename().string().starts_with('.'))
+                continue;
+            std::error_code ec;
+            if (entry.is_directory(ec))
+                folders.push_back(entry.path());
+            else if (entry.path().extension() == ".slop" && entry.is_regular_file(ec))
+                files.push_back(entry.path());
+        }
+        std::ranges::sort(folders);
+        std::ranges::sort(files);
+        directory_ = directory;
+        folders_ = std::move(folders);
+        files_ = std::move(files);
+    } catch (const std::exception& e) {
+        error_ = e.what();
+    }
+}
+
+void Workspace::Assets() {
+    fs::path next;
+    if (ImGui::Button("Up"))
+        next = directory_.parent_path();
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh"))
+        next = directory_;
+    ImGui::TextDisabled("%s", directory_.filename().string().c_str());
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", directory_.string().c_str());
+    ImGui::Separator();
+    for (const auto& folder : folders_)
+        if (ImGui::Selectable((folder.filename().string() + "/").c_str()))
+            next = folder;
+    for (const auto& file : files_)
+        if (ImGui::Selectable(file.filename().string().c_str(), active_ && active_->Path == file)) {
+            Open(file);
+            break;
+        }
+    if (!next.empty())
+        Browse(next);
+}
+
+void Workspace::Add(std::unique_ptr<Document> doc, const fs::path& path) {
+    doc->Path = path;
+    doc->Title = path.empty() ? "Untitled " + std::to_string(++serial_) : path.filename().string();
+    active_ = focus_ = doc.get();
+    documents_.push_back(std::move(doc));
+}
+
+void Workspace::New(bool scene) {
+    if (scene)
+        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}));
+    else
+        Add(std::make_unique<ParticleEditor>(context_));
+}
+
+void Workspace::Open(const fs::path& path) {
+    try {
+        auto file = fs::canonical(path);
+        for (auto& doc : documents_)
+            if (doc->Path == file) {
+                active_ = focus_ = doc.get();
+                return;
+            }
+        auto asset = LoadSlopFile(file);
+        if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
+            Add(std::make_unique<SceneEditor>(*scene), file);
+        } else {
+            auto particle = std::make_unique<ParticleEditor>(context_);
+            particle->SetParticle(std::get<ParticleDefinition2D>(std::move(asset)));
+            Add(std::move(particle), file);
+        }
+        if (file.parent_path() != directory_)
+            Browse(file.parent_path());
+    } catch (const std::exception& e) {
+        error_ = e.what();
+    }
+}
+
+void Workspace::Save(const fs::path& path) {
+    const auto file = fs::weakly_canonical(fs::absolute(path));
+    if (file.extension() != ".slop")
+        throw std::runtime_error("Use a .slop filename.");
+    for (auto& doc : documents_)
+        if (doc.get() != active_ && doc->Path == file)
+            throw std::runtime_error("File is already open in another tab.");
+    active_->Save(file);
+    active_->Path = file;
+    active_->Title = file.filename().string();
+    active_->Dirty = false;
+    Browse(file.parent_path());
+}
+
+void Workspace::Close() {
+    if (active_ == closing_)
+        active_ = nullptr;
+    std::erase_if(documents_, [&](auto& doc) { return doc.get() == closing_; });
+    closing_ = nullptr;
+    if (!active_ && !documents_.empty())
+        active_ = documents_.back().get();
+    focus_ = active_;
+}
+
+void Workspace::Tabs(CommandBuffer& commands) {
+    if (documents_.empty()) {
+        ImGui::Dummy({0.f, 40.f});
+        ImGui::SeparatorText("Slop Editor");
+        ImGui::TextDisabled("Create a document or open a .slop asset.");
+        ImGui::Spacing();
+        if (ImGui::Button("New scene", {130, 36}))
+            New(true);
+        ImGui::SameLine();
+        if (ImGui::Button("New particle", {130, 36}))
+            New(false);
+        ImGui::SameLine();
+        if (ImGui::Button("Open...", {100, 36}))
+            open_ = true;
+        return;
+    }
+    if (!ImGui::BeginTabBar("Documents",
+                            ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
+        return;
+    for (auto& doc : documents_) {
+        bool keep = true;
+        ImGuiTabItemFlags flags =
+            doc->Dirty ? ImGuiTabItemFlags_UnsavedDocument : ImGuiTabItemFlags_None;
+        if (doc.get() == focus_)
+            flags |= ImGuiTabItemFlags_SetSelected;
+        auto label = doc->Title + "###doc" + std::to_string(reinterpret_cast<uintptr_t>(doc.get()));
+        bool selected = ImGui::BeginTabItem(label.c_str(), &keep, flags);
+        if (ImGui::IsItemHovered() && !doc->Path.empty())
+            ImGui::SetTooltip("%s", doc->Path.string().c_str());
+        if (!keep)
+            closing_ = doc.get();
+        if (selected) {
+            if (!focus_ || focus_ == doc.get()) {
+                active_ = doc.get();
+                focus_ = nullptr;
+                doc->Preview(context_, commands);
+            }
+            ImGui::EndTabItem();
+        }
+    }
+    ImGui::EndTabBar();
+}
+
+void Workspace::FileDialog(bool save) {
+    const char* title = save ? "Save as" : "Open asset";
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    ImGui::TextUnformatted("Path to .slop file");
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(500);
+    const bool enter =
+        ImGui::InputText("##path", &typed_path_, ImGuiInputTextFlags_EnterReturnsTrue);
+    std::error_code ec;
+    const bool overwrite =
+        save && typed_path_ != active_->Path.string() && fs::exists(typed_path_, ec);
+    if (overwrite)
+        ImGui::TextUnformatted("An existing file will be replaced.");
+    if (!error_.empty())
+        ImGui::TextWrapped("%s", error_.c_str());
+    if (ImGui::Button(save ? (overwrite ? "Replace" : "Save") : "Open") || (enter && !overwrite)) {
+        error_.clear();
+        try {
+            if (save)
+                Save(typed_path_);
+            else
+                Open(typed_path_);
+            if (error_.empty())
+                ImGui::CloseCurrentPopup();
+        } catch (const std::exception& e) {
+            error_ = e.what();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        error_.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_requested) {
+    bool save = false, reset = false;
+    if (ImGui::BeginMainMenuBar()) {
+        ImGui::TextUnformatted("SLOP");
+        ImGui::Separator();
+        if (ImGui::BeginMenu("File")) {
+            if (ImGui::BeginMenu("New")) {
+                if (ImGui::MenuItem("Scene"))
+                    New(true);
+                if (ImGui::MenuItem("Particle 2D"))
+                    New(false);
+                ImGui::EndMenu();
+            }
+            open_ = ImGui::MenuItem("Open...");
+            save = ImGui::MenuItem("Save", nullptr, false, active_);
+            save_as_ = ImGui::MenuItem("Save as...", nullptr, false, active_);
+            if (ImGui::MenuItem("Close tab", nullptr, false, active_))
+                closing_ = active_;
+            ImGui::Separator();
+            close_requested |= ImGui::MenuItem("Quit");
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Window")) {
+            ImGui::MenuItem("Performance", "F3", &ui.ShowPerformance);
+            reset = ImGui::MenuItem("Reset layout");
+            ImGui::EndMenu();
+        }
+        ImGui::EndMainMenuBar();
+    }
+    ui.DockSpace(reset);
+    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+        open_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O);
+        if (active_) {
+            save |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S);
+            save_as_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_W))
+                closing_ = active_;
+        }
+    }
+
+    if (ImGui::Begin("Assets"))
+        Assets();
+    ImGui::End();
+    if (ImGui::Begin("Workspace"))
+        Tabs(commands);
+    ImGui::End();
+    if (ImGui::Begin("Hierarchy")) {
+        if (active_) {
+            ImGui::PushID(active_);
+            active_->Hierarchy();
+            ImGui::PopID();
+        } else
+            ImGui::TextDisabled("No scene selected");
+    }
+    ImGui::End();
+    if (ImGui::Begin("Inspector")) {
+        if (active_) {
+            ImGui::PushID(active_);
+            active_->Inspector();
+            ImGui::PopID();
+        } else
+            ImGui::TextDisabled("No selection");
+    }
+    ImGui::End();
+
+    if (save && active_) {
+        if (active_->Path.empty())
+            save_as_ = true;
+        else
+            try {
+                Save(active_->Path);
+            } catch (const std::exception& e) {
+                error_ = e.what();
+            }
+    }
+    if (open_ || (save_as_ && active_)) {
+        typed_path_ = open_ ? directory_.string() + "/"
+                            : (active_->Path.empty() ? (directory_ / (active_->Title + ".slop"))
+                                                     : active_->Path)
+                                  .string();
+        ImGui::OpenPopup(open_ ? "Open asset" : "Save as");
+        open_ = save_as_ = false;
+    }
+    FileDialog(false);
+    FileDialog(true);
+    if (close_requested) {
+        closing_ = nullptr;
+        if (std::ranges::any_of(documents_, [](const auto& doc) { return doc->Dirty; }))
+            ImGui::OpenPopup("Unsaved changes");
+        else
+            Quit = true;
+    }
+    if (closing_ && closing_->Dirty && !ImGui::IsPopupOpen("Unsaved changes"))
+        ImGui::OpenPopup("Unsaved changes");
+    if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (closing_)
+            ImGui::Text("Discard edits to %s?", closing_->Title.c_str());
+        else
+            ImGui::TextUnformatted("Discard all unsaved edits and quit?");
+        if (ImGui::Button("Cancel")) {
+            closing_ = nullptr;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Discard")) {
+            if (!closing_)
+                Quit = true;
+            else
+                closing_->Dirty = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (!error_.empty() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        ImGui::OpenPopup("Asset error");
+    if (ImGui::BeginPopupModal("Asset error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("%s", error_.c_str());
+        if (ImGui::Button("OK")) {
+            error_.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+} // namespace editor

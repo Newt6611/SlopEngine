@@ -1,4 +1,5 @@
 #pragma once
+#include "document.h"
 
 #include "engine/assets/particle_definition_2d.h"
 #include "engine/renderer/canvas_2d.h"
@@ -7,18 +8,17 @@
 
 namespace editor {
 
-class ParticleEditor {
+class ParticleEditor final : public Document {
 public:
     explicit ParticleEditor(slop::RenderContext& context);
     void SetParticle(slop::ParticleDefinition2D particle);
-    void Draw(slop::RenderContext& context, slop::CommandBuffer& commands);
-
-    slop::ParticleDefinition2D Particle;
-    bool Dirty = false;
+    void Save(const std::filesystem::path& path) const override;
 
 private:
-    void Inspector();
-    void Preview(slop::RenderContext& context, slop::CommandBuffer& commands);
+    slop::ParticleDefinition2D Particle;
+    void Hierarchy() override;
+    void Inspector() override;
+    void Preview(slop::RenderContext& context, slop::CommandBuffer& commands) override;
 
     slop::SpritePass sprites_;
     std::unique_ptr<slop::Texture> texture_;
