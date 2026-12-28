@@ -1,6 +1,7 @@
 #include "engine/rhi/dawn/dawn_device.h"
 
 #include "engine/core/logger.h"
+#include "engine/rhi/dawn/dawn_buffer.h"
 #include "engine/rhi/dawn/dawn_graphics_pipeline.h"
 #include "engine/rhi/dawn/dawn_swapchain.h"
 
@@ -28,36 +29,53 @@ public:
             pipeline->GetFormat() != target_.GetFormat())
             log::Fatal("Dawn pipeline does not match the render pass");
         pass_.SetPipeline(pipeline->GetNativePipeline());
-        bound_ = true;
+        stride_ = pipeline->GetVertexStride();
     }
-    void BindVertexBuffer(const VertexBuffer&) override { Unsupported(); }
-    void BindIndexBuffer(const IndexBuffer&) override { Unsupported(); }
+    void BindVertexBuffer(const VertexBuffer& buffer) override {
+        pass_.SetVertexBuffer(0, GetDawnBuffer(target_.GetDevice(), buffer), 0, buffer.GetSize());
+        vertex_bytes_ = buffer.GetSize();
+    }
+    void BindIndexBuffer(const IndexBuffer& buffer) override {
+        pass_.SetIndexBuffer(GetDawnBuffer(target_.GetDevice(), buffer), wgpu::IndexFormat::Uint16,
+                             0, buffer.GetSize());
+        index_count_ = buffer.GetSize() / sizeof(std::uint16_t);
+    }
     void BindFragmentSamplers(std::uint32_t, std::span<const TextureBinding>) override {
-        Unsupported();
+        log::Fatal("Dawn sampler bindings are not implemented yet");
     }
     void Draw(std::uint32_t count) override {
-        if (!bound_) {
-            log::Error("Bind a graphics pipeline before drawing");
+        if (!stride_ || (*stride_ && count > vertex_bytes_ / *stride_)) {
+            log::Error("Draw requires a pipeline and enough bound vertices");
             return;
         }
         pass_.Draw(count);
         ++stats_.DrawCalls;
         stats_.Triangles += count / 3;
     }
-    void DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
-        Unsupported();
+    void DrawIndexed(std::uint32_t count, std::uint32_t first, std::uint32_t offset,
+                     std::uint32_t instances) override {
+        if (!instances)
+            return;
+        if (!stride_ || !index_count_ || first > index_count_ || count > index_count_ - first ||
+            offset > INT32_MAX || (*stride_ && offset >= vertex_bytes_ / *stride_)) {
+            log::Error("DrawIndexed requires a pipeline and valid vertex and index ranges");
+            return;
+        }
+        pass_.DrawIndexed(count, instances, first, static_cast<std::int32_t>(offset));
+        ++stats_.DrawCalls;
+        ++stats_.IndexedDrawCalls;
+        stats_.Triangles += std::uint64_t{count / 3} * instances;
     }
 
 private:
-    [[noreturn]] static void Unsupported() {
-        log::Fatal("Dawn vertex, index and sampler bindings are not implemented yet");
-    }
     wgpu::RenderPassEncoder pass_;
     TextureSize size_;
     bool& active_;
     const DawnSwapchain& target_;
     RenderStats& stats_;
-    bool bound_ = false;
+    std::optional<std::uint32_t> stride_;
+    std::uint32_t vertex_bytes_ = 0;
+    std::uint32_t index_count_ = 0;
 };
 
 class DawnCommandBuffer final : public CommandBuffer {
@@ -125,7 +143,7 @@ public:
     }
 
     std::unique_ptr<CopyPass> BeginCopyPass() override {
-        log::Fatal("Dawn copy passes are not implemented yet");
+        return BeginDawnCopyPass(device_, encoder_, active_);
     }
     void PushVertexUniformData(std::uint32_t, std::span<const std::byte>) override {
         log::Fatal("Dawn vertex uniforms are not implemented yet");

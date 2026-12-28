@@ -1,10 +1,13 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -22,10 +25,25 @@ int main() try {
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
         slop::AssetManager assets(*device);
-        for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
-            if (assets.LoadShader("triangle", stage).GetStage() != stage)
-                return 1;
+        for (const auto* shader : {"triangle", "quad"}) {
+            for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
+                if (assets.LoadShader(shader, stage).GetStage() != stage)
+                    return 1;
+            }
         }
+
+        // A six-byte index copy needs padding both between uploads and at the end.
+        constexpr std::uint16_t indices[] = {0, 1, 2};
+        constexpr float positions[] = {0.f, 1.f, -1.f, -1.f, 1.f, -1.f};
+        auto index = device->CreateIndexBuffer(sizeof(indices));
+        auto vertex = device->CreateVertexBuffer(sizeof(positions));
+        if (index->GetSize() != sizeof(indices) || vertex->GetSize() != sizeof(positions))
+            return 1;
+        slop::UploadBatch upload;
+        upload.Add(std::as_bytes(std::span(indices)), *index);
+        upload.Add(std::as_bytes(std::span(positions)), *vertex);
+        upload.Add(std::as_bytes(std::span(indices)), *index);
+        upload.Submit(*device);
     }
 
     // Some Dawn archives override libc++ filebuf and break the exclusive

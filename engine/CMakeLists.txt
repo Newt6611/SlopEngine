@@ -126,6 +126,8 @@ add_library(engine STATIC
     rhi/dawn/dawn_device.cpp
     rhi/dawn/dawn_swapchain.h
     rhi/dawn/dawn_swapchain.cpp
+    rhi/dawn/dawn_buffer.h
+    rhi/dawn/dawn_buffer.cpp
     rhi/dawn/dawn_command_buffer.cpp
     rhi/dawn/dawn_graphics_pipeline.h
     rhi/dawn/dawn_graphics_pipeline.cpp

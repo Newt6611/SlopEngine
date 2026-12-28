@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace slop {
 namespace {
@@ -76,9 +77,38 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
         log::Fatal("Expected a swapchain and shaders belonging to this Dawn device");
     if (vs->Stage != ShaderStage::VERTEX || fs->Stage != ShaderStage::FRAGMENT)
         log::Fatal("Expected a vertex shader followed by a fragment shader");
-    if (layout.Stride || !layout.Attributes.empty() || state.ColorFormat || state.Depth ||
-        state.FillMode != FillMode::FILL || state.BlendMode != BlendMode::OPAQUE)
-        log::Fatal("Dawn currently supports opaque swapchain draws with an empty vertex layout");
+    if (state.ColorFormat || state.Depth || state.FillMode != FillMode::FILL ||
+        state.BlendMode != BlendMode::OPAQUE)
+        log::Fatal("Dawn currently supports opaque swapchain draws without depth");
+    if ((layout.Stride == 0) != layout.Attributes.empty() || layout.Stride % 4)
+        log::Fatal("Expected vertex attributes and a four-byte aligned stride, or an empty layout");
+
+    std::vector<wgpu::VertexAttribute> attributes;
+    attributes.reserve(layout.Attributes.size());
+    for (const auto& input : layout.Attributes) {
+        auto& attribute = attributes.emplace_back();
+        attribute.shaderLocation = input.Location;
+        attribute.offset = input.Offset;
+        std::uint32_t width;
+        switch (input.Format) {
+        case VertexFormat::FLOAT2:
+            attribute.format = wgpu::VertexFormat::Float32x2;
+            width = 8;
+            break;
+        case VertexFormat::FLOAT3:
+            attribute.format = wgpu::VertexFormat::Float32x3;
+            width = 12;
+            break;
+        case VertexFormat::FLOAT4:
+            attribute.format = wgpu::VertexFormat::Float32x4;
+            width = 16;
+            break;
+        default:
+            log::Fatal("Unknown vertex format");
+        }
+        if (input.Offset > layout.Stride || width > layout.Stride - input.Offset)
+            log::Fatal("Vertex attribute exceeds the stride");
+    }
 
     wgpu::ColorTargetState target{};
     target.format = surface->GetFormat();
@@ -88,6 +118,15 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     fragment_state.targetCount = 1;
     fragment_state.targets = &target;
     wgpu::RenderPipelineDescriptor desc{};
+    wgpu::VertexBufferLayout binding{};
+    if (!attributes.empty()) {
+        binding.arrayStride = layout.Stride;
+        binding.stepMode = wgpu::VertexStepMode::Vertex;
+        binding.attributeCount = attributes.size();
+        binding.attributes = attributes.data();
+        desc.vertex.bufferCount = 1;
+        desc.vertex.buffers = &binding;
+    }
     desc.vertex.module = vs->Module;
     desc.vertex.entryPoint = vs->Entry.c_str();
     desc.fragment = &fragment_state;
@@ -110,7 +149,8 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     CheckValidation(instance_, device_, "graphics pipeline");
     if (!pipeline)
         log::Fatal("Failed to create Dawn graphics pipeline");
-    return std::make_unique<DawnGraphicsPipeline>(device_, target.format, std::move(pipeline));
+    return std::make_unique<DawnGraphicsPipeline>(device_, target.format, layout.Stride,
+                                                  std::move(pipeline));
 }
 
 } // namespace slop

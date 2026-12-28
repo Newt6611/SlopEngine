@@ -97,14 +97,5 @@ std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc) {
 std::unique_ptr<Texture> DawnDevice::CreateTexture(TextureDesc) {
     log::Fatal("Dawn textures are not implemented yet");
 }
-std::unique_ptr<VertexBuffer> DawnDevice::CreateVertexBuffer(std::uint32_t) {
-    log::Fatal("Dawn vertex buffers are not implemented yet");
-}
-std::unique_ptr<IndexBuffer> DawnDevice::CreateIndexBuffer(std::uint32_t) {
-    log::Fatal("Dawn index buffers are not implemented yet");
-}
-std::unique_ptr<TransferBuffer> DawnDevice::CreateTransferBuffer(std::uint32_t) {
-    log::Fatal("Dawn transfer buffers are not implemented yet");
-}
 
 } // namespace slop
