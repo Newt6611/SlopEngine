@@ -21,7 +21,14 @@ Sampler2D<float4> BaseColorTexture : register(t0, space2) : register(s0, space2)
 #ifdef SLOP_NO_SHADOWS
 Sampler2D<float4> NormalTexture : register(t1, space2) : register(s1, space2);
 #else
+#ifdef SLOP_WEBGPU
+// A WebGPU depth view requires texture_depth_2d. PCF compares the raw depth in the shader.
+DepthTexture2D ShadowMap;
+[[vk::binding(sampler_stride + 1, 2)]]
+SamplerState ShadowSampler;
+#else
 Sampler2D<float> ShadowMap : register(t1, space2) : register(s1, space2);
+#endif
 [[vk::binding(2 * sampler_stride, 2)]]
 Sampler2D<float4> NormalTexture : register(t2, space2) : register(s2, space2);
 #endif
@@ -146,17 +153,19 @@ float SunVisibility(float3 world_position, float3 normal) {
     // UV starts at the top left. Depth is already in [0, 1] inside the light frustum.
     float2 uv = light_ndc.xy * float2(0.5f, -0.5f) + 0.5f;
     float current_depth = light_ndc.z;
-    if (any(uv < 0.0f) || any(uv > 1.0f) || current_depth < 0.0f || current_depth > 1.0f) {
-        return 1.0f;
-    }
+    bool outside = any(uv < 0.0f) || any(uv > 1.0f) || current_depth < 0.0f || current_depth > 1.0f;
 
     // At grazing angles, depth varies more across a single shadow texel.
     float facing = saturate(dot(normal, SurfaceToSun.xyz));
     float bias = max(0.005f * (1.0f - facing), 0.0005f);
 
     uint width, height;
+#ifdef SLOP_WEBGPU
+    ShadowMap.GetDimensions(width, height);
+#else
     // Query the texture alone so Slang does not emit the sampler as a dimension argument.
     ShadowMap.__getTexture().GetDimensions(width, height);
+#endif
     float2 texel_size = 1.0f / float2(width, height);
 
     // PCF averages visibility after each depth comparison.
@@ -164,11 +173,16 @@ float SunVisibility(float3 world_position, float3 normal) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             float2 sample_uv = uv + float2(x, y) * texel_size;
+#ifdef SLOP_WEBGPU
+            float closest_depth = ShadowMap.Sample(ShadowSampler, sample_uv);
+#else
             float closest_depth = ShadowMap.SampleLevel(sample_uv, 0.0f);
+#endif
             visibility += current_depth > closest_depth + bias ? 0.0f : 1.0f;
         }
     }
-    return visibility / 9.0f;
+    // Keep implicit-LOD samples in uniform control flow for WGSL.
+    return outside ? 1.0f : visibility / 9.0f;
 #endif
 }
 

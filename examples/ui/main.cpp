@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         slop::SDLWindow window(
             {.Title = "Slop Engine | UI Example", .Width = 960, .Height = 600, .Resizable = true});
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::Select2DBackend(argc, argv));
+        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         auto& font = assets.LoadFont("fonts/nunito.ttf", 24);

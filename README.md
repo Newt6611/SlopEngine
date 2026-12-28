@@ -56,9 +56,9 @@ simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2
 
 Dawn Native builds from the pinned Git submodule and requires
 Python 3 for code generation. The RHI example defaults to Dawn.
-On macOS, the 2D sprite batch, animation, UI and particles examples also default
-to Dawn Metal. Append `--sdl` to run any of them with SDL GPU instead.
-The 2D examples use SDL GPU on other platforms.
+The 3D sandbox, 2D sprite batch, animation, UI and particles examples default
+to Dawn Metal on macOS and SDL GPU on other platforms. Append `--sdl` to
+select SDL GPU explicitly.
 
 Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
 project root, initialize the top-level dependencies and Slang's dependencies
@@ -94,6 +94,8 @@ Run these commands from the project root.
 cmake -S . -B build
 cmake --build build
 ./build/examples/sandbox/sandbox
+# To run the same scene with SDL GPU
+./build/examples/sandbox/sandbox --sdl
 ```
 
 With Visual Studio's default multi-configuration generator, run
@@ -136,7 +138,8 @@ cmake --build build --target rhi_example
 Only the Metal backend currently supports a Dawn swapchain in Slop.
 The Dawn tests run without a window and require GPU access. They cover shader
 compilation, uploads, offscreen rendering, depth testing, mesh instancing
-and lighting with pixel readback.
+and lighting with pixel readback. Shadow tests check full light, partial
+occlusion and full shade using a 3×3 PCF kernel.
 
 ```sh
 cmake --build build --target slop_dawn_tests
@@ -1231,16 +1234,18 @@ count match. Each pipeline still builds its own graphics state.
 
 | Backend | In-memory output |
 | --- | --- |
-| Vulkan | SPIR-V 1.3 |
-| Direct3D 12 on Windows | DXIL via the DXC library |
-| Metal on macOS | Metal Shading Language source |
+| Dawn Native | WGSL |
+| SDL GPU Vulkan | SPIR-V 1.3 |
+| SDL GPU Direct3D 12 on Windows | DXIL via the DXC library |
+| SDL GPU Metal on macOS | Metal Shading Language source |
 
 Keep the Slang shared library accessible to the executable along with the
 shader sources. Windows builds copy the required DLLs beside the sandbox.
 
 ## Device and resource ownership
 
-The sandbox selects the GPU backend with `slop::CreateDevice(slop::Backend::SDL)`.
+The sandbox passes the backend selected by `slop::examples::SelectGraphicsBackend`
+to `slop::CreateDevice`.
 The device creates resources and command buffers through the public RHI
 interfaces. Each factory returns a `std::unique_ptr` owned by the caller.
 Keep the device alive until its resources are destroyed and the window

@@ -11,6 +11,7 @@
 #include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
 
+#include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
@@ -326,7 +327,54 @@ bool CheckLighting(slop::Device& device, slop::AssetManager& assets) {
     if (!check({102, 153, 204, 255}))
         return false;
     scene.SpotLights.front().Forward = {1, 0, 0};
-    return check({102, 153, 51, 255});
+    if (!check({102, 153, 51, 255}))
+        return false;
+
+    // A 3x3 depth map gives each PCF tap its own texel. Only the red sun casts shadows.
+    scene.SpotLights.front().Forward = {0, 0, -1};
+    scene.Sun->Intensity = 0.6f;
+    const auto& shadow_vs = assets.LoadShader("shadow", ShaderStage::VERTEX, {.UniformBuffers = 2});
+    const auto& shadow_fs = assets.LoadShader("shadow", ShaderStage::FRAGMENT);
+    const auto& shaded_fs =
+        assets.LoadShader("mesh", ShaderStage::FRAGMENT, {.UniformBuffers = 2, .Samplers = 3});
+    auto shadow_map = device.CreateTexture(
+        {3, 3, TextureFormat::DEPTH16_UNORM,
+         TextureUsageFlags::DEPTH_STENCIL_TARGET | TextureUsageFlags::SAMPLED});
+    auto layout = Vertex::GetLayout();
+    layout.Attributes = layout.Attributes.first(1);
+    auto shadow = device.CreateGraphicsPipeline(nullptr, shadow_vs, shadow_fs, layout,
+                                                {.Depth = DepthState{shadow_map->GetFormat()}});
+    auto shaded = device.CreateGraphicsPipeline(nullptr, vs, shaded_fs, Vertex::GetLayout(),
+                                                {.ColorFormat = target->GetFormat()});
+    const auto light_vp = glm::orthoRH_ZO(-1.f, 1.f, -1.f, 1.f, -1.f, 1.f);
+    const auto check_shadow = [&](float scale, float z, std::uint8_t red) {
+        auto commands = device.CreateCommandBuffer();
+        {
+            auto pass = commands->BeginRenderPass(
+                std::nullopt, DepthAttachment{.Texture = *shadow_map, .StoreOp = StoreOp::STORE});
+            pass->BindGraphicsPipeline(*shadow);
+            commands->PushVertexUniformData(0, std::as_bytes(std::span{&light_vp, 1}));
+            const auto occluder =
+                glm::scale(glm::translate(glm::mat4(1.f), {0, 0, z}), {scale, scale, 1.f});
+            model.Draw(*commands, *pass, occluder);
+        }
+        {
+            auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
+            pass->BindGraphicsPipeline(*shaded);
+            const TextureBinding map{*shadow_map, *sampler};
+            pass->BindFragmentSamplers(1, std::span{&map, 1});
+            PushMeshFrameUniforms(*commands, camera, scene, false, light_vp);
+            model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
+                forward_material_layout.Bind(*commands, *pass, model, material, fallback);
+            });
+        }
+        commands->Submit();
+        const std::uint8_t expected[] = {red, 153, 204, 255};
+        return CheckPixels(*target, std::as_bytes(std::span(expected)));
+    };
+    // Behind the receiver, covering only the center tap, then covering all nine taps.
+    return check_shadow(3.f, -0.5f, 204) && check_shadow(0.5f, 0.5f, 187) &&
+           check_shadow(3.f, 0.5f, 51);
 }
 
 } // namespace

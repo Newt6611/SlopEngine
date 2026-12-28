@@ -6,7 +6,7 @@
 
 namespace slop::examples {
 
-[[nodiscard]] inline Backend Select2DBackend(int argc, char** argv) {
+[[nodiscard]] inline Backend SelectGraphicsBackend(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--sdl")
             return Backend::SDL;

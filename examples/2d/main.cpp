@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
             .Resizable = true,
         });
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::Select2DBackend(argc, argv));
+        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");

@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
                                 .Height = 540,
                                 .Resizable = true});
         slop::SDLInput input(window);
-        auto device = slop::CreateDevice(slop::examples::Select2DBackend(argc, argv));
+        auto device = slop::CreateDevice(slop::examples::SelectGraphicsBackend(argc, argv));
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         slop::Renderer renderer(*device, *swapchain, assets,
