@@ -31,6 +31,7 @@ public:
     [[nodiscard]] glm::vec2 GetMousePosition() const override { return mouse_position_; }
     [[nodiscard]] bool HasMouseFocus() const override { return mouse_focus_; }
     [[nodiscard]] glm::vec2 GetMouseDelta() const override { return mouse_delta_; }
+    [[nodiscard]] glm::vec2 GetMouseWheelDelta() const override { return wheel_delta_; }
     [[nodiscard]] bool IsMouseCaptured() const override;
     void SetMouseCapture(bool enabled) override;
 
@@ -39,6 +40,7 @@ private:
     glm::vec2 mouse_position_{0.0f};
     bool mouse_focus_ = false;
     glm::vec2 mouse_delta_{0.0f};
+    glm::vec2 wheel_delta_{0.0f};
     std::bitset<SDL_SCANCODE_COUNT> keys_pressed_;
     std::bitset<SDL_SCANCODE_COUNT> keys_released_;
     std::uint32_t buttons_pressed_ = 0;

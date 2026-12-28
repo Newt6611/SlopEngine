@@ -41,6 +41,8 @@ public:
     [[nodiscard]] virtual glm::vec2 GetMousePosition() const = 0;
     [[nodiscard]] virtual bool HasMouseFocus() const = 0;
     [[nodiscard]] virtual glm::vec2 GetMouseDelta() const = 0;
+    // Scroll accumulated this frame. Positive Y scrolls up.
+    [[nodiscard]] virtual glm::vec2 GetMouseWheelDelta() const { return {}; }
     [[nodiscard]] virtual bool IsMouseCaptured() const = 0;
     virtual void SetMouseCapture(bool enabled) = 0;
 };

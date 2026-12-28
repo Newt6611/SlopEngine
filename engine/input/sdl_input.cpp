@@ -44,6 +44,7 @@ void SDLInput::Update() {
         keys_released_.reset();
         buttons_pressed_ = 0;
         buttons_released_ = 0;
+        wheel_delta_ = {};
     };
     clear_edges();
     auto* window = window_.GetNativeWindow();
@@ -65,6 +66,13 @@ void SDLInput::Update() {
             if (focused_ && !event.key.repeat) {
                 auto& edges = event.type == SDL_EVENT_KEY_DOWN ? keys_pressed_ : keys_released_;
                 edges.set(event.key.scancode);
+            }
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (focused_) {
+                const auto& wheel = event.wheel;
+                const float sign = wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f;
+                wheel_delta_ += glm::vec2{wheel.x, wheel.y} * sign;
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:

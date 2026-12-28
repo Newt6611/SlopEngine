@@ -45,6 +45,7 @@ void SDLWindow::PollEvents() {
         switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_MOUSE_WHEEL:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
         case SDL_EVENT_WINDOW_FOCUS_LOST:
