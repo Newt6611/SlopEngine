@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -27,9 +28,12 @@ int main(int argc, char** argv) try {
     auto swapchain = device->CreateSwapchain(window);
     AssetManager assets(*device);
     const char* shader = triangle ? "triangle" : "quad";
-    const auto& vertex = assets.LoadShader(shader, ShaderStage::VERTEX);
+    const auto uniforms = triangle ? 0u : 1u;
+    const auto& vertex =
+        assets.LoadShader(shader, ShaderStage::VERTEX, {.UniformBuffers = uniforms});
     const auto& fragment =
-        assets.LoadShader(shader, ShaderStage::FRAGMENT, {.Samplers = triangle ? 0u : 1u});
+        assets.LoadShader(shader, ShaderStage::FRAGMENT,
+                          {.UniformBuffers = uniforms, .Samplers = triangle ? 0u : 1u});
 
     struct Vertex {
         float Position[2];
@@ -71,6 +75,7 @@ int main(int argc, char** argv) try {
         upload.Submit(*device);
     }
     auto pipeline = device->CreateGraphicsPipeline(swapchain.get(), vertex, fragment, layout);
+    const auto start = std::chrono::steady_clock::now();
     TextureSize previous{};
     while (true) {
         window.PollEvents();
@@ -93,6 +98,12 @@ int main(int argc, char** argv) try {
                 pass->BindIndexBuffer(*index_buffer);
                 const TextureBinding binding{*texture, *sampler};
                 pass->BindFragmentSamplers(0, std::span{&binding, 1});
+                const float time =
+                    std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+                const float transform[] = {1.f, 1.f, 0.3f * std::sin(time), 0.f};
+                const float tint[] = {1.f, 0.75f + 0.25f * std::cos(time * 2.f), 1.f, 1.f};
+                commands->PushVertexUniformData(0, std::as_bytes(std::span(transform)));
+                commands->PushFragmentUniformData(0, std::as_bytes(std::span(tint)));
                 pass->DrawIndexed(std::size(indices));
             }
         }

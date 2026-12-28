@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/rhi/graphics_pipeline.h"
+#include "engine/rhi/shader.h"
 
 #include <webgpu/webgpu_cpp.h>
 
@@ -8,19 +9,33 @@
 
 namespace slop {
 
-// Slang space2 holds fragment texture/sampler pairs.
+// Bind groups mirror the Slang register spaces.
+inline constexpr std::uint32_t VertexUniformGroup = 1;
 inline constexpr std::uint32_t FragmentSamplerGroup = 2;
+inline constexpr std::uint32_t FragmentUniformGroup = 3;
+
+struct DawnUniformLayout {
+    std::uint32_t Count = 0;
+    wgpu::BindGroupLayout Layout;
+};
 
 class DawnGraphicsPipeline final : public GraphicsPipeline {
 public:
     DawnGraphicsPipeline(const wgpu::Device& device, wgpu::TextureFormat format,
                          std::uint32_t stride, wgpu::RenderPipeline pipeline,
-                         std::uint32_t samplers)
+                         std::uint32_t vertex_uniforms, ShaderResources fragment)
         : device_(device), format_(format), stride_(stride), pipeline_(std::move(pipeline)),
-          samplers_(samplers) {
+          samplers_(fragment.Samplers) {
+        if (vertex_uniforms)
+            vertex_uniforms_ = {vertex_uniforms, pipeline_.GetBindGroupLayout(VertexUniformGroup)};
+        if (fragment.UniformBuffers)
+            fragment_uniforms_ = {fragment.UniformBuffers,
+                                  pipeline_.GetBindGroupLayout(FragmentUniformGroup)};
         if (samplers_)
             sampler_layout_ = pipeline_.GetBindGroupLayout(FragmentSamplerGroup);
     }
+    const DawnUniformLayout& GetVertexUniforms() const { return vertex_uniforms_; }
+    const DawnUniformLayout& GetFragmentUniforms() const { return fragment_uniforms_; }
     std::uint32_t GetSamplerCount() const { return samplers_; }
     const wgpu::BindGroupLayout& GetSamplerLayout() const { return sampler_layout_; }
 
@@ -36,6 +51,7 @@ private:
     wgpu::RenderPipeline pipeline_;
     std::uint32_t samplers_;
     wgpu::BindGroupLayout sampler_layout_;
+    DawnUniformLayout vertex_uniforms_, fragment_uniforms_;
 };
 
 } // namespace slop

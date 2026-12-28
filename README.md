@@ -101,7 +101,8 @@ With Visual Studio's default multi-configuration generator, run
 
 On macOS, the RHI example uses Dawn's Metal backend by default. It uploads
 four vertices with UVs, six 16-bit indices and a 2×2 sRGB texture through
-`UploadBatch`. One `DrawIndexed(6)` draws the textured quad. Use `--triangle` for
+`UploadBatch`. Vertex and fragment uniforms animate the quad’s horizontal
+position and tint each frame. One `DrawIndexed(6)` draws it. Use `--triangle` for
 the bufferless `SV_VertexID` path or add `--sdl` to either mode to run SDL GPU.
 Both backends use the same Slang source for each shape.
 

@@ -6,17 +6,45 @@
 #include "engine/rhi/dawn/dawn_swapchain.h"
 #include "engine/rhi/dawn/dawn_texture.h"
 
+#include <algorithm>
+#include <cstring>
 #include <utility>
 #include <vector>
 
 namespace slop {
 namespace {
 
+struct UniformStage {
+    std::vector<wgpu::BindGroupEntry> Slots;
+    bool Dirty = true;
+
+    void Bind(const wgpu::Device& device, const wgpu::RenderPassEncoder& pass, std::uint32_t group,
+              const DawnUniformLayout& layout) {
+        if (!Dirty || !layout.Count)
+            return;
+        for (std::uint32_t i = 0; i < layout.Count; ++i) {
+            if (i >= Slots.size() || !Slots[i].buffer)
+                log::Fatal("Missing Dawn uniform at group {} slot {}", group, i);
+        }
+        wgpu::BindGroupDescriptor desc{};
+        desc.layout = layout.Layout;
+        desc.entryCount = layout.Count;
+        desc.entries = Slots.data();
+        pass.SetBindGroup(group, device.CreateBindGroup(&desc));
+        Dirty = false;
+    }
+};
+
+struct UniformState {
+    UniformStage Vertex, Fragment;
+};
+
 class DawnRenderPass final : public RenderPass {
 public:
     DawnRenderPass(wgpu::RenderPassEncoder pass, TextureSize size, bool& active,
-                   const DawnSwapchain& target, RenderStats& stats)
-        : pass_(std::move(pass)), size_(size), active_(active), target_(target), stats_(stats) {
+                   const DawnSwapchain& target, RenderStats& stats, UniformState& uniforms)
+        : pass_(std::move(pass)), size_(size), active_(active), target_(target), stats_(stats),
+          uniforms_(uniforms) {
         active_ = true;
     }
     ~DawnRenderPass() override {
@@ -32,6 +60,9 @@ public:
             log::Fatal("Dawn pipeline does not match the render pass");
         pass_.SetPipeline(pipeline->GetNativePipeline());
         stride_ = pipeline->GetVertexStride();
+        vertex_layout_ = pipeline->GetVertexUniforms();
+        fragment_layout_ = pipeline->GetFragmentUniforms();
+        uniforms_.Vertex.Dirty = uniforms_.Fragment.Dirty = true;
         sampler_layout_ = pipeline->GetSamplerLayout();
         sampler_count_ = pipeline->GetSamplerCount();
     }
@@ -75,6 +106,7 @@ public:
             log::Error("Draw requires a pipeline and enough bound vertices");
             return;
         }
+        BindUniforms();
         pass_.Draw(count);
         ++stats_.DrawCalls;
         stats_.Triangles += count / 3;
@@ -88,6 +120,7 @@ public:
             log::Error("DrawIndexed requires a pipeline and valid vertex and index ranges");
             return;
         }
+        BindUniforms();
         pass_.DrawIndexed(count, instances, first, static_cast<std::int32_t>(offset));
         ++stats_.DrawCalls;
         ++stats_.IndexedDrawCalls;
@@ -95,11 +128,18 @@ public:
     }
 
 private:
+    void BindUniforms() {
+        uniforms_.Vertex.Bind(target_.GetDevice(), pass_, VertexUniformGroup, vertex_layout_);
+        uniforms_.Fragment.Bind(target_.GetDevice(), pass_, FragmentUniformGroup, fragment_layout_);
+    }
+
     wgpu::RenderPassEncoder pass_;
     TextureSize size_;
     bool& active_;
     const DawnSwapchain& target_;
     RenderStats& stats_;
+    UniformState& uniforms_;
+    DawnUniformLayout vertex_layout_, fragment_layout_;
     wgpu::BindGroupLayout sampler_layout_;
     std::uint32_t sampler_count_ = 0;
     std::optional<std::uint32_t> stride_;
@@ -155,12 +195,14 @@ public:
             log::Fatal("Cannot begin Dawn render pass");
         ++stats_.RenderPasses;
         return std::make_unique<DawnRenderPass>(std::move(pass), size_, active_, *swapchain_,
-                                                stats_);
+                                                stats_, uniforms_);
     }
 
     void Submit() override {
         if (!encoder_ || active_)
             log::Fatal("Expected an unsubmitted Dawn command buffer with no active pass");
+        if (page_)
+            page_.Unmap();
         auto commands = encoder_.Finish();
         encoder_ = nullptr;
         if (!commands)
@@ -174,14 +216,57 @@ public:
     std::unique_ptr<CopyPass> BeginCopyPass() override {
         return BeginDawnCopyPass(device_, encoder_, active_);
     }
-    void PushVertexUniformData(std::uint32_t, std::span<const std::byte>) override {
-        log::Fatal("Dawn vertex uniforms are not implemented yet");
+    void PushVertexUniformData(std::uint32_t slot, std::span<const std::byte> data) override {
+        Push(uniforms_.Vertex, slot, data);
     }
-    void PushFragmentUniformData(std::uint32_t, std::span<const std::byte>) override {
-        log::Fatal("Dawn fragment uniforms are not implemented yet");
+    void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) override {
+        Push(uniforms_.Fragment, slot, data);
     }
 
 private:
+    void Push(UniformStage& stage, std::uint32_t slot, std::span<const std::byte> data) {
+        if (!encoder_)
+            log::Fatal("Dawn command buffer already submitted");
+        if (!page_ && !device_.GetLimits(&limits_))
+            log::Fatal("Cannot query Dawn uniform limits");
+        if (slot >= limits_.maxUniformBuffersPerShaderStage || data.empty() ||
+            data.size() > limits_.maxUniformBufferBindingSize)
+            log::Fatal("Invalid Dawn uniform slot or data size");
+
+        // Keep earlier draws immutable. Recorded bind groups retain full pages.
+        const auto size = (data.size() + 15) / 16 * 16;
+        const auto alignment = limits_.minUniformBufferOffsetAlignment;
+        auto offset = (used_ + alignment - 1) / alignment * alignment;
+        if (!page_ || offset + size > page_.GetSize()) {
+            if (page_)
+                page_.Unmap();
+            wgpu::BufferDescriptor desc{};
+            desc.size = std::max<std::size_t>(65536, size);
+            desc.usage = wgpu::BufferUsage::Uniform;
+            desc.mappedAtCreation = true;
+            page_ = device_.CreateBuffer(&desc);
+            mapped_ = static_cast<std::byte*>(page_.GetMappedRange());
+            if (!mapped_)
+                log::Fatal("Cannot map Dawn uniform buffer");
+            offset = 0;
+        }
+        std::memcpy(mapped_ + offset, data.data(), data.size());
+        used_ = offset + size;
+        if (stage.Slots.size() <= slot)
+            stage.Slots.resize(slot + 1);
+        auto& entry = stage.Slots[slot];
+        entry.binding = slot;
+        entry.buffer = page_;
+        entry.offset = offset;
+        entry.size = size;
+        stage.Dirty = true;
+    }
+
+    UniformState uniforms_;
+    wgpu::Limits limits_{};
+    wgpu::Buffer page_;
+    std::byte* mapped_ = nullptr;
+    std::size_t used_ = 0;
     const wgpu::Device& device_;
     const wgpu::Queue& queue_;
     wgpu::CommandEncoder encoder_;

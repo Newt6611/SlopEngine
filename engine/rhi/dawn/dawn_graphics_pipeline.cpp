@@ -14,9 +14,9 @@ namespace {
 class DawnShader final : public Shader {
 public:
     DawnShader(const wgpu::Device& device, ShaderStage stage, const char* entry,
-               wgpu::ShaderModule module, std::uint32_t samplers)
+               wgpu::ShaderModule module, ShaderResources resources)
         : Device(device), Stage(stage), Entry(entry), Module(std::move(module)),
-          Samplers(samplers) {}
+          Resources(resources) {}
 
     ShaderStage GetStage() const override { return Stage; }
 
@@ -24,7 +24,7 @@ public:
     ShaderStage Stage;
     std::string Entry;
     wgpu::ShaderModule Module;
-    std::uint32_t Samplers;
+    ShaderResources Resources;
 };
 
 // WebGPU can return a non-null error object. Check validation before caching it.
@@ -50,7 +50,7 @@ std::unique_ptr<Shader> DawnDevice::CreateShader(ShaderStage stage, ShaderFormat
                                                  const char* entry, ShaderResources resources) {
     if (!SupportsShaderFormat(format) || code.empty() || !entry || !*entry)
         log::Fatal("Dawn requires WGSL source and an entry point");
-    if (resources.UniformBuffers || (resources.Samplers && stage != ShaderStage::FRAGMENT))
+    if (resources.Samplers && stage != ShaderStage::FRAGMENT)
         log::Fatal("Dawn currently supports only fragment sampler bindings");
 
     wgpu::ShaderSourceWGSL source{};
@@ -63,8 +63,7 @@ std::unique_ptr<Shader> DawnDevice::CreateShader(ShaderStage stage, ShaderFormat
     CheckValidation(instance_, device_, entry);
     if (!module)
         log::Fatal("Failed to create Dawn shader {}", entry);
-    return std::make_unique<DawnShader>(device_, stage, entry, std::move(module),
-                                        resources.Samplers);
+    return std::make_unique<DawnShader>(device_, stage, entry, std::move(module), resources);
 }
 
 std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapchain* swapchain,
@@ -153,7 +152,8 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
     if (!pipeline)
         log::Fatal("Failed to create Dawn graphics pipeline");
     return std::make_unique<DawnGraphicsPipeline>(device_, target.format, layout.Stride,
-                                                  std::move(pipeline), fs->Samplers);
+                                                  std::move(pipeline), vs->Resources.UniformBuffers,
+                                                  fs->Resources);
 }
 
 } // namespace slop
