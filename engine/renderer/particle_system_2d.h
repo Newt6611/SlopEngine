@@ -8,6 +8,7 @@
 
 namespace slop {
 class Canvas2D;
+struct ParticleDefinition2D;
 
 struct ParticleFrame2D {
     glm::vec2 Position{};
@@ -23,6 +24,8 @@ public:
 
     // Start, duration and playback time share a clock. The sampler receives age in [0, 1).
     void Emit(int count, float start, float duration, Sampler sample);
+    // Emit one cycle at a canvas position. The playback owner controls looping.
+    void Emit(const ParticleDefinition2D& definition, glm::vec2 origin, float start);
     // Advance monotonically, or repeat a time while paused. Clear before restarting the clock.
     void Draw(Canvas2D& canvas, float playback_time);
     void Clear() { bursts_.clear(); }

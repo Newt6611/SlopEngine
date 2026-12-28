@@ -1,0 +1,32 @@
+#pragma once
+
+#include "engine/assets/particle_definition_2d.h"
+#include "engine/renderer/canvas_2d.h"
+#include "engine/renderer/particle_system_2d.h"
+#include "engine/renderer/sprite_pass.h"
+
+namespace editor {
+
+class ParticleEditor {
+public:
+    explicit ParticleEditor(slop::RenderContext& context);
+    void SetParticle(slop::ParticleDefinition2D particle);
+    void Draw(slop::RenderContext& context, slop::CommandBuffer& commands);
+
+    slop::ParticleDefinition2D Particle;
+    bool Dirty = false;
+
+private:
+    void Inspector();
+    void Preview(slop::RenderContext& context, slop::CommandBuffer& commands);
+
+    slop::SpritePass sprites_;
+    std::unique_ptr<slop::Texture> texture_;
+    slop::Canvas2D canvas_{{800, 600}};
+    slop::ParticleSystem2D particles_;
+    float time_ = 0;
+    bool playing_ = true;
+    bool rebuild_ = true;
+};
+
+} // namespace editor

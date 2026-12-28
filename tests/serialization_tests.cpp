@@ -1,5 +1,7 @@
 #include "engine/core/logger.h"
 #include "engine/localization/localization.h"
+#include "engine/renderer/canvas_2d.h"
+#include "engine/renderer/particle_system_2d.h"
 #include "engine/serialization/particle_serializer.h"
 
 #include <chrono>
@@ -76,6 +78,19 @@ void ParticleFile(const std::filesystem::path& path) {
               loaded.StartColor == glm::vec4(3, 0, 1, 1) &&
               loaded.EndColor == glm::vec4(0, 1, 0, 0),
           "Particle round trip");
+    ParticleSystem2D particles;
+    Canvas2D canvas({800, 600});
+    canvas.Begin({800, 600});
+    particles.Emit(loaded, {400, 300}, 0);
+    particles.Draw(canvas, 1.25f);
+    const auto& items = canvas.GetScene().SpriteItems;
+    Check(items.size() == 75 && items.front().Size == glm::vec2(4.5f) &&
+              items.front().Color == glm::vec4(1.5f, 0.5f, 0.5f, 0.5f),
+          "Playback uses the loaded definition");
+    canvas.Begin({800, 600});
+    particles.Draw(canvas, loaded.Duration);
+    Check(items.empty(), "One burst finishes even for a looping asset");
+
     p.Duration = 0;
     ExpectFailure<std::runtime_error>([&] { SaveParticle2D(path, p); });
     Check(LoadParticle2D(path).Duration == 2.5f, "Invalid save overwrote file");

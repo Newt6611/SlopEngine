@@ -78,28 +78,31 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
-## Debug performance panel
+## Slop Editor
 
-Debug builds show a Dear ImGui panel in the upper-right corner of the SDL
-window. Press F3 to hide or reopen it, drag the title bar to move it, or
-click the arrow to collapse it. The graph tracks the last 120 frame times
-in milliseconds, including time spent waiting between frames.
-
-The rendering counters come from `Renderer::GetLastFrameStats()` for the
-previous frame. Draw calls include indexed draws. Triangle counts include
-instances. The panel renders after post-processing and the game UI, and its
-own pass and draws are excluded from the counters.
-
-For a single-configuration generator, build the Debug sandbox separately.
+The standalone editor opens a looping particle preview by default. Build it
+from the project root or pass a version 1 particle file on the command line.
 
 ```sh
-cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/debug --target sandbox
-./build/debug/examples/sandbox/sandbox
+cmake -S . -B build
+cmake --build build --target editor -j8
+./build/editor/editor
+./build/editor/editor firework.slop
 ```
 
-Only the Debug configuration compiles Dear ImGui and its SDL3 and SDL GPU
-backends. The rendering counters remain available in all configurations.
+Use File > Open, Save or Save As to enter a path. Relative paths use the
+working directory. The shortcuts are Ctrl+O, Ctrl+S and Ctrl+Shift+S
+(Command on macOS). An asterisk marks unsaved edits. Drag the timeline to
+pause and scrub. Preview supports up to 100,000 particles per burst.
+
+Drag panel tabs to rearrange the workspace. The editor stores its docking
+layout in the SDL preferences directory. Window > Reset layout restores the
+default arrangement. F3 toggles Performance. The graph shows the last 120
+frame times. The draw counters cover the previous preview frame and exclude
+the editor UI.
+
+Dear ImGui is linked only into the editor. Configure with
+`-DSLOP_BUILD_EDITOR=OFF` to build without the editor dependency.
 
 ## Using a local checkout
 
@@ -147,7 +150,9 @@ Paths are relative to the working directory unless absolute. The serializer
 reads and writes the circle emitter parameters shown in the
 [round-trip test](tests/serialization_tests.cpp). Invalid data and file I/O
 failures throw `std::runtime_error`. Loading returns a definition without
-starting playback. Custom C++ samplers remain runtime-only.
+starting playback. Call `particles.Emit(edited, origin, start)` on a
+`ParticleSystem2D` to emit one cycle. The caller controls looping. Custom C++
+samplers remain runtime-only.
 
 ## 2D particle example
 

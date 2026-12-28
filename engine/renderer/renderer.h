@@ -4,10 +4,6 @@
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/sprite_pass.h"
 
-#ifdef SLOP_DEBUG_OVERLAY
-#include "engine/debug/debug_overlay.h"
-#endif
-
 #include <memory>
 
 namespace slop {
@@ -38,9 +34,6 @@ private:
     SpritePass sprite_pass_;
     CanvasRenderer canvas_renderer_;
     std::unique_ptr<RenderPipeline> pipeline_;
-#ifdef SLOP_DEBUG_OVERLAY
-    std::unique_ptr<DebugOverlay> overlay_;
-#endif
 };
 
 } // namespace slop

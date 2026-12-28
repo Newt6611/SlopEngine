@@ -122,6 +122,11 @@ if(PROJECT_IS_TOP_LEVEL)
         set_tests_properties(slop.audio PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 
+    option(SLOP_BUILD_EDITOR "Build the Slop editor" ON)
+    if(SLOP_BUILD_EDITOR)
+        add_subdirectory(editor)
+    endif()
+
     add_subdirectory(examples/sandbox)
     add_subdirectory(examples/2d)
     add_subdirectory(examples/animation)

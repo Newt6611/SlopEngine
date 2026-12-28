@@ -28,10 +28,11 @@ public:
     void PushFragmentUniformData(std::uint32_t slot, std::span<const std::byte> data) override;
     void Submit() override;
 
+    // Borrowed SDL handles for native passes before Submit().
+    [[nodiscard]] SDL_GPUCommandBuffer* GetNativeCommandBuffer() const { return command_buffer_; }
+    [[nodiscard]] SDL_GPUTexture* GetSwapchainTexture() const { return swapchain_texture_; }
+
 private:
-#ifdef SLOP_DEBUG_OVERLAY
-    friend class DebugOverlay;
-#endif
     SDLDevice& device_;
     SDL_GPUCommandBuffer* command_buffer_ = nullptr;
     bool pass_active_ = false;

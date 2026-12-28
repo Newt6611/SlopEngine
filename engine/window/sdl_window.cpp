@@ -1,9 +1,6 @@
 #include "engine/window/sdl_window.h"
 
 #include "engine/core/logger.h"
-#ifdef SLOP_DEBUG_OVERLAY
-#include "engine/debug/debug_overlay.h"
-#endif
 #include <SDL3/SDL.h>
 
 #include <string>
@@ -38,10 +35,6 @@ void SDLWindow::PollEvents() {
     input_events_.clear();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
-#ifdef SLOP_DEBUG_OVERLAY
-        if (overlay_)
-            overlay_->ProcessEvent(event);
-#endif
         switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
@@ -62,10 +55,6 @@ void SDLWindow::PollEvents() {
             break;
         }
     }
-#ifdef SLOP_DEBUG_OVERLAY
-    if (overlay_)
-        overlay_->BeginFrame();
-#endif
 }
 
 glm::ivec2 SDLWindow::GetDrawableSize() const {
