@@ -52,7 +52,7 @@ dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 Flecs 4.2.0 stores entities and components, GLM 1.0.3 supplies math headers,
 stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
-nlohmann/json parses JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
+simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 For a new checkout, clone with `git clone --recurse-submodules https://github.com/Newt6611/SlopEngine.git`.
 For an existing checkout, run the following from the project root after
@@ -127,6 +127,27 @@ Left-click to pause or resume all three players.
 cmake --build build --target animation_example
 ./build/examples/animation/animation_example
 ```
+
+## Particle asset files
+
+A version 1 `particle2d` asset is a UTF-8 JSON document with a `.slop`
+extension. Use the same typed definition in tools and games.
+
+```cpp
+#include "engine/serialization/particle_serializer.h"
+
+slop::ParticleDefinition2D firework{.Name = "Firework"};
+slop::SaveParticle2D("firework.slop", firework);
+auto edited = slop::LoadParticle2D("firework.slop");
+edited.Count = 200;
+slop::SaveParticle2D("firework.slop", edited);
+```
+
+Paths are relative to the working directory unless absolute. The serializer
+reads and writes the circle emitter parameters shown in the
+[round-trip test](tests/serialization_tests.cpp). Invalid data and file I/O
+failures throw `std::runtime_error`. Loading returns a definition without
+starting playback. Custom C++ samplers remain runtime-only.
 
 ## 2D particle example
 

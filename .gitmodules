@@ -20,9 +20,6 @@
 	path = submodule/slang
 	url = https://github.com/shader-slang/slang.git
 	shallow = true
-[submodule "submodule/json"]
-	path = submodule/json
-	url = https://github.com/nlohmann/json.git
 [submodule "submodule/flecs"]
 	path = submodule/flecs
 	url = https://github.com/SanderMertens/flecs.git
@@ -32,3 +29,6 @@
 [submodule "submodule/imgui"]
 	path = submodule/imgui
 	url = https://github.com/ocornut/imgui.git
+[submodule "submodule/simdjson"]
+	path = submodule/simdjson
+	url = https://github.com/simdjson/simdjson.git

@@ -1,0 +1,110 @@
+#include "engine/core/logger.h"
+#include "engine/localization/localization.h"
+#include "engine/serialization/particle_serializer.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using namespace slop;
+
+void Check(bool ok, const char* message) {
+    if (!ok)
+        throw std::runtime_error(message);
+}
+
+template <class Error> void ExpectFailure(auto operation) {
+    try {
+        operation();
+    } catch (const Error&) {
+        return;
+    }
+    throw std::runtime_error("Expected invalid data to be rejected");
+}
+
+void Translations(const std::filesystem::path& path) {
+    Localization strings;
+    strings.SetLanguage("zh");
+    strings.SetFallback("en");
+    std::ofstream(path) << R"({"fallback":"Hello","score":"Score"})";
+    strings.Load(path, "en");
+    std::ofstream(path) << R"({"s\u0063ore":"分數\n\"得分\"","empty":""})";
+    strings.Load(path, "zh");
+    Check(strings.Get("score") == "分數\n\"得分\"", "Escaped translation");
+    Check(strings.Get("empty").empty(), "Empty translation");
+    Check(strings.Get("fallback") == "Hello", "Fallback language");
+    Check(strings.Get("missing") == "missing", "Missing key");
+    const auto revision = strings.GetRevision();
+    for (auto bad : {R"({"score":"new","bad":42})", R"({"score":"new"} {})", "[]", "{"}) {
+        std::ofstream(path) << bad;
+        ExpectFailure<log::FatalError>([&] { strings.Load(path, "zh"); });
+        Check(strings.GetRevision() == revision && strings.Get("score") == "分數\n\"得分\"",
+              "Failed reload changed catalog");
+    }
+    std::ofstream(path) << R"({"score":"old","score":"new"})";
+    strings.Load(path, "zh");
+    Check(strings.GetRevision() == revision + 1 && strings.Get("score") == "new", "Catalog reload");
+}
+
+void ParticleFile(const std::filesystem::path& path) {
+    // Deliberately use a different field order from the writer.
+    const std::string source = R"({
+        "data": {
+            "gravity": [-2, 40.5], "drag": 0.125,
+            "size": {"end": 1, "start": 8},
+            "shape": {"angle": 180, "type": "circle"},
+            "color": {"start": [3,0,1,1], "end": [0,1,0,0]},
+            "velocity": {"min": 5, "max": 15},
+            "emission": {"loop": true, "duration": 2.5, "count": 50}
+        },
+        "name": "煙火", "type": "particle2d", "version": 1
+    })";
+    std::ofstream(path) << source;
+    auto p = LoadParticle2D(path);
+    Check(p.Name == "煙火" && p.Count == 50 && p.Gravity.y == 40.5f, "Read particle");
+    p.Name += " \"A\"\n";
+    p.Count = 75;
+    SaveParticle2D(path, p);
+    const auto loaded = LoadParticle2D(path);
+    Check(loaded.Name == p.Name && loaded.Count == 75 && loaded.Loop && loaded.Duration == 2.5f &&
+              loaded.Angle == 180 && loaded.MinVelocity == 5 && loaded.MaxVelocity == 15 &&
+              loaded.Gravity == glm::vec2(-2, 40.5f) && loaded.Drag == 0.125f &&
+              loaded.StartSize == 8 && loaded.EndSize == 1 &&
+              loaded.StartColor == glm::vec4(3, 0, 1, 1) &&
+              loaded.EndColor == glm::vec4(0, 1, 0, 0),
+          "Particle round trip");
+    p.Duration = 0;
+    ExpectFailure<std::runtime_error>([&] { SaveParticle2D(path, p); });
+    Check(LoadParticle2D(path).Duration == 2.5f, "Invalid save overwrote file");
+    const auto reject = [&](const std::string& key, const std::string& replacement) {
+        auto invalid = source;
+        invalid.replace(invalid.find(key), key.size(), replacement);
+        std::ofstream(path) << invalid;
+        ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
+    };
+    reject("particle2d", "scene");
+    reject("version", "unknown");
+    reject("\"version\": 1", "\"version\": 2");
+    reject("circle", "box");
+    reject("[-2, 40.5]", "[0]");
+    reject("[-2, 40.5]", "[0, 1, 2]");
+    reject("true", "1");
+    reject("2.5", "-1");
+    reject("40.5", "invalid");
+}
+} // namespace
+
+int main() {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir =
+        std::filesystem::temp_directory_path() / ("slop_json_" + std::to_string(stamp));
+    std::filesystem::create_directory(dir);
+    Translations(dir / "strings.json");
+    ParticleFile(dir / "firework.slop");
+    std::filesystem::remove(dir / "strings.json");
+    std::filesystem::remove(dir / "firework.slop");
+    std::filesystem::remove(dir);
+}

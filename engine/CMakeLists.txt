@@ -5,6 +5,9 @@ add_library(engine STATIC
     audio/audio_system.h
     audio/audio_system.cpp
     assets/easing.h
+    assets/particle_definition_2d.h
+    serialization/particle_serializer.h
+    serialization/particle_serializer.cpp
     assets/animation_clip.h
     assets/animation_clip.cpp
     assets/animation_library.h
@@ -156,7 +159,7 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE miniaudio miniaudio_common_options nlohmann_json::nlohmann_json slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 if(CMAKE_CONFIGURATION_TYPES OR CMAKE_BUILD_TYPE MATCHES "^[Dd][Ee][Bb][Uu][Gg]$")

@@ -3,7 +3,7 @@ project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
         miniaudio/CMakeLists.txt sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
-        json/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
+        simdjson/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
         message(FATAL_ERROR "Missing submodule/${dependency}. Run git submodule update --init --recursive")
@@ -24,7 +24,7 @@ add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
 set(FLECS_SHARED OFF)
 set(FLECS_STATIC ON)
 add_subdirectory(submodule/flecs EXCLUDE_FROM_ALL)
-add_subdirectory(submodule/json EXCLUDE_FROM_ALL)
+add_subdirectory(submodule/simdjson EXCLUDE_FROM_ALL)
 
 set(SPDLOG_USE_STD_FORMAT ON)
 add_subdirectory(submodule/spdlog EXCLUDE_FROM_ALL)
@@ -114,6 +114,11 @@ if(PROJECT_IS_TOP_LEVEL)
         slop_configure_target(slop_audio_tests)
         target_link_libraries(slop_audio_tests PRIVATE engine)
         add_test(NAME slop.audio COMMAND slop_audio_tests)
+
+        add_executable(slop_serialization_tests tests/serialization_tests.cpp)
+        slop_configure_target(slop_serialization_tests)
+        target_link_libraries(slop_serialization_tests PRIVATE engine)
+        add_test(NAME slop.serialization COMMAND slop_serialization_tests)
         set_tests_properties(slop.audio PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 

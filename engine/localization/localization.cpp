@@ -2,24 +2,34 @@
 
 #include "engine/core/logger.h"
 
-#include <nlohmann/json.hpp>
+#include <simdjson.h>
 
-#include <fstream>
+#include <utility>
 
 namespace slop {
 
 void Localization::Load(const std::filesystem::path& path, const std::string& language) {
-    std::ifstream file(path);
-    if (!file) {
-        log::Fatal("Cannot open translation file {}", path.string());
+    auto input = simdjson::padded_string::load(path.native());
+    if (input.error()) {
+        log::Fatal("Cannot open translation file {}: {}", path.string(),
+                   simdjson::error_message(input.error()));
     }
+    Catalog catalog;
     try {
-        auto catalog = nlohmann::json::parse(file).get<Catalog>();
-        catalogs_.insert_or_assign(language, std::move(catalog));
-        ++revision_;
-    } catch (const nlohmann::json::exception& error) {
+        simdjson::ondemand::parser parser;
+        auto document = parser.iterate(input.value()).value();
+        for (auto field : document.get_object()) {
+            const auto key = field.unescaped_key().value();
+            const auto text = field.value().get_string().value();
+            catalog.insert_or_assign(std::string(key), std::string(text));
+        }
+        if (!document.at_end())
+            log::Fatal("Invalid translation file {}: trailing content", path.string());
+    } catch (const simdjson::simdjson_error& error) {
         log::Fatal("Invalid translation file {}: {}", path.string(), error.what());
     }
+    catalogs_.insert_or_assign(language, std::move(catalog));
+    ++revision_;
 }
 
 void Localization::SetLanguage(const std::string& language) {
