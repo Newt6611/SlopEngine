@@ -12,6 +12,11 @@ namespace slop {
 class Sampler;
 class Texture;
 
+// Vertex slot 0 holds the camera and fragment slot 0 holds the scene lights.
+void PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, const RenderScene& scene,
+                           bool encode_srgb,
+                           const glm::mat4& light_view_projection = glm::mat4{1.f});
+
 class ForwardRenderPipeline final : public RenderPipeline {
 public:
     ForwardRenderPipeline();

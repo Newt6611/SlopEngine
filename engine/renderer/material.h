@@ -28,6 +28,7 @@ struct MeshMaterialLayout {
 };
 
 inline constexpr MeshMaterialLayout mesh_preview_layout{.NormalTextureSlot = 1, .UniformSlot = 0};
+inline constexpr MeshMaterialLayout lit_material_layout{.NormalTextureSlot = 1, .UniformSlot = 1};
 inline constexpr MeshMaterialLayout forward_material_layout{.NormalTextureSlot = 2,
                                                             .UniformSlot = 1};
 

@@ -18,9 +18,13 @@ static const int sampler_stride = 1;
 [[vk::binding(0, 2)]]
 Sampler2D<float4> BaseColorTexture : register(t0, space2) : register(s0, space2);
 [[vk::binding(sampler_stride, 2)]]
+#ifdef SLOP_NO_SHADOWS
+Sampler2D<float4> NormalTexture : register(t1, space2) : register(s1, space2);
+#else
 Sampler2D<float> ShadowMap : register(t1, space2) : register(s1, space2);
 [[vk::binding(2 * sampler_stride, 2)]]
 Sampler2D<float4> NormalTexture : register(t2, space2) : register(s2, space2);
+#endif
 
 [[vk::binding(1, 3)]]
 cbuffer MaterialUniform : register(b1, space3) {
@@ -133,6 +137,9 @@ float3 LocalLight(float3 light_offset, float4 color_intensity, float3 base_color
 }
 
 float SunVisibility(float3 world_position, float3 normal) {
+#ifdef SLOP_NO_SHADOWS
+    return 1.0f;
+#else
     float4 light_clip = mul(LightViewProjection, float4(world_position, 1.0f));
     float3 light_ndc = light_clip.xyz / light_clip.w;
 
@@ -162,6 +169,7 @@ float SunVisibility(float3 world_position, float3 normal) {
         }
     }
     return visibility / 9.0f;
+#endif
 }
 
 float LinearToSRGB(float value) {

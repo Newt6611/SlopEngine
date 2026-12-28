@@ -115,6 +115,10 @@ Use `--material` to inspect the dimpled normal map on `shader_ball.glb`.
 Both previews display world-space normals tinted by vertex color, the material’s
 base color factor and its sRGB base color texture. Missing textures use white,
 and meshes without a normal map use their geometric normals.
+
+Use `--lighting` to see the same shader ball under a warm directional light,
+a blue point light and an orange spotlight. This preview uses the forward
+renderer’s Blinn-Phong lighting and skips shadow mapping.
 Add `--sdl` to any mode to run SDL GPU.
 Both backends use the same Slang source for each shape.
 
@@ -126,11 +130,13 @@ cmake --build build --target rhi_example
 ./build/examples/rhi/rhi_example --sprites
 ./build/examples/rhi/rhi_example --mesh
 ./build/examples/rhi/rhi_example --material
+./build/examples/rhi/rhi_example --lighting
 ```
 
 Only the Metal backend currently supports a Dawn swapchain in Slop.
 The Dawn tests run without a window and require GPU access. They cover shader
-compilation, uploads, offscreen rendering, depth testing and mesh instancing with pixel readback.
+compilation, uploads, offscreen rendering, depth testing, mesh instancing
+and lighting with pixel readback.
 
 ```sh
 cmake --build build --target slop_dawn_tests

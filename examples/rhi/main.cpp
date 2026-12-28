@@ -1,5 +1,6 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/forward_render_pipeline.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/render_scene.h"
@@ -21,9 +22,13 @@
 
 namespace {
 
+enum class MeshPreview { Assembly, Material, Lighting };
+
 void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& swapchain,
-             slop::AssetManager& assets, bool ball) {
+             slop::AssetManager& assets, MeshPreview mode) {
     using namespace slop;
+    const bool ball = mode != MeshPreview::Assembly;
+    const bool lit = mode == MeshPreview::Lighting;
     const auto& model = assets.LoadModel(ball ? "models/shader_ball.glb" : "models/assembly.glb");
     assets.UploadPending();
     auto sampler =
@@ -36,8 +41,21 @@ void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& 
     upload.Submit(device);
     const TextureBinding fallback{*white, *sampler};
     const auto& vertex = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
-    const auto& fragment = assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT,
-                                             {.UniformBuffers = 1, .Samplers = 2});
+    const auto& fragment =
+        assets.LoadShader(lit ? "mesh_no_shadows" : "mesh_normals", ShaderStage::FRAGMENT,
+                          {.UniformBuffers = lit ? 2u : 1u, .Samplers = 2});
+    const auto layout = lit ? lit_material_layout : mesh_preview_layout;
+    RenderScene scene;
+    if (lit) {
+        scene.Sun = DirectionalLight{
+            .SurfaceToLight = {-0.4f, 0.8f, 0.5f}, .Color = {1.f, 0.95f, 0.8f}, .Intensity = 0.85f};
+        scene.PointLights.push_back(
+            {.Position = {1.25f, -0.55f, 1.65f}, .Color = {0.15f, 0.45f, 1.f}, .Intensity = 1.5f});
+        scene.SpotLights.push_back({.Position = {-1.6f, 0.65f, 2.f},
+                                    .Forward = glm::normalize(glm::vec3{1.3f, -0.5f, -1.3f}),
+                                    .Color = {1.f, 0.3f, 0.1f},
+                                    .Intensity = 2.f});
+    }
     constexpr auto depth_format = TextureFormat::DEPTH16_UNORM;
     auto pipeline = device.CreateGraphicsPipeline(
         &swapchain, vertex, fragment, Vertex::GetLayout(),
@@ -62,14 +80,18 @@ void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& 
                 DepthAttachment{*depth});
             pass->BindGraphicsPipeline(*pipeline);
             camera.SetAspectRatio(pass->GetAspectRatio());
-            const auto vp = camera.GetViewProjectionMatrix();
-            commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+            if (lit) {
+                PushMeshFrameUniforms(*commands, camera, scene, !swapchain.EncodesSRGB());
+            } else {
+                const auto vp = camera.GetViewProjectionMatrix();
+                commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+            }
             const float time =
                 std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
             auto transform = glm::rotate(glm::mat4(1.f), 0.36f, {1.f, 0.f, 0.f});
             transform = glm::rotate(transform, 0.65f * std::sin(time), {0.f, 1.f, 0.f});
             model.Draw(*commands, *pass, transform, [&](const MaterialData& material) {
-                mesh_preview_layout.Bind(*commands, *pass, model, material, fallback);
+                layout.Bind(*commands, *pass, model, material, fallback);
             });
         }
         commands->Submit();
@@ -125,8 +147,11 @@ void RunSprites(slop::Window& window, slop::Device& device, const slop::Swapchai
 int main(int argc, char** argv) try {
     using namespace slop;
     const std::span args(argv + 1, argc - 1);
-    const bool sdl = std::ranges::find(args, std::string_view("--sdl")) != args.end();
-    const bool triangle = std::ranges::find(args, std::string_view("--triangle")) != args.end();
+    const auto has = [&](std::string_view option) {
+        return std::ranges::find(args, option) != args.end();
+    };
+    const bool sdl = has("--sdl");
+    const bool triangle = has("--triangle");
     SDLWindow window({.Title = sdl ? "Slop RHI - SDL GPU" : "Slop RHI - Dawn",
                       .Width = 800,
                       .Height = 500,
@@ -135,13 +160,15 @@ int main(int argc, char** argv) try {
     auto device = CreateDevice(sdl ? Backend::SDL : Backend::Dawn);
     auto swapchain = device->CreateSwapchain(window);
     AssetManager assets(*device);
-    if (std::ranges::find(args, std::string_view("--sprites")) != args.end()) {
+    if (has("--sprites")) {
         RunSprites(window, *device, *swapchain, assets);
         return 0;
     }
-    const bool ball = std::ranges::find(args, std::string_view("--material")) != args.end();
-    if (ball || std::ranges::find(args, std::string_view("--mesh")) != args.end()) {
-        RunMesh(window, *device, *swapchain, assets, ball);
+    if (has("--lighting") || has("--material") || has("--mesh")) {
+        const auto mode = has("--lighting")   ? MeshPreview::Lighting
+                          : has("--material") ? MeshPreview::Material
+                                              : MeshPreview::Assembly;
+        RunMesh(window, *device, *swapchain, assets, mode);
         return 0;
     }
     const char* shader = triangle ? "triangle" : "quad";

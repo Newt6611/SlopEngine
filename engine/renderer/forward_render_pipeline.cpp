@@ -111,9 +111,10 @@ static_assert(offsetof(LightingUniform, SpotLights) == 64 + 32 * max_point_light
 static_assert(offsetof(LightingUniform, LightViewProjection) ==
               64 + 32 * max_point_lights + 64 * max_spot_lights);
 
-void PushFrameUniforms(CommandBuffer& commands, const Camera& camera,
-                       const glm::mat4& light_view_projection, const RenderScene& scene,
-                       bool encode_srgb) {
+} // namespace
+
+void PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, const RenderScene& scene,
+                           bool encode_srgb, const glm::mat4& light_view_projection) {
     const auto& point_lights = scene.PointLights;
     const auto& spot_lights = scene.SpotLights;
     if (point_lights.size() > max_point_lights || spot_lights.size() > max_spot_lights) {
@@ -157,8 +158,6 @@ void PushFrameUniforms(CommandBuffer& commands, const Camera& camera,
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&view_projection, 1}));
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
 }
-
-} // namespace
 
 ForwardRenderPipeline::ForwardRenderPipeline() = default;
 ForwardRenderPipeline::~ForwardRenderPipeline() = default;
@@ -228,7 +227,7 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
     const TextureBinding shadow_binding{*shadow_map_, *shadow_sampler_};
     pass->BindFragmentSamplers(1, std::span{&shadow_binding, 1});
     camera.SetAspectRatio(pass->GetAspectRatio());
-    PushFrameUniforms(commands, camera, light_view_projection, scene, encode_srgb_);
+    PushMeshFrameUniforms(commands, camera, scene, encode_srgb_, light_view_projection);
     const TextureBinding fallback{*white_texture_, *sampler_};
     for (const auto& item : scene.MeshItems) {
         item.Model.Draw(commands, *pass, item.ModelToWorld, [&](const MaterialData& material) {

@@ -1,9 +1,11 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/forward_render_pipeline.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/post_process_2d.h"
+#include "engine/renderer/render_scene.h"
 #include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
@@ -268,6 +270,65 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
     return CheckPixels(*target, std::as_bytes(std::span(mapped)));
 }
 
+bool CheckLighting(slop::Device& device, slop::AssetManager& assets) {
+    using namespace slop;
+    // A white triangle faces the camera. The center pixel is at the world origin.
+    ModelData data;
+    data.Images.push_back({1, 1, std::vector<std::byte>(4, std::byte{255})});
+    data.Materials.emplace_back();
+    data.Vertices = {
+        {{-1, -1, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+        {{1, -1, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+        {{0, 1, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+    };
+    data.Indices = {0, 1, 2};
+    data.Meshes.push_back({0, 3, 0, 3, {{0, 3, 0}}});
+    data.Nodes.push_back({glm::mat4(1.f), 0, {}});
+    data.Roots.push_back(0);
+    Model model(device, data);
+    UploadBatch upload;
+    model.QueueUpload(upload, data);
+    upload.Submit(device);
+
+    const auto& vs = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
+    const auto& fs = assets.LoadShader("mesh_no_shadows", ShaderStage::FRAGMENT,
+                                       {.UniformBuffers = 2, .Samplers = 2});
+    auto target =
+        device.CreateTexture({1, 1, TextureFormat::RGBA8_UNORM, TextureUsageFlags::COLOR_TARGET});
+    auto pipeline = device.CreateGraphicsPipeline(nullptr, vs, fs, Vertex::GetLayout(),
+                                                  {.ColorFormat = target->GetFormat()});
+    auto sampler = device.CreateSampler({});
+    const TextureBinding fallback{model.GetTexture(0), *sampler};
+    Camera camera;
+    camera.SetPosition({0, 0, 1});
+    RenderScene scene;
+    const auto check = [&](std::array<std::uint8_t, 4> expected) {
+        auto commands = device.CreateCommandBuffer();
+        {
+            auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
+            pass->BindGraphicsPipeline(*pipeline);
+            PushMeshFrameUniforms(*commands, camera, scene, false);
+            model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
+                lit_material_layout.Bind(*commands, *pass, model, material, fallback);
+            });
+        }
+        commands->Submit();
+        return CheckPixels(*target, std::as_bytes(std::span(expected)));
+    };
+
+    // Ambient is 0.2. Each light adds to one channel, with inverse-square falloff.
+    if (!check({51, 51, 51, 255}))
+        return false;
+    scene.Sun =
+        DirectionalLight{.SurfaceToLight = {0, 0, 1}, .Color = {1, 0, 0}, .Intensity = 0.2f};
+    scene.PointLights.push_back({.Position = {0, 0, 2}, .Color = {0, 1, 0}, .Intensity = 1.6f});
+    scene.SpotLights.push_back({.Position = {0, 0, 1}, .Color = {0, 0, 1}, .Intensity = 0.6f});
+    if (!check({102, 153, 204, 255}))
+        return false;
+    scene.SpotLights.front().Forward = {1, 0, 0};
+    return check({102, 153, 51, 255});
+}
+
 } // namespace
 
 int main() try {
@@ -285,7 +346,7 @@ int main() try {
             return 1;
         slop::AssetManager assets(*device);
         if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||
-            !CheckMeshInstances(*device, assets))
+            !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;
         for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
