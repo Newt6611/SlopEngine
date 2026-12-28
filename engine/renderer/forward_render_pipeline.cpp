@@ -3,6 +3,7 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/material.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/shaders/mesh_limits.h"
@@ -104,19 +105,11 @@ struct LightingUniform {
     glm::mat4 LightViewProjection;
 };
 
-struct MaterialUniform {
-    glm::vec4 BaseColorFactor;
-    float Shininess;
-    float NormalScale;
-    float Padding[2]{};
-};
-
 static_assert(sizeof(PointLightUniform) == 32 && sizeof(SpotLightUniform) == 64);
 static_assert(offsetof(LightingUniform, PointLights) == 64);
 static_assert(offsetof(LightingUniform, SpotLights) == 64 + 32 * max_point_lights);
 static_assert(offsetof(LightingUniform, LightViewProjection) ==
               64 + 32 * max_point_lights + 64 * max_spot_lights);
-static_assert(sizeof(MaterialUniform) == 32 && offsetof(MaterialUniform, NormalScale) == 20);
 
 void PushFrameUniforms(CommandBuffer& commands, const Camera& camera,
                        const glm::mat4& light_view_projection, const RenderScene& scene,
@@ -239,23 +232,7 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
     const TextureBinding fallback{*white_texture_, *sampler_};
     for (const auto& item : scene.MeshItems) {
         item.Model.Draw(commands, *pass, item.ModelToWorld, [&](const MaterialData& material) {
-            const auto& texture = material.BaseColorImage
-                                      ? item.Model.GetTexture(*material.BaseColorImage)
-                                      : fallback.Texture;
-            const TextureBinding binding{texture, fallback.Sampler};
-            pass->BindFragmentSamplers(0, std::span{&binding, 1});
-            // Slot 2 must be bound even when NormalScale disables normal mapping.
-            const auto& normal_texture = material.NormalImage
-                                             ? item.Model.GetTexture(*material.NormalImage)
-                                             : fallback.Texture;
-            const TextureBinding normal_binding{normal_texture, fallback.Sampler};
-            pass->BindFragmentSamplers(2, std::span{&normal_binding, 1});
-            const MaterialUniform surface{
-                .BaseColorFactor = material.BaseColorFactor,
-                .Shininess = 32.0f,
-                .NormalScale = material.NormalImage ? material.NormalScale : 0.0f,
-            };
-            commands.PushFragmentUniformData(1, std::as_bytes(std::span{&surface, 1}));
+            forward_material_layout.Bind(commands, *pass, item.Model, material, fallback);
         });
     }
 }

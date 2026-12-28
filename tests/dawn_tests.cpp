@@ -1,6 +1,7 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/material.h"
 #include "engine/renderer/model.h"
 #include "engine/renderer/post_process_2d.h"
 #include "engine/renderer/sprite_batch.h"
@@ -191,12 +192,21 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
     using namespace slop;
     // Leave a gap before the mesh so both the base vertex and first index matter.
     ModelData data;
-    data.Materials.emplace_back().BaseColorFactor = {0, 0, 1, 1};
+    const auto texel = [](std::byte r, std::byte g, std::byte b) {
+        return Image{1, 1, {r, g, b, std::byte{255}}};
+    };
+    constexpr std::byte full{255}, mid{128}, zero{0};
+    data.Images = {texel(full, full, zero), texel(full, mid, mid), texel(zero, mid, mid),
+                   texel(full, full, full)};
+    data.Materials = {
+        {.BaseColorFactor = {0.8f, 1, 1, 1}, .BaseColorImage = 0, .NormalImage = 1},
+        {.NormalImage = 2},
+    };
     data.Vertices = {
         {},
-        {{-0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
-        {{0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
-        {{0, 0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+        {{-0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}, {1, 0, 0, 1}},
+        {{0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}, {1, 0, 0, 1}},
+        {{0, 0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}, {1, 0, 0, 1}},
     };
     data.Indices = {0, 0, 0, 0, 1, 2};
     data.Meshes.push_back({1, 3, 3, 3, {{0, 3, 0}}});
@@ -212,31 +222,50 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
     auto target =
         device.CreateTexture({3, 1, TextureFormat::RGBA8_UNORM, TextureUsageFlags::COLOR_TARGET});
     const auto& vs = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
-    const auto& fs =
-        assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
+    const auto& fs = assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT,
+                                       {.UniformBuffers = 1, .Samplers = 2});
     auto pipeline = device.CreateGraphicsPipeline(
         nullptr, vs, fs, Vertex::GetLayout(),
         {.CullMode = CullMode::BACK, .ColorFormat = target->GetFormat()});
-    auto commands = device.CreateCommandBuffer();
-    {
-        auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
-        pass->BindGraphicsPipeline(*pipeline);
-        Camera camera;
-        camera.SetPerspective(glm::radians(90.f), 0.1f, 10.f);
-        camera.SetAspectRatio(pass->GetAspectRatio());
-        camera.SetPosition({0, 0, 1});
-        const auto vp = camera.GetViewProjectionMatrix();
-        commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
-        model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
-            commands->PushFragmentUniformData(
-                0, std::as_bytes(std::span{&material.BaseColorFactor, 1}));
-        });
-    }
-    commands->Submit();
-    constexpr std::uint8_t expected[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255};
-    const auto stats = commands->GetRenderStats();
-    return stats.IndexedDrawCalls == 1 && stats.Triangles == 2 &&
-           CheckPixels(*target, std::as_bytes(std::span(expected)));
+    auto sampler = device.CreateSampler({});
+    const TextureBinding fallback{model.GetTexture(3), *sampler};
+    Camera camera;
+    camera.SetPerspective(glm::radians(90.f), 0.1f, 10.f);
+    camera.SetAspectRatio(3.f);
+    camera.SetPosition({0, 0, 1});
+    const auto vp = camera.GetViewProjectionMatrix();
+    const auto render = [&](bool textured) {
+        auto commands = device.CreateCommandBuffer();
+        {
+            auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
+            pass->BindGraphicsPipeline(*pipeline);
+            commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+            model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
+                const MaterialData solid{.BaseColorFactor = {0, 0, 1, 1}};
+                mesh_preview_layout.Bind(*commands, *pass, model, textured ? material : solid,
+                                         fallback);
+            });
+            if (textured) {
+                // Shift the left instance to the middle. Replace only the normal map,
+                // retaining the yellow base texture and material uniform from the first draw.
+                const auto shifted = glm::translate(vp, {2.f, 0.f, 0.f});
+                commands->PushVertexUniformData(0, std::as_bytes(std::span{&shifted, 1}));
+                const TextureBinding normal{model.GetTexture(2), *sampler};
+                pass->BindFragmentSamplers(1, std::span{&normal, 1});
+                pass->DrawIndexed(3, 3, 1);
+            }
+        }
+        commands->Submit();
+        return commands->GetRenderStats();
+    };
+    const auto stats = render(false);
+    constexpr std::uint8_t solid[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255};
+    if (stats.IndexedDrawCalls != 1 || stats.Triangles != 2 ||
+        !CheckPixels(*target, std::as_bytes(std::span(solid))))
+        return false;
+    render(true);
+    constexpr std::uint8_t mapped[] = {204, 128, 0, 255, 0, 128, 0, 255, 204, 128, 0, 255};
+    return CheckPixels(*target, std::as_bytes(std::span(mapped)));
 }
 
 } // namespace

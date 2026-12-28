@@ -82,6 +82,9 @@ public:
         uniforms_.Vertex.Dirty = uniforms_.Fragment.Dirty = true;
         sampler_layout_ = pipeline->GetSamplerLayout();
         sampler_count_ = pipeline->GetSamplerCount();
+        // Auto-generated layouts belong to one pipeline. Keep the slots, not its bind group.
+        sampler_entries_.resize(std::max(sampler_entries_.size(), std::size_t{2} * sampler_count_));
+        samplers_dirty_ = true;
     }
     void BindVertexBuffer(const VertexBuffer& buffer) override {
         pass_.SetVertexBuffer(0, GetDawnBuffer(device_, buffer), 0, buffer.GetSize());
@@ -96,10 +99,8 @@ public:
                               std::span<const TextureBinding> bindings) override {
         if (bindings.empty())
             return;
-        if (!sampler_layout_ || first != 0 || bindings.size() != sampler_count_)
-            log::Fatal(
-                "Dawn requires all fragment samplers in a single bind starting at slot zero");
-        std::vector<wgpu::BindGroupEntry> entries(2 * bindings.size());
+        if (!sampler_layout_ || first >= sampler_count_ || bindings.size() > sampler_count_ - first)
+            log::Fatal("Fragment sampler bindings exceed the Dawn pipeline layout");
         for (std::uint32_t i = 0; i < bindings.size(); ++i) {
             const auto* texture = dynamic_cast<const DawnTexture*>(&bindings[i].Texture);
             const auto* sampler = dynamic_cast<const DawnSampler*>(&bindings[i].Sampler);
@@ -110,23 +111,20 @@ public:
                 texture->GetView().Get() == target_.Color.Get() ||
                 texture->GetView().Get() == target_.Depth.Get())
                 log::Fatal("Cannot sample a non-sampled texture or an active attachment");
-            entries[2 * i].binding = 2 * i;
-            entries[2 * i].textureView = texture->GetView();
-            entries[2 * i + 1].binding = 2 * i + 1;
-            entries[2 * i + 1].sampler = sampler->GetNativeSampler();
+            const auto index = 2 * (first + i);
+            sampler_entries_[index].binding = index;
+            sampler_entries_[index].textureView = texture->GetView();
+            sampler_entries_[index + 1].binding = index + 1;
+            sampler_entries_[index + 1].sampler = sampler->GetNativeSampler();
         }
-        wgpu::BindGroupDescriptor desc{};
-        desc.layout = sampler_layout_;
-        desc.entryCount = entries.size();
-        desc.entries = entries.data();
-        pass_.SetBindGroup(FragmentSamplerGroup, device_.CreateBindGroup(&desc));
+        samplers_dirty_ = true;
     }
     void Draw(std::uint32_t count) override {
         if (!stride_ || (*stride_ && count > vertex_bytes_ / *stride_)) {
             log::Error("Draw requires a pipeline and enough bound vertices");
             return;
         }
-        BindUniforms();
+        BindResources();
         pass_.Draw(count);
         ++stats_.DrawCalls;
         stats_.Triangles += count / 3;
@@ -140,7 +138,7 @@ public:
             log::Error("DrawIndexed requires a pipeline and valid vertex and index ranges");
             return;
         }
-        BindUniforms();
+        BindResources();
         pass_.DrawIndexed(count, instances, first, static_cast<std::int32_t>(offset));
         ++stats_.DrawCalls;
         ++stats_.IndexedDrawCalls;
@@ -148,9 +146,21 @@ public:
     }
 
 private:
-    void BindUniforms() {
+    void BindResources() {
         uniforms_.Vertex.Bind(device_, pass_, VertexUniformGroup, vertex_layout_);
         uniforms_.Fragment.Bind(device_, pass_, FragmentUniformGroup, fragment_layout_);
+        if (!samplers_dirty_ || !sampler_count_)
+            return;
+        for (std::uint32_t i = 0; i < sampler_count_; ++i) {
+            if (!sampler_entries_[2 * i].textureView)
+                log::Fatal("Missing Dawn fragment sampler at slot {}", i);
+        }
+        wgpu::BindGroupDescriptor desc{};
+        desc.layout = sampler_layout_;
+        desc.entryCount = 2 * sampler_count_;
+        desc.entries = sampler_entries_.data();
+        pass_.SetBindGroup(FragmentSamplerGroup, device_.CreateBindGroup(&desc));
+        samplers_dirty_ = false;
     }
 
     wgpu::RenderPassEncoder pass_;
@@ -161,7 +171,9 @@ private:
     UniformState& uniforms_;
     DawnUniformLayout vertex_layout_, fragment_layout_;
     wgpu::BindGroupLayout sampler_layout_;
+    std::vector<wgpu::BindGroupEntry> sampler_entries_;
     std::uint32_t sampler_count_ = 0;
+    bool samplers_dirty_ = false;
     std::optional<std::uint32_t> stride_;
     std::uint32_t vertex_bytes_ = 0;
     std::uint32_t index_count_ = 0;

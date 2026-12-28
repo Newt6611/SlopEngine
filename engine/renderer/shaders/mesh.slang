@@ -8,15 +8,28 @@ struct VertexInput {
     float4 Tangent : TEXCOORD4;
 };
 
-struct VertexOutput {
-    float4 Position : SV_Position;
-    // Use distinct indices so separately compiled fragments can consume a subset.
-    float3 Color : TEXCOORD0;
-    float3 WorldNormal : TEXCOORD1;
-    float3 WorldPosition : TEXCOORD2;
-    float2 UV : TEXCOORD3;
-    float4 WorldTangent : TEXCOORD4;
+// Vulkan combines each texture/sampler pair. WGSL assigns two consecutive bindings.
+#ifdef SLOP_WEBGPU
+static const int sampler_stride = 2;
+#else
+static const int sampler_stride = 1;
+#endif
+
+[[vk::binding(0, 2)]]
+Sampler2D<float4> BaseColorTexture : register(t0, space2) : register(s0, space2);
+[[vk::binding(sampler_stride, 2)]]
+Sampler2D<float> ShadowMap : register(t1, space2) : register(s1, space2);
+[[vk::binding(2 * sampler_stride, 2)]]
+Sampler2D<float4> NormalTexture : register(t2, space2) : register(s2, space2);
+
+[[vk::binding(1, 3)]]
+cbuffer MaterialUniform : register(b1, space3) {
+    float4 BaseColorFactor;
+    float Shininess;
+    float NormalScale;
 };
+
+#include "mesh_surface.h"
 
 [[vk::binding(0, 1)]]
 cbuffer CameraUniform : register(b0, space1) {
@@ -73,27 +86,6 @@ cbuffer LightingUniform : register(b0, space3) {
     PointLightUniform PointLights[max_point_lights];
     SpotLightUniform SpotLights[max_spot_lights];
     column_major float4x4 LightViewProjection;
-};
-
-// Vulkan combines each texture/sampler pair. WGSL assigns two consecutive bindings.
-#ifdef SLOP_WEBGPU
-static const int sampler_stride = 2;
-#else
-static const int sampler_stride = 1;
-#endif
-
-[[vk::binding(0, 2)]]
-Sampler2D<float4> BaseColorTexture : register(t0, space2) : register(s0, space2);
-[[vk::binding(sampler_stride, 2)]]
-Sampler2D<float> ShadowMap : register(t1, space2) : register(s1, space2);
-[[vk::binding(2 * sampler_stride, 2)]]
-Sampler2D<float4> NormalTexture : register(t2, space2) : register(s2, space2);
-
-[[vk::binding(1, 3)]]
-cbuffer MaterialUniform : register(b1, space3) {
-    float4 BaseColorFactor;
-    float Shininess;
-    float NormalScale;
 };
 
 float3 BlinnPhong(float3 base_color, float3 normal, float3 surface_to_camera, float3 surface_to_light) {
@@ -179,32 +171,12 @@ float LinearToSRGB(float value) {
     return 1.055f * pow(value, 1.0f / 2.4f) - 0.055f;
 }
 
-float3 SurfaceNormal(VertexOutput input, float3 normal) {
-    if (NormalScale == 0.0f) {
-        return normal;
-    }
-
-    float3 mapped = NormalTexture.Sample(input.UV).rgb * 2.0f - 1.0f;
-    mapped.xy *= NormalScale;
-
-    // Restore perpendicular axes after interpolation.
-    float3 tangent = input.WorldTangent.xyz;
-    tangent -= normal * dot(normal, tangent);
-    if (dot(tangent, tangent) < 1e-12f || input.WorldTangent.w == 0.0f) {
-        return normal;
-    }
-    tangent = normalize(tangent);
-    float3 bitangent = cross(normal, tangent) * sign(input.WorldTangent.w);
-    return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
-}
-
 [shader("fragment")]
 float4 FragmentMain(VertexOutput input) : SV_Target0 {
     float3 geometric_normal = normalize(input.WorldNormal);
     float3 normal = SurfaceNormal(input, geometric_normal);
     float3 surface_to_camera = normalize(CameraPosition.xyz - input.WorldPosition);
-    float3 texel = BaseColorTexture.Sample(input.UV).rgb;
-    float3 base_color = input.Color * BaseColorFactor.rgb * texel;
+    float3 base_color = SurfaceColor(input);
     float3 ambient = base_color * 0.2f;
 
     float3 sunlight = SunColorIntensity.rgb * SunColorIntensity.w;

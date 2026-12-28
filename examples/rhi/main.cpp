@@ -1,5 +1,6 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/material.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/renderer.h"
@@ -21,13 +22,22 @@
 namespace {
 
 void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& swapchain,
-             slop::AssetManager& assets) {
+             slop::AssetManager& assets, bool ball) {
     using namespace slop;
-    const auto& model = assets.LoadModel("models/assembly.glb");
+    const auto& model = assets.LoadModel(ball ? "models/shader_ball.glb" : "models/assembly.glb");
     assets.UploadPending();
+    auto sampler =
+        device.CreateSampler({.Filter = Filter::LINEAR, .AddressMode = AddressMode::REPEAT});
+    auto white =
+        device.CreateTexture({1, 1, TextureFormat::RGBA8_SRGB, TextureUsageFlags::SAMPLED});
+    constexpr std::uint8_t pixel[] = {255, 255, 255, 255};
+    UploadBatch upload;
+    upload.Add(std::as_bytes(std::span(pixel)), *white);
+    upload.Submit(device);
+    const TextureBinding fallback{*white, *sampler};
     const auto& vertex = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
-    const auto& fragment =
-        assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
+    const auto& fragment = assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT,
+                                             {.UniformBuffers = 1, .Samplers = 2});
     constexpr auto depth_format = TextureFormat::DEPTH16_UNORM;
     auto pipeline = device.CreateGraphicsPipeline(
         &swapchain, vertex, fragment, Vertex::GetLayout(),
@@ -35,7 +45,7 @@ void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& 
     std::unique_ptr<Texture> depth;
     Camera camera;
     camera.SetPerspective(glm::radians(45.f), 0.1f, 50.f);
-    camera.SetPosition({0.f, 0.f, 4.8f});
+    camera.SetPosition({0.f, 0.f, ball ? 3.7f : 4.8f});
     const auto start = std::chrono::steady_clock::now();
     while (true) {
         window.PollEvents();
@@ -59,8 +69,7 @@ void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& 
             auto transform = glm::rotate(glm::mat4(1.f), 0.36f, {1.f, 0.f, 0.f});
             transform = glm::rotate(transform, 0.65f * std::sin(time), {0.f, 1.f, 0.f});
             model.Draw(*commands, *pass, transform, [&](const MaterialData& material) {
-                commands->PushFragmentUniformData(
-                    0, std::as_bytes(std::span{&material.BaseColorFactor, 1}));
+                mesh_preview_layout.Bind(*commands, *pass, model, material, fallback);
             });
         }
         commands->Submit();
@@ -130,8 +139,9 @@ int main(int argc, char** argv) try {
         RunSprites(window, *device, *swapchain, assets);
         return 0;
     }
-    if (std::ranges::find(args, std::string_view("--mesh")) != args.end()) {
-        RunMesh(window, *device, *swapchain, assets);
+    const bool ball = std::ranges::find(args, std::string_view("--material")) != args.end();
+    if (ball || std::ranges::find(args, std::string_view("--mesh")) != args.end()) {
+        RunMesh(window, *device, *swapchain, assets, ball);
         return 0;
     }
     const char* shader = triangle ? "triangle" : "quad";

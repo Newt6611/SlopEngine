@@ -6,6 +6,7 @@ slop_configure_game(sandbox
     mesh.slang
     shadow.slang
     mesh_limits.h
+    mesh_surface.h
 )
 
 set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")

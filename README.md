@@ -110,8 +110,11 @@ a moving orthographic camera. Two overlapping textures share one sprite draw
 and the front sprite has 65% opacity.
 
 Use `--mesh` to inspect `assembly.glb` through a perspective camera with depth testing.
-The preview colors world-space normals with each material’s base color factor.
 The box uses two draws and both rings share a third instanced draw.
+Use `--material` to inspect the dimpled normal map on `shader_ball.glb`.
+Both previews display world-space normals tinted by vertex color, the material’s
+base color factor and its sRGB base color texture. Missing textures use white,
+and meshes without a normal map use their geometric normals.
 Add `--sdl` to any mode to run SDL GPU.
 Both backends use the same Slang source for each shape.
 
@@ -122,6 +125,7 @@ cmake --build build --target rhi_example
 ./build/examples/rhi/rhi_example --triangle
 ./build/examples/rhi/rhi_example --sprites
 ./build/examples/rhi/rhi_example --mesh
+./build/examples/rhi/rhi_example --material
 ```
 
 Only the Metal backend currently supports a Dawn swapchain in Slop.
@@ -1197,9 +1201,10 @@ treated as lit. Samples at the edge clamp to the nearest border texel.
 
 ## Mesh shaders
 
-Edit `mesh.slang` and `shadow.slang` in `engine/renderer/shaders/`. Build
-again to copy them and the shared `mesh_limits.h` into `shaders/` beside the
-executable. Restart the sandbox to pick up changes.
+Edit `mesh.slang` and `shadow.slang` in `engine/renderer/shaders/`.
+The forward renderer and the RHI preview share base color sampling and tangent-space
+normal mapping in `mesh_surface.h`. Rebuild to copy the shaders and shared headers
+beside the executable, then restart the sandbox to pick up changes.
 
 On the first request for each shader, `AssetManager` calls the Slang C++ API.
 The compiler session shares the parsed module between `VertexMain` and

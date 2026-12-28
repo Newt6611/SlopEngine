@@ -109,7 +109,7 @@ if(PROJECT_IS_TOP_LEVEL)
         add_executable(slop_dawn_tests tests/dawn_tests.cpp)
         target_link_libraries(slop_dawn_tests PRIVATE dawn::dawncpp_headers)
         slop_configure_game(slop_dawn_tests triangle.slang quad.slang sprite.slang
-            fullscreen.slang blur.slang mesh.slang mesh_limits.h mesh_normals.slang)
+            fullscreen.slang blur.slang mesh.slang mesh_limits.h mesh_surface.h mesh_normals.slang)
         add_test(NAME slop.dawn COMMAND slop_dawn_tests)
         add_executable(slop_ecs_tests tests/ecs_tests.cpp)
         slop_configure_target(slop_ecs_tests)
