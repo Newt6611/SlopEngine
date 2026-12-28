@@ -11,7 +11,6 @@
 #include "engine/rhi/sdl_texture.h"
 #include "engine/rhi/sdl_transfer_buffer.h"
 #include "engine/rhi/sdl_vertex_buffer.h"
-#include "engine/window/sdl_window.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
@@ -46,11 +45,7 @@ bool SDLDevice::SupportsShaderFormat(ShaderFormat format) const {
 }
 
 std::unique_ptr<Swapchain> SDLDevice::CreateSwapchain(Window& window) {
-    auto* sdl_window = dynamic_cast<SDLWindow*>(&window);
-    if (!sdl_window) {
-        log::Fatal("SDL swapchain requires an SDL window");
-    }
-    return std::make_unique<SDLSwapchain>(*this, *sdl_window);
+    return std::make_unique<SDLSwapchain>(*this, window);
 }
 
 std::unique_ptr<Sampler> SDLDevice::CreateSampler(SamplerDesc desc) {

@@ -117,12 +117,16 @@ add_library(engine STATIC
     camera/camera.h
     camera/camera.cpp
     window/window.h
+    window/sdl_window_handle.h
     window/sdl_window.h
     window/sdl_window.cpp
     rhi/device.h
     rhi/device.cpp
     rhi/dawn/dawn_device.h
     rhi/dawn/dawn_device.cpp
+    rhi/dawn/dawn_swapchain.h
+    rhi/dawn/dawn_swapchain.cpp
+    rhi/dawn/dawn_command_buffer.cpp
     rhi/sdl_resource.h
     rhi/transfer_buffer.h
     rhi/sdl_device.h

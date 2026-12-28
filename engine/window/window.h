@@ -1,5 +1,8 @@
 #pragma once
 
+#include <glm/vec2.hpp>
+
+#include <memory>
 #include <string>
 
 namespace slop {
@@ -9,6 +12,7 @@ struct WindowConfig {
     int Width;
     int Height;
     bool Resizable;
+    bool HighPixelDensity = false;
 };
 
 class Window {
@@ -19,6 +23,12 @@ public:
     [[nodiscard]] virtual bool ShouldClose() const = 0;
     [[nodiscard]] virtual int GetWidth() const = 0;
     [[nodiscard]] virtual int GetHeight() const = 0;
+    [[nodiscard]] virtual glm::ivec2 GetDrawableSize() const = 0;
+    [[nodiscard]] virtual bool IsMinimized() const = 0;
+
+    // The returned CAMetalLayer keeps its backing view alive until the last reference
+    // is released. Windows without Metal support return an empty handle.
+    [[nodiscard]] virtual std::shared_ptr<void> CreateMetalLayer() { return {}; }
 };
 
 } // namespace slop

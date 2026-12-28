@@ -55,8 +55,8 @@ reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 Dawn Native builds from the pinned Git submodule and requires
-Python 3 for code generation. SDL GPU still renders the examples and editor
-while the Dawn RHI implementation is in progress.
+Python 3 for code generation. The RHI example defaults to Dawn. The other
+examples and the editor still use SDL GPU.
 
 Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
 project root, initialize the top-level dependencies and Slang's dependencies
@@ -97,11 +97,19 @@ cmake --build build
 With Visual Studio's default multi-configuration generator, run
 `build\examples\sandbox\Debug\sandbox.exe` after building.
 
-### Dawn device test
+### RHI clear screen example
 
-The RHI can create
-a device with `slop::CreateDevice(slop::Backend::Dawn)`. On macOS this
-requests a Metal adapter. Swapchains and rendering are still SDL-only.
+On macOS, the RHI example clears a resizable SDL window to blue using
+Dawn's Metal backend. Run the same example with `--sdl` to compare SDL GPU.
+The example logs the drawable size in pixels when it changes.
+
+```sh
+cmake --build build --target rhi_example
+./build/examples/rhi/rhi_example
+./build/examples/rhi/rhi_example --sdl
+```
+
+Only the Metal backend currently supports a Dawn swapchain in Slop.
 To test device and queue creation on a machine with GPU access, run
 
 ```sh

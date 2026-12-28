@@ -132,6 +132,7 @@ if(PROJECT_IS_TOP_LEVEL)
         add_subdirectory(editor)
     endif()
 
+    add_subdirectory(examples/rhi)
     add_subdirectory(examples/sandbox)
     add_subdirectory(examples/2d)
     add_subdirectory(examples/animation)

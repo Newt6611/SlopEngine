@@ -7,11 +7,11 @@ struct SDL_Window;
 namespace slop {
 
 class SDLDevice;
-class SDLWindow;
+class Window;
 
 class SDLSwapchain final : public Swapchain {
 public:
-    SDLSwapchain(SDLDevice& device, SDLWindow& window);
+    SDLSwapchain(SDLDevice& device, Window& window);
     ~SDLSwapchain() override;
 
     SDLSwapchain(const SDLSwapchain&) = delete;
@@ -25,7 +25,7 @@ public:
 private:
     // Both objects must outlive the window claim.
     SDLDevice& device_;
-    SDLWindow& window_;
+    SDL_Window* window_;
     bool encodes_srgb_ = false;
 };
 

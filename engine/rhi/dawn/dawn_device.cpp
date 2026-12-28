@@ -89,9 +89,6 @@ const char* DawnDevice::GetDriverName() const {
 
 bool DawnDevice::SupportsShaderFormat(ShaderFormat) const { return false; }
 
-std::unique_ptr<Swapchain> DawnDevice::CreateSwapchain(Window&) {
-    log::Fatal("Dawn swapchains are not implemented yet");
-}
 std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc) {
     log::Fatal("Dawn samplers are not implemented yet");
 }
@@ -117,9 +114,6 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
                                                                      VertexLayout,
                                                                      GraphicsPipelineState) {
     log::Fatal("Dawn graphics pipelines are not implemented yet");
-}
-std::unique_ptr<CommandBuffer> DawnDevice::CreateCommandBuffer() {
-    log::Fatal("Dawn command buffers are not implemented yet");
 }
 
 } // namespace slop

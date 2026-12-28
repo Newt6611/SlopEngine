@@ -1,16 +1,16 @@
 #pragma once
 
+#include "engine/window/sdl_window_handle.h"
 #include "engine/window/window.h"
 
 #include <glm/vec2.hpp>
 #include <vector>
 
-struct SDL_Window;
 union SDL_Event;
 
 namespace slop {
 
-class SDLWindow final : public Window {
+class SDLWindow final : public Window, public SDLHandleProvider {
 public:
     explicit SDLWindow(const WindowConfig& config);
     ~SDLWindow() override;
@@ -22,8 +22,10 @@ public:
     [[nodiscard]] bool ShouldClose() const override;
     [[nodiscard]] int GetWidth() const override;
     [[nodiscard]] int GetHeight() const override;
-    [[nodiscard]] glm::ivec2 GetDrawableSize() const;
-    [[nodiscard]] SDL_Window* GetNativeWindow() const { return window_; }
+    [[nodiscard]] glm::ivec2 GetDrawableSize() const override;
+    [[nodiscard]] bool IsMinimized() const override;
+    [[nodiscard]] std::shared_ptr<void> CreateMetalLayer() override;
+    [[nodiscard]] SDL_Window* GetNativeWindow() const override { return window_; }
 
 private:
     friend class SDLInput;

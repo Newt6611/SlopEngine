@@ -1,6 +1,7 @@
 #include "engine/window/sdl_window.h"
 
 #include "engine/core/logger.h"
+
 #include <SDL3/SDL.h>
 
 #include <string>
@@ -14,7 +15,9 @@ SDLWindow::SDLWindow(const WindowConfig& config) : width_(config.Width), height_
         log::Fatal("SDL video initialization failed: {}", error);
     }
 
-    const SDL_WindowFlags flags = config.Resizable ? SDL_WINDOW_RESIZABLE : 0;
+    SDL_WindowFlags flags = config.Resizable ? SDL_WINDOW_RESIZABLE : 0;
+    if (config.HighPixelDensity)
+        flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     window_ = SDL_CreateWindow(config.Title.c_str(), width_, height_, flags);
     if (!window_) {
         const std::string error = SDL_GetError();
@@ -61,6 +64,25 @@ glm::ivec2 SDLWindow::GetDrawableSize() const {
     glm::ivec2 size{};
     SDL_GetWindowSizeInPixels(window_, &size.x, &size.y);
     return size;
+}
+
+bool SDLWindow::IsMinimized() const {
+    return (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) != 0;
+}
+
+std::shared_ptr<void> SDLWindow::CreateMetalLayer() {
+#ifdef __APPLE__
+    std::shared_ptr<void> view(SDL_Metal_CreateView(window_), SDL_Metal_DestroyView);
+    if (!view)
+        log::Fatal("Cannot create SDL Metal view: {}", SDL_GetError());
+    auto* layer = SDL_Metal_GetLayer(view.get());
+    if (!layer)
+        log::Fatal("Cannot get SDL Metal layer: {}", SDL_GetError());
+    // The layer belongs to the view. Expose only the layer to the graphics backend.
+    return {view, layer};
+#else
+    return {};
+#endif
 }
 
 bool SDLWindow::ShouldClose() const { return should_close_; }
