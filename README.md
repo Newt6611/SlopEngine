@@ -55,8 +55,10 @@ reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
 simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 Dawn Native builds from the pinned Git submodule and requires
-Python 3 for code generation. The RHI example defaults to Dawn, as does
-the 2D sprite batch example on macOS. Other examples and the editor use SDL GPU.
+Python 3 for code generation. The RHI example defaults to Dawn.
+On macOS, the 2D sprite batch, animation, UI and particles examples also default
+to Dawn Metal. Append `--sdl` to run any of them with SDL GPU instead.
+The 2D examples use SDL GPU on other platforms.
 
 Clone with `git clone https://github.com/Newt6611/SlopEngine.git`. From the
 project root, initialize the top-level dependencies and Slang's dependencies

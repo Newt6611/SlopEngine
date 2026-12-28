@@ -24,6 +24,7 @@
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
+#include "examples/graphics_backend.h"
 
 #include <SDL3/SDL_main.h>
 #include <glm/common.hpp>
@@ -34,8 +35,6 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
-#include <span>
-#include <string_view>
 
 namespace {
 
@@ -153,7 +152,7 @@ flecs::entity AddSprite(flecs::world& world, const slop::Sprite& sprite, glm::ve
 
 } // namespace
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+int main(int argc, char** argv) {
     try {
         slop::SDLWindow window({
             .Title = "HDR Bloom | W/S exposure, Enter reset | Hold L bypass tone mapping, "
@@ -163,13 +162,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
             .Resizable = true,
         });
         slop::SDLInput input(window);
-        auto backend = slop::Backend::SDL;
-#ifdef __APPLE__
-        const std::span args(argv + 1, argc - 1);
-        if (std::ranges::find(args, std::string_view("--sdl")) == args.end())
-            backend = slop::Backend::Dawn;
-#endif
-        auto device = slop::CreateDevice(backend);
+        auto device = slop::CreateDevice(slop::examples::Select2DBackend(argc, argv));
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         const auto& atlas = assets.LoadSprite("textures/tiny_dungeon.png");
