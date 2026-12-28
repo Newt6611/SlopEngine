@@ -10,7 +10,6 @@
 #include "engine/rhi/device.h"
 
 #include <glm/gtc/color_space.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec3.hpp>
@@ -166,62 +165,6 @@ void PushFrameUniforms(CommandBuffer& commands, const Camera& camera,
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
 }
 
-void DrawModel(CommandBuffer& commands, RenderPass& pass, const Model& model,
-               const glm::mat4& model_transform, const TextureBinding* fallback) {
-    const bool depth_only = fallback == nullptr;
-    model.Bind(pass);
-    auto instances = model.GetInstances();
-    std::array<glm::mat4, max_instances_per_draw> model_matrices;
-    // Use float4x4 for both arrays so C++ and Slang agree on column padding.
-    std::array<glm::mat4, max_instances_per_draw> normal_matrices;
-    while (!instances.empty()) {
-        const auto mesh_index = instances.front().MeshIndex;
-        std::uint32_t count = 0;
-        while (count < instances.size() && count < model_matrices.size() &&
-               instances[count].MeshIndex == mesh_index) {
-            const auto model_to_world = model_transform * instances[count].Transform;
-            model_matrices[count] = model_to_world;
-            if (!depth_only) {
-                normal_matrices[count] =
-                    glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
-            }
-            ++count;
-        }
-        // Each draw starts at instance 0, including the next batch of a large mesh group.
-        commands.PushVertexUniformData(1, std::as_bytes(std::span(model_matrices).first(count)));
-        instances = instances.subspan(count);
-        const auto& mesh = model.GetMesh(mesh_index);
-        if (depth_only) {
-            // All opaque primitives share the same depth-only state.
-            pass.DrawIndexed(mesh.IndexCount, mesh.IndexOffset, mesh.VertexOffset, count);
-            continue;
-        }
-
-        commands.PushVertexUniformData(2, std::as_bytes(std::span(normal_matrices).first(count)));
-        for (const auto& primitive : mesh.Primitives) {
-            const auto& material = model.GetMaterial(primitive.MaterialIndex);
-            const auto& texture = material.BaseColorImage
-                                      ? model.GetTexture(*material.BaseColorImage)
-                                      : fallback->Texture;
-            const TextureBinding binding{texture, fallback->Sampler};
-            pass.BindFragmentSamplers(0, std::span{&binding, 1});
-            // Slot 2 must be bound even when NormalScale disables normal mapping.
-            const auto& normal_texture =
-                material.NormalImage ? model.GetTexture(*material.NormalImage) : fallback->Texture;
-            const TextureBinding normal_binding{normal_texture, fallback->Sampler};
-            pass.BindFragmentSamplers(2, std::span{&normal_binding, 1});
-            const MaterialUniform surface{
-                .BaseColorFactor = material.BaseColorFactor,
-                .Shininess = 32.0f,
-                .NormalScale = material.NormalImage ? material.NormalScale : 0.0f,
-            };
-            commands.PushFragmentUniformData(1, std::as_bytes(std::span{&surface, 1}));
-            pass.DrawIndexed(primitive.IndexCount, mesh.IndexOffset + primitive.FirstIndex,
-                             mesh.VertexOffset, count);
-        }
-    }
-}
-
 } // namespace
 
 ForwardRenderPipeline::ForwardRenderPipeline() = default;
@@ -279,7 +222,7 @@ void ForwardRenderPipeline::RenderShadows(CommandBuffer& commands, const Graphic
     pass->BindGraphicsPipeline(pipeline);
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&light_view_projection, 1}));
     for (const auto& item : scene.MeshItems) {
-        DrawModel(commands, *pass, item.Model, item.ModelToWorld, nullptr);
+        item.Model.Draw(commands, *pass, item.ModelToWorld);
     }
 }
 
@@ -295,7 +238,25 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
     PushFrameUniforms(commands, camera, light_view_projection, scene, encode_srgb_);
     const TextureBinding fallback{*white_texture_, *sampler_};
     for (const auto& item : scene.MeshItems) {
-        DrawModel(commands, *pass, item.Model, item.ModelToWorld, &fallback);
+        item.Model.Draw(commands, *pass, item.ModelToWorld, [&](const MaterialData& material) {
+            const auto& texture = material.BaseColorImage
+                                      ? item.Model.GetTexture(*material.BaseColorImage)
+                                      : fallback.Texture;
+            const TextureBinding binding{texture, fallback.Sampler};
+            pass->BindFragmentSamplers(0, std::span{&binding, 1});
+            // Slot 2 must be bound even when NormalScale disables normal mapping.
+            const auto& normal_texture = material.NormalImage
+                                             ? item.Model.GetTexture(*material.NormalImage)
+                                             : fallback.Texture;
+            const TextureBinding normal_binding{normal_texture, fallback.Sampler};
+            pass->BindFragmentSamplers(2, std::span{&normal_binding, 1});
+            const MaterialUniform surface{
+                .BaseColorFactor = material.BaseColorFactor,
+                .Shininess = 32.0f,
+                .NormalScale = material.NormalImage ? material.NormalScale : 0.0f,
+            };
+            commands.PushFragmentUniformData(1, std::as_bytes(std::span{&surface, 1}));
+        });
     }
 }
 

@@ -107,7 +107,12 @@ four vertices with UVs, six 16-bit indices and a 2×2 sRGB texture through
 position and tint each frame. One `DrawIndexed(6)` draws it. Use `--triangle` for
 the bufferless `SV_VertexID` path. Use `--sprites` to run `RenderPipeline2D` with
 a moving orthographic camera. Two overlapping textures share one sprite draw
-and the front sprite has 65% opacity. Add `--sdl` to any mode to run SDL GPU.
+and the front sprite has 65% opacity.
+
+Use `--mesh` to inspect `assembly.glb` through a perspective camera with depth testing.
+The preview colors world-space normals with each material’s base color factor.
+The box uses two draws and both rings share a third instanced draw.
+Add `--sdl` to any mode to run SDL GPU.
 Both backends use the same Slang source for each shape.
 
 ```sh
@@ -116,11 +121,12 @@ cmake --build build --target rhi_example
 ./build/examples/rhi/rhi_example --sdl
 ./build/examples/rhi/rhi_example --triangle
 ./build/examples/rhi/rhi_example --sprites
+./build/examples/rhi/rhi_example --mesh
 ```
 
 Only the Metal backend currently supports a Dawn swapchain in Slop.
 The Dawn tests run without a window and require GPU access. They cover shader
-compilation, uploads, offscreen rendering and depth testing with pixel readback.
+compilation, uploads, offscreen rendering, depth testing and mesh instancing with pixel readback.
 
 ```sh
 cmake --build build --target slop_dawn_tests

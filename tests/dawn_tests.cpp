@@ -1,10 +1,14 @@
 #include "engine/assets/asset_manager.h"
+#include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/model.h"
 #include "engine/renderer/post_process_2d.h"
 #include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
 #include <cstring>
@@ -183,6 +187,58 @@ bool CheckDepth(slop::Device& device) {
     return CheckPixels(*color, std::as_bytes(std::span(green)));
 }
 
+bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
+    using namespace slop;
+    // Leave a gap before the mesh so both the base vertex and first index matter.
+    ModelData data;
+    data.Materials.emplace_back().BaseColorFactor = {0, 0, 1, 1};
+    data.Vertices = {
+        {},
+        {{-0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+        {{0.75f, -0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+        {{0, 0.75f, 0}, {1, 1, 1}, {}, {0, 0, 1}},
+    };
+    data.Indices = {0, 0, 0, 0, 1, 2};
+    data.Meshes.push_back({1, 3, 3, 3, {{0, 3, 0}}});
+    for (float x : {-2.f, 2.f}) {
+        data.Roots.push_back(data.Nodes.size());
+        data.Nodes.push_back({glm::translate(glm::mat4(1.f), {x, 0.f, 0.f}), 0, {}});
+    }
+    Model model(device, data);
+    UploadBatch upload;
+    model.QueueUpload(upload, data);
+    upload.Submit(device);
+
+    auto target =
+        device.CreateTexture({3, 1, TextureFormat::RGBA8_UNORM, TextureUsageFlags::COLOR_TARGET});
+    const auto& vs = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
+    const auto& fs =
+        assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
+    auto pipeline = device.CreateGraphicsPipeline(
+        nullptr, vs, fs, Vertex::GetLayout(),
+        {.CullMode = CullMode::BACK, .ColorFormat = target->GetFormat()});
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
+        pass->BindGraphicsPipeline(*pipeline);
+        Camera camera;
+        camera.SetPerspective(glm::radians(90.f), 0.1f, 10.f);
+        camera.SetAspectRatio(pass->GetAspectRatio());
+        camera.SetPosition({0, 0, 1});
+        const auto vp = camera.GetViewProjectionMatrix();
+        commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+        model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
+            commands->PushFragmentUniformData(
+                0, std::as_bytes(std::span{&material.BaseColorFactor, 1}));
+        });
+    }
+    commands->Submit();
+    constexpr std::uint8_t expected[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255};
+    const auto stats = commands->GetRenderStats();
+    return stats.IndexedDrawCalls == 1 && stats.Triangles == 2 &&
+           CheckPixels(*target, std::as_bytes(std::span(expected)));
+}
+
 } // namespace
 
 int main() try {
@@ -199,7 +255,8 @@ int main() try {
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckOffscreen(*device, assets) || !CheckDepth(*device))
+        if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||
+            !CheckMeshInstances(*device, assets))
             return 1;
         for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {

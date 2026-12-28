@@ -10,11 +10,12 @@ struct VertexInput {
 
 struct VertexOutput {
     float4 Position : SV_Position;
-    float3 Color : COLOR0;
-    float3 WorldNormal : TEXCOORD0;
-    float3 WorldPosition : TEXCOORD1;
-    float2 UV : TEXCOORD2;
-    float4 WorldTangent : TEXCOORD3;
+    // Use distinct indices so separately compiled fragments can consume a subset.
+    float3 Color : TEXCOORD0;
+    float3 WorldNormal : TEXCOORD1;
+    float3 WorldPosition : TEXCOORD2;
+    float2 UV : TEXCOORD3;
+    float4 WorldTangent : TEXCOORD4;
 };
 
 [[vk::binding(0, 1)]]

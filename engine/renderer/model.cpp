@@ -1,13 +1,16 @@
 #include "engine/renderer/model.h"
 
 #include "engine/core/logger.h"
+#include "engine/renderer/shaders/mesh_limits.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
 #include "engine/rhi/render_pass.h"
 
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/matrix.hpp>
 
 #include <algorithm>
+#include <array>
 
 namespace slop {
 
@@ -126,6 +129,47 @@ void Model::QueueUpload(UploadBatch& batch, const ModelData& data) const {
 void Model::Bind(RenderPass& pass) const {
     pass.BindVertexBuffer(*vertex_buffer_);
     pass.BindIndexBuffer(*index_buffer_);
+}
+
+void Model::Draw(CommandBuffer& commands, RenderPass& pass, const glm::mat4& model_transform,
+                 const std::function<void(const MaterialData&)>& bind_material) const {
+    const bool depth_only = !bind_material;
+    Bind(pass);
+    auto instances = GetInstances();
+    // WGSL validates the full declared array even for a partially filled batch.
+    std::array<glm::mat4, max_instances_per_draw> model_matrices{};
+    // Use float4x4 for both arrays so C++ and Slang agree on column padding.
+    std::array<glm::mat4, max_instances_per_draw> normal_matrices{};
+    while (!instances.empty()) {
+        const auto mesh_index = instances.front().MeshIndex;
+        std::uint32_t count = 0;
+        while (count < instances.size() && count < model_matrices.size() &&
+               instances[count].MeshIndex == mesh_index) {
+            const auto model_to_world = model_transform * instances[count].Transform;
+            model_matrices[count] = model_to_world;
+            if (!depth_only) {
+                normal_matrices[count] =
+                    glm::mat4(glm::inverseTranspose(glm::mat3(model_to_world)));
+            }
+            ++count;
+        }
+        // Each draw starts at instance 0, including the next batch of a large mesh group.
+        commands.PushVertexUniformData(1, std::as_bytes(std::span(model_matrices)));
+        instances = instances.subspan(count);
+        const auto& mesh = GetMesh(mesh_index);
+        if (depth_only) {
+            // All opaque primitives share the same depth-only state.
+            pass.DrawIndexed(mesh.IndexCount, mesh.IndexOffset, mesh.VertexOffset, count);
+            continue;
+        }
+
+        commands.PushVertexUniformData(2, std::as_bytes(std::span(normal_matrices)));
+        for (const auto& primitive : mesh.Primitives) {
+            bind_material(GetMaterial(primitive.MaterialIndex));
+            pass.DrawIndexed(primitive.IndexCount, mesh.IndexOffset + primitive.FirstIndex,
+                             mesh.VertexOffset, count);
+        }
+    }
 }
 
 } // namespace slop

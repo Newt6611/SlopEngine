@@ -10,6 +10,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,6 +18,7 @@
 
 namespace slop {
 
+class CommandBuffer;
 class Device;
 class RenderPass;
 class UploadBatch;
@@ -55,6 +57,9 @@ public:
     Model(Device& device, const ModelData& data);
     void QueueUpload(UploadBatch& batch, const ModelData& data) const;
     void Bind(RenderPass& pass) const;
+    // Without a material callback, draw each mesh as one depth-only batch.
+    void Draw(CommandBuffer& commands, RenderPass& pass, const glm::mat4& transform,
+              const std::function<void(const MaterialData&)>& bind_material = {}) const;
 
     // Instances are grouped by mesh index.
     [[nodiscard]] std::span<const MeshInstance> GetInstances() const { return instances_; }

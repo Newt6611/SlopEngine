@@ -20,6 +20,55 @@
 
 namespace {
 
+void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& swapchain,
+             slop::AssetManager& assets) {
+    using namespace slop;
+    const auto& model = assets.LoadModel("models/assembly.glb");
+    assets.UploadPending();
+    const auto& vertex = assets.LoadShader("mesh", ShaderStage::VERTEX, {.UniformBuffers = 3});
+    const auto& fragment =
+        assets.LoadShader("mesh_normals", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
+    constexpr auto depth_format = TextureFormat::DEPTH16_UNORM;
+    auto pipeline = device.CreateGraphicsPipeline(
+        &swapchain, vertex, fragment, Vertex::GetLayout(),
+        {.CullMode = CullMode::BACK, .Depth = DepthState{depth_format}});
+    std::unique_ptr<Texture> depth;
+    Camera camera;
+    camera.SetPerspective(glm::radians(45.f), 0.1f, 50.f);
+    camera.SetPosition({0.f, 0.f, 4.8f});
+    const auto start = std::chrono::steady_clock::now();
+    while (true) {
+        window.PollEvents();
+        if (window.ShouldClose())
+            return;
+        auto commands = device.CreateCommandBuffer();
+        const auto size = commands->AcquireSwapchainTexture(swapchain);
+        if (size.Width && size.Height) {
+            if (!depth || depth->GetWidth() != size.Width || depth->GetHeight() != size.Height)
+                depth = device.CreateTexture({size.Width, size.Height, depth_format,
+                                              TextureUsageFlags::DEPTH_STENCIL_TARGET});
+            auto pass = commands->BeginRenderPass(
+                ColorAttachment{.ClearColor = {0.009f, 0.014f, 0.036f, 1.f}},
+                DepthAttachment{*depth});
+            pass->BindGraphicsPipeline(*pipeline);
+            camera.SetAspectRatio(pass->GetAspectRatio());
+            const auto vp = camera.GetViewProjectionMatrix();
+            commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+            const float time =
+                std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+            auto transform = glm::rotate(glm::mat4(1.f), 0.36f, {1.f, 0.f, 0.f});
+            transform = glm::rotate(transform, 0.65f * std::sin(time), {0.f, 1.f, 0.f});
+            model.Draw(*commands, *pass, transform, [&](const MaterialData& material) {
+                commands->PushFragmentUniformData(
+                    0, std::as_bytes(std::span{&material.BaseColorFactor, 1}));
+            });
+        }
+        commands->Submit();
+        if (!size.Width || !size.Height)
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+}
+
 void RunSprites(slop::Window& window, slop::Device& device, const slop::Swapchain& swapchain,
                 slop::AssetManager& assets) {
     using namespace slop;
@@ -79,6 +128,10 @@ int main(int argc, char** argv) try {
     AssetManager assets(*device);
     if (std::ranges::find(args, std::string_view("--sprites")) != args.end()) {
         RunSprites(window, *device, *swapchain, assets);
+        return 0;
+    }
+    if (std::ranges::find(args, std::string_view("--mesh")) != args.end()) {
+        RunMesh(window, *device, *swapchain, assets);
         return 0;
     }
     const char* shader = triangle ? "triangle" : "quad";
