@@ -30,5 +30,6 @@ struct SceneDefinition {
 using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition>;
 
 [[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path);
+void ReloadParticleAsset(ParticleEmitter2D& emitter);
 void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene);
 } // namespace slop

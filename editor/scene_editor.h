@@ -12,6 +12,7 @@ class SceneEditor final : public Document {
 public:
     explicit SceneEditor(const slop::SceneDefinition& scene);
     void Save(const std::filesystem::path& path) const override;
+    void AssetSaved(const std::filesystem::path& path) override;
     void Hierarchy() override;
     void Inspector() override;
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
@@ -20,7 +21,7 @@ private:
     flecs::world world_;
     std::vector<flecs::entity> entities_;
     flecs::entity selected_;
-    std::string name_;
+    std::string name_, linkError_;
     int next_id_ = 1;
     double playback_ = 0;
     float zoom_ = 54;

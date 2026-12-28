@@ -5,6 +5,7 @@
 #include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
+#include "engine/serialization/particle_serializer.h"
 
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -55,6 +56,17 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
             scene.Entities.back().Camera = *camera;
     }
     SaveScene(path, scene);
+}
+
+void SceneEditor::AssetSaved(const std::filesystem::path& path) {
+    for (auto e : entities_) {
+        auto* emitter = e.try_get_mut<ParticleEmitter2D>();
+        if (!emitter || emitter->AssetPath != path)
+            continue;
+        ReloadParticleAsset(*emitter);
+        playback_ = 0;
+        e.modified<ParticleEmitter2D>();
+    }
 }
 
 void SceneEditor::Tree(flecs::entity e) {
@@ -181,7 +193,52 @@ void SceneEditor::Inspector() {
     });
     component.operator()<Camera2D>("Camera2D",
                                    [&](Camera2D& camera) { return sizeField(camera.Size); });
-    component.operator()<ParticleEmitter2D>("ParticleEmitter2D", [](ParticleEmitter2D& emitter) {
+    component.operator()<ParticleEmitter2D>("ParticleEmitter2D", [&](ParticleEmitter2D& emitter) {
+        const bool linked = !emitter.AssetPath.empty();
+        const auto label =
+            linked ? emitter.AssetPath.filename().string() : "Drop particle .slop here";
+        if (ImGui::Button(label.c_str(), {-1, 0}) && linked && emitter.LoadError.empty())
+            OpenRequested = emitter.AssetPath;
+        if (linked && ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", emitter.AssetPath.string().c_str());
+        bool assigned = false;
+        if (ImGui::BeginDragDropTarget()) {
+            if (auto* payload = ImGui::AcceptDragDropPayload("SLOP_PATH")) {
+                try {
+                    auto file = std::filesystem::canonical(static_cast<const char*>(payload->Data));
+                    emitter = ParticleEmitter2D{LoadParticle2D(file), file};
+                    playback_ = 0;
+                    assigned = true;
+                } catch (const std::exception& error) {
+                    linkError_ = error.what();
+                    ImGui::OpenPopup("Invalid particle");
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (ImGui::BeginPopup("Invalid particle")) {
+            ImGui::TextWrapped("%s", linkError_.c_str());
+            ImGui::EndPopup();
+        }
+        if (assigned)
+            return true;
+        if (linked) {
+            if (ImGui::Button("Reload"))
+                AssetSaved(emitter.AssetPath);
+            ImGui::SameLine();
+            if (ImGui::Button(emitter.LoadError.empty() ? "Make local" : "Reset to local")) {
+                if (!emitter.LoadError.empty())
+                    emitter = ParticleEmitter2D{};
+                emitter.AssetPath.clear();
+                return true;
+            }
+            if (!emitter.LoadError.empty())
+                ImGui::TextWrapped("%s", emitter.LoadError.c_str());
+            else
+                ImGui::TextDisabled("%s  /  %d particles", emitter.Particle.Name.c_str(),
+                                    emitter.Particle.Count);
+            return false;
+        }
         bool edited = ImGui::Checkbox("Loop", &emitter.Particle.Loop);
         edited |= EditParticleSettings(emitter.Particle);
         return edited;

@@ -109,7 +109,7 @@ void Validate(const SceneDefinition& scene) {
             throw std::runtime_error("Missing or duplicate entity ID");
         if (!simdjson::validate_utf8(node.Name) || !simdjson::validate_utf8(node.Id))
             throw std::runtime_error("Invalid UTF-8 in scene entity");
-        if (node.Emitter)
+        if (node.Emitter && node.Emitter->AssetPath.empty())
             Validate(node.Emitter->Particle);
         const auto& t = node.Local;
         for (int i = 0; i < 3; ++i)
@@ -132,7 +132,8 @@ void Validate(const SceneDefinition& scene) {
     }
 }
 
-SceneDefinition ReadScene(simdjson::ondemand::object& root) {
+SceneDefinition ReadScene(simdjson::ondemand::object& root,
+                          const std::filesystem::path& directory) {
     SceneDefinition scene;
     scene.Name = root["name"].get_string().value();
     for (auto item : root["data"]["entities"].get_array()) {
@@ -167,7 +168,18 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root) {
                 if (node.Emitter)
                     throw std::runtime_error("Duplicate ParticleEmitter2D");
                 auto emitter = component.value().get_object().value();
-                node.Emitter = ParticleEmitter2D{ReadParticle(emitter)};
+                auto asset = emitter["asset"];
+                if (asset.error() == simdjson::NO_SUCH_FIELD) {
+                    node.Emitter = ParticleEmitter2D{ReadParticle(emitter)};
+                } else {
+                    std::filesystem::path relative{asset.get_string().value()};
+                    if (relative.empty() || relative.is_absolute() ||
+                        relative.extension() != ".slop")
+                        throw std::runtime_error("Expected a scene-relative particle .slop path");
+                    if (emitter["data"].error() != simdjson::NO_SUCH_FIELD)
+                        throw std::runtime_error("Cannot mix linked and inline particle settings");
+                    node.Emitter.emplace().AssetPath = (directory / relative).lexically_normal();
+                }
                 continue;
             }
             if (key != "Transform")
@@ -233,9 +245,7 @@ void WriteFile(const std::filesystem::path& path, Builder& out) {
     }
 }
 
-} // namespace
-
-SlopFile LoadSlopFile(const std::filesystem::path& path) {
+SlopFile ReadFile(const std::filesystem::path& path) {
     try {
         auto input = simdjson::padded_string::load(path.native()).value();
         simdjson::ondemand::parser parser;
@@ -249,15 +259,41 @@ SlopFile LoadSlopFile(const std::filesystem::path& path) {
         if (type == "particle2d")
             return ReadParticle(root);
         if (type == "scene")
-            return ReadScene(root);
+            return ReadScene(root, std::filesystem::absolute(path).parent_path());
         throw std::runtime_error("Unsupported .slop type: " + std::string(type));
     } catch (const std::exception& error) {
         throw std::runtime_error(path.string() + ": " + error.what());
     }
 }
 
+} // namespace
+
+void ReloadParticleAsset(ParticleEmitter2D& emitter) {
+    if (emitter.AssetPath.empty())
+        return;
+    try {
+        emitter.Particle = LoadParticle2D(emitter.AssetPath);
+        emitter.LoadError.clear();
+    } catch (const std::runtime_error& error) {
+        // Keep broken links editable without previewing the default effect.
+        emitter.Particle.Count = 0;
+        emitter.LoadError = error.what();
+    }
+}
+
+SlopFile LoadSlopFile(const std::filesystem::path& path) {
+    auto file = ReadFile(path);
+    if (auto* scene = std::get_if<SceneDefinition>(&file)) {
+        for (auto& node : scene->Entities)
+            if (node.Emitter)
+                ReloadParticleAsset(*node.Emitter);
+    }
+    return file;
+}
+
 ParticleDefinition2D LoadParticle2D(const std::filesystem::path& path) {
-    auto file = LoadSlopFile(path);
+    // Parse only the target, never follow links in a wrongly assigned scene.
+    auto file = ReadFile(path);
     if (auto* p = std::get_if<ParticleDefinition2D>(&file))
         return std::move(*p);
     throw std::runtime_error("Expected a particle2d file: " + path.string());
@@ -304,7 +340,17 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) 
             WriteVector(out, node.Camera->Size);
             out.append_raw("}");
         }
-        if (node.Emitter) {
+        if (node.Emitter && !node.Emitter->AssetPath.empty()) {
+            const auto dest = std::filesystem::absolute(path).lexically_normal();
+            const auto& asset = node.Emitter->AssetPath;
+            const auto relative = asset.lexically_relative(dest.parent_path());
+            if (relative.empty() || asset.extension() != ".slop" || asset == dest ||
+                !simdjson::validate_utf8(relative.generic_string()))
+                throw std::runtime_error("Invalid particle asset path");
+            out.append_raw(R"(,"ParticleEmitter2D":{)");
+            out.append_key_value("asset", relative.generic_string());
+            out.append_raw("}");
+        } else if (node.Emitter) {
             out.append_raw(R"(,"ParticleEmitter2D":{"name":)");
             WriteParticleFields(out, node.Emitter->Particle);
             out.append_raw("}");

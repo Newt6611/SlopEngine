@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace editor {
 namespace fs = std::filesystem;
@@ -56,17 +57,17 @@ void Workspace::Assets() {
         if (ImGui::Selectable((folder.filename().string() + "/").c_str()))
             next = folder;
     for (const auto& file : files_) {
-        if (file.extension() != ".slop") {
-            ImGui::Selectable(file.filename().string().c_str());
-            if (ImGui::BeginDragDropSource()) {
-                const auto path = file.lexically_relative(fs::current_path()).generic_string();
-                ImGui::SetDragDropPayload("TEXTURE_PATH", path.c_str(), path.size() + 1);
-                ImGui::TextUnformatted(path.c_str());
-                ImGui::EndDragDropSource();
-            }
-            continue;
-        }
-        if (ImGui::Selectable(file.filename().string().c_str(), active_ && active_->Path == file)) {
+        const bool slopFile = file.extension() == ".slop";
+        const bool clicked =
+            ImGui::Selectable(file.filename().string().c_str(), active_ && active_->Path == file);
+        if (ImGui::BeginDragDropSource()) {
+            auto path =
+                (slopFile ? file : file.lexically_relative(fs::current_path())).generic_string();
+            ImGui::SetDragDropPayload(slopFile ? "SLOP_PATH" : "TEXTURE_PATH", path.c_str(),
+                                      path.size() + 1);
+            ImGui::TextUnformatted(file.filename().string().c_str());
+            ImGui::EndDragDropSource();
+        } else if (clicked && slopFile) {
             Open(file);
             break;
         }
@@ -120,6 +121,9 @@ void Workspace::Save(const fs::path& path) {
         if (doc.get() != active_ && doc->Path == file)
             throw std::runtime_error("File is already open in another tab.");
     active_->Save(file);
+    for (auto& doc : documents_)
+        if (doc.get() != active_)
+            doc->AssetSaved(file);
     active_->Path = file;
     active_->Title = file.filename().string();
     active_->Dirty = false;
@@ -281,6 +285,9 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
             ImGui::TextDisabled("No selection");
     }
     ImGui::End();
+
+    if (active_ && !active_->OpenRequested.empty())
+        Open(std::exchange(active_->OpenRequested, {}));
 
     if (save && active_) {
         if (active_->Path.empty())

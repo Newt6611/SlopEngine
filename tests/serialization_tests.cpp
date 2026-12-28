@@ -114,6 +114,44 @@ void ParticleFile(const std::filesystem::path& path) {
     reject("40.5", "invalid");
 }
 
+void ParticleLinks(const std::filesystem::path& dir) {
+    const auto asset = dir / "sparks.slop";
+    const auto file = dir / "linked.slop";
+    SceneDefinition scene{"Linked", {{"fx", "Burst", "", {}}}};
+    auto& emitter = scene.Entities.front().Emitter.emplace();
+    emitter.AssetPath = asset;
+    emitter.Particle.Count = 27;
+    SaveParticle2D(asset, emitter.Particle);
+    SaveScene(file, scene);
+    auto loaded = std::get<SceneDefinition>(LoadSlopFile(file));
+    auto& link = loaded.Entities.front().Emitter.value();
+    Check(link.AssetPath == asset && link.Particle.Count == 27 && link.LoadError.empty(),
+          "Resolve linked particle");
+    std::filesystem::create_directory(dir / "sub");
+    const auto copy = dir / "sub" / "copy.slop";
+    SaveScene(copy, loaded);
+    emitter.Particle.Count = 43;
+    SaveParticle2D(asset, emitter.Particle);
+    auto reopened = std::get<SceneDefinition>(LoadSlopFile(copy));
+    Check(reopened.Entities.front().Emitter->Particle.Count == 43,
+          "Save As keeps particle reference");
+    ExpectFailure<std::runtime_error>([&] { SaveScene(asset, loaded); });
+    std::filesystem::remove(asset);
+    ReloadParticleAsset(link);
+    Check(!link.LoadError.empty() && link.Particle.Count == 0,
+          "Missing asset is silent and repairable");
+    SaveParticle2D(asset, emitter.Particle);
+    ReloadParticleAsset(link);
+    Check(link.LoadError.empty() && link.Particle.Count == 43, "Reload repaired link");
+    std::filesystem::copy_file(file, asset, std::filesystem::copy_options::overwrite_existing);
+    ReloadParticleAsset(link);
+    Check(!link.LoadError.empty(), "Reject scene as particle without following recursive link");
+    std::filesystem::remove(asset);
+    std::filesystem::remove(file);
+    std::filesystem::remove(copy);
+    std::filesystem::remove(dir / "sub");
+}
+
 void SceneFile(const std::filesystem::path& path) {
     SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
     auto& effect = scene.Entities[0].Emitter.emplace().Particle;
@@ -181,6 +219,7 @@ int main() {
     Translations(dir / "strings.json");
     ParticleFile(dir / "firework.slop");
     SceneFile(dir / "scene.slop");
+    ParticleLinks(dir);
     std::filesystem::remove(dir / "scene.slop");
     std::filesystem::remove(dir / "strings.json");
     std::filesystem::remove(dir / "firework.slop");

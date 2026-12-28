@@ -10,9 +10,10 @@ public:
     virtual void Save(const std::filesystem::path& path) const = 0;
     virtual void Inspector() = 0;
     virtual void Preview(slop::RenderContext&, slop::CommandBuffer&) = 0;
+    virtual void AssetSaved(const std::filesystem::path&) {}
     virtual void Hierarchy() {}
 
-    std::filesystem::path Path;
+    std::filesystem::path Path, OpenRequested;
     std::string Title;
     bool Dirty = false;
 };

@@ -92,7 +92,7 @@ cmake --build build --target editor -j8
 ```
 
 Run these commands from the repository root so the sample texture resolves.
-Select Firework in Hierarchy to edit the sparks, or press Play to preview
+Select Firework in Hierarchy and click sparks.slop to edit the effect, or press Play to preview
 the camera. Omit the file path to start with an empty workspace.
 
 Assets lists folders and `.slop` files starting in the working directory.
@@ -111,8 +111,12 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 
 - Sprite2D draws a tinted rectangle. Drop a PNG or JPEG from Assets on
   Texture or type a path relative to the working directory. Size is in world units.
-- ParticleEmitter2D stores particle settings in the scene. Restart FX replays
-  all emitters. The 2D preview uses the engine sprite pass.
+- ParticleEmitter2D starts with inline settings. Drag a particle `.slop` from
+  Assets onto its drop area to link it. The scene stores the path relative
+  to its own directory. Click the filename to edit the particle. Saving it
+  updates all open scenes that reference it. Reload reads external changes.
+  Make local copies the current settings into the scene and breaks the link.
+  Restart FX replays all emitters.
 - Camera2D frames an axis-aligned view centered on its entity. A scene can
   have one camera. Play previews that frame without editor guides, defaulting
   to 16 by 9 units at the origin. Stop restores the editor view. Edits during
