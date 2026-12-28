@@ -2,6 +2,7 @@
 
 #include "engine/core/logger.h"
 #include "engine/rhi/dawn/dawn_device.h"
+#include "engine/rhi/dawn/dawn_texture.h"
 
 namespace slop {
 namespace {
@@ -102,8 +103,34 @@ public:
                 std::uint32_t to, std::uint32_t size, bool) override {
         Copy(src, from, dst, to, size);
     }
-    void Upload(const TransferBuffer&, std::uint32_t, const Texture&) override {
-        log::Fatal("Dawn texture uploads are not implemented yet");
+    void Upload(const TransferBuffer& src, std::uint32_t from, const Texture& dst) override {
+        const auto* transfer = dynamic_cast<const DawnTransferBuffer*>(&src);
+        const auto* texture = dynamic_cast<const DawnTexture*>(&dst);
+        if (!transfer || !texture || texture->GetDevice().Get() != device_.Get() ||
+            !IsRGBA8(dst.GetFormat()))
+            log::Fatal("Expected a Dawn transfer buffer and RGBA8 texture for this device");
+        const auto pitch = dst.GetWidth() * 4u;
+        if (from % 4 || from > src.GetSize() ||
+            std::uint64_t{pitch} * dst.GetHeight() > src.GetSize() - from)
+            log::Fatal("Invalid Dawn texture upload range");
+
+        wgpu::TexelCopyBufferInfo source{};
+        source.buffer = transfer->Source(device_);
+        source.layout.offset = from;
+        wgpu::TexelCopyTextureInfo target{};
+        target.texture = texture->GetNativeTexture();
+        // WebGPU requires a 256-byte stride for multi-row copies. A single row
+        // needs no stride, so tightly packed uploads can stay in the same buffer.
+        wgpu::Extent3D extent{dst.GetWidth(), 1, 1};
+        if (pitch % 256 == 0) {
+            source.layout.bytesPerRow = pitch;
+            extent.height = dst.GetHeight();
+        }
+        for (std::uint32_t y = 0; y < dst.GetHeight(); y += extent.height) {
+            target.origin.y = y;
+            encoder_.CopyBufferToTexture(&source, &target, &extent);
+            source.layout.offset += pitch;
+        }
     }
 
 private:

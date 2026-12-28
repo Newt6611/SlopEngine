@@ -94,8 +94,5 @@ bool DawnDevice::SupportsShaderFormat(ShaderFormat format) const {
 std::unique_ptr<Sampler> DawnDevice::CreateSampler(SamplerDesc) {
     log::Fatal("Dawn samplers are not implemented yet");
 }
-std::unique_ptr<Texture> DawnDevice::CreateTexture(TextureDesc) {
-    log::Fatal("Dawn textures are not implemented yet");
-}
 
 } // namespace slop

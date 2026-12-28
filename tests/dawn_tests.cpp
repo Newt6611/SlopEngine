@@ -1,7 +1,11 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
 #include "engine/renderer/upload_batch.h"
+#include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
+
+#include <array>
+#include <cstring>
 
 #include <chrono>
 #include <cstdint>
@@ -10,6 +14,51 @@
 #include <span>
 #include <string>
 #include <string_view>
+
+namespace {
+
+bool CheckPixels(const slop::Texture& texture, std::span<const std::byte> expected) {
+    const auto& dawn = dynamic_cast<const slop::DawnTexture&>(texture);
+    const auto& device = dawn.GetDevice();
+    const auto row = texture.GetWidth() * 4;
+    const auto pitch = (row + 255) / 256 * 256;
+    if (expected.size() != row * texture.GetHeight())
+        return false;
+
+    wgpu::BufferDescriptor desc{};
+    desc.size = pitch * texture.GetHeight();
+    desc.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
+    auto buffer = device.CreateBuffer(&desc);
+    wgpu::TexelCopyTextureInfo source{};
+    source.texture = dawn.GetNativeTexture();
+    wgpu::TexelCopyBufferInfo dest{};
+    dest.buffer = buffer;
+    dest.layout.bytesPerRow = pitch;
+    wgpu::Extent3D extent{texture.GetWidth(), texture.GetHeight(), 1};
+    auto encoder = device.CreateCommandEncoder();
+    encoder.CopyTextureToBuffer(&source, &dest, &extent);
+    auto commands = encoder.Finish();
+    device.GetQueue().Submit(1, &commands);
+
+    bool mapped = false;
+    auto request =
+        buffer.MapAsync(wgpu::MapMode::Read, 0, desc.size, wgpu::CallbackMode::WaitAnyOnly,
+                        [&](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                            mapped = status == wgpu::MapAsyncStatus::Success;
+                        });
+    if (device.GetAdapter().GetInstance().WaitAny(request, UINT64_MAX) !=
+            wgpu::WaitStatus::Success ||
+        !mapped)
+        return false;
+    const auto* bytes = static_cast<const std::byte*>(buffer.GetConstMappedRange());
+    bool matches = bytes != nullptr;
+    for (std::uint32_t y = 0; matches && y < texture.GetHeight(); ++y)
+        matches = std::memcmp(bytes + y * pitch, expected.data() + y * row, row) == 0;
+    buffer.Unmap();
+    return matches;
+}
+
+} // namespace
 
 int main() try {
     // Exercise teardown and creation again without SDL or a window.
@@ -39,11 +88,25 @@ int main() try {
         auto vertex = device->CreateVertexBuffer(sizeof(positions));
         if (index->GetSize() != sizeof(indices) || vertex->GetSize() != sizeof(positions))
             return 1;
+        // Both textures start at nonzero offsets in one mixed batch.
+        auto narrow = device->CreateTexture(
+            {3, 3, slop::TextureFormat::RGBA8_UNORM, slop::TextureUsageFlags::SAMPLED});
+        auto aligned = device->CreateTexture(
+            {64, 2, slop::TextureFormat::RGBA8_SRGB, slop::TextureUsageFlags::SAMPLED});
+        std::array<std::byte, 3 * 3 * 4 + 64 * 2 * 4> pixels{};
+        for (std::size_t j = 0; j < pixels.size(); ++j)
+            pixels[j] = static_cast<std::byte>((j + j / 256) % 256);
+        const auto small = std::span(pixels).first(3 * 3 * 4);
+        const auto large = std::span(pixels).subspan(small.size());
         slop::UploadBatch upload;
         upload.Add(std::as_bytes(std::span(indices)), *index);
+        upload.Add(small, *narrow);
+        upload.Add(large, *aligned);
         upload.Add(std::as_bytes(std::span(positions)), *vertex);
         upload.Add(std::as_bytes(std::span(indices)), *index);
         upload.Submit(*device);
+        if (!CheckPixels(*narrow, small) || !CheckPixels(*aligned, large))
+            return 1;
     }
 
     // Some Dawn archives override libc++ filebuf and break the exclusive
