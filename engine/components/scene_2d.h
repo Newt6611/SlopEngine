@@ -50,6 +50,11 @@ struct Rectangle2D {
     glm::vec4 BorderColor{0, 0, 0, 1};
 };
 
+struct RectangleShadow {
+    glm::vec2 Offset{0, -.05f};
+    glm::vec4 Color{0, 0, 0, .5f};
+};
+
 struct Sprite2D {
     std::string TexturePath;
     glm::vec2 Size{1, 1};

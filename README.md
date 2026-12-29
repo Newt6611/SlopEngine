@@ -179,6 +179,11 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
   and disabled colors. In scene **Play**, press inside the rectangle to capture
   it. Dragging outside restores its normal colors until the pointer returns.
   The editor never fires the button callback or saves pointer state.
+- Add `ButtonMotion` for vertical movement without changing the hit area.
+  `HoverY` and `PressedY` use local units (+Y up). `Speed` controls hover and
+  return in units per second, while `PressedSpeed` controls the down stroke.
+- Add `RectangleShadow` to a `Rectangle2D` to draw its silhouette behind it
+  with a local `Offset` and `Color`. It follows the rectangle and its animation.
 - Circle2D draws a disk centered on the entity. Set `Radius` and `Color`.
   A positive `Thickness` draws a ring inward from the outer edge. Both distances
   use local units. Unequal X and Y scales produce an ellipse.

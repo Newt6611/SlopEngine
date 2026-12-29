@@ -2,6 +2,7 @@
 #include "imgui_layer.h"
 
 #include "engine/assets/asset_manager.h"
+#include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
@@ -225,6 +226,20 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             }
             continue;
         }
+        Button preview;
+        const auto* button = e.try_get<Button>();
+        if (button) {
+            preview.Disabled = button->Disabled;
+            preview.Hovered = hovered_button == e.id();
+            preview.Down = pressed_button_ == e.id();
+            if (auto* motion = e.try_get_mut<ButtonMotion>()) {
+                if (playing_)
+                    motion->Advance(preview, io.DeltaTime);
+                else
+                    motion->CurrentY = 0;
+                model = glm::translate(model, glm::vec3(0, motion->CurrentY, 0));
+            }
+        }
         if (auto* sprite = e.try_get<Sprite2D>()) {
             const Sprite* image = nullptr;
             if (!sprite->TexturePath.empty()) {
@@ -249,15 +264,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         }
         if (auto* rect = e.try_get<Rectangle2D>()) {
             auto* style = e.try_get<ButtonStyle>();
-            if (style && e.has<Button>()) {
-                Button preview;
-                preview.Disabled = e.get<Button>().Disabled;
-                preview.Hovered = hovered_button == e.id();
-                preview.Down = pressed_button_ == e.id();
-                canvas.DrawRectangle(style->Resolve(*rect, preview), model);
-            } else {
-                canvas.DrawRectangle(*rect, model);
-            }
+            canvas.DrawRectangle(button && style ? style->Resolve(*rect, preview) : *rect,
+                                 model, e.try_get<RectangleShadow>());
         }
         if (auto* line = e.try_get<Line2D>())
             canvas.DrawLine(*line, model);

@@ -48,6 +48,7 @@ add_library(engine STATIC
     ecs/pipeline.cpp
     components/audio_source.h
     components/button.h
+    components/button_motion.h
     components/button_style.h
     components/control.h
     components/draggable.h

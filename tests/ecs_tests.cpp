@@ -1,6 +1,7 @@
 #include "engine/assets/animation_clip.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
@@ -174,6 +175,24 @@ void ButtonRendering() {
     check(rect.Color, rect.BorderColor);
     button.Hovered = button.Disabled = true;
     check(style.DisabledColor, style.DisabledBorderColor);
+
+    entity.set<ButtonMotion>({.HoverY = .25f, .PressedY = -.25f, .Speed = 1, .PressedSpeed = 2});
+    entity.set<RectangleShadow>({{.25f, -.125f}, glm::vec4(.5f)});
+    entity.get_mut<Button>().Disabled = entity.get_mut<Button>().Down = false;
+    RunFrame(world, .125f);
+    CHECK(scene.SpriteItems.size() == 2);
+    CHECK(scene.SpriteItems[0].ModelToWorld[3] == glm::vec4(.25f, 0, 0, 1));
+    CHECK(scene.SpriteItems[0].Effect.Parameters.z == 0);
+    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == .125f);
+    CHECK(entity.get<Transform>().WorldMatrix[3].y == 0);
+    entity.get_mut<Button>().Down = true;
+    RunFrame(world, .125f);
+    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == -.125f);
+    RunFrame(world, 1);
+    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == -.25f);
+    entity.get_mut<Button>().Hovered = false;
+    RunFrame(world, 1);
+    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == 0);
 }
 
 void RectangleRendering() {

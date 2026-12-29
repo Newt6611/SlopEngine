@@ -53,6 +53,7 @@ struct SpriteRenderItem {
 };
 
 struct Rectangle2D;
+struct RectangleShadow;
 struct Circle2D;
 struct Line2D;
 
@@ -66,7 +67,8 @@ struct RenderScene {
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
 
-    void AddRectangle(const Rectangle2D& rect, const glm::mat4& model);
+    void AddRectangle(const Rectangle2D& rect, const glm::mat4& model,
+                      const RectangleShadow* shadow = nullptr);
     void AddCircle(const Circle2D& circle, const glm::mat4& model);
     void AddLine(const Line2D& line, const glm::mat4& model);
 

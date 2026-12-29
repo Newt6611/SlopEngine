@@ -1,3 +1,4 @@
+#include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/light.h"
@@ -284,6 +285,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
+                 {"ButtonMotion", {{"HoverY", .1f}, {"PressedSpeed", 2.f}}},
+                 {"RectangleShadow", {{"Offset", glm::vec2(.2f, -.4f)}}},
                  {"ButtonStyle", {{"HoverColor", glm::vec4(.43f)},
                                   {"PressedBorderColor", glm::vec4(.4f)}}},
                  {"Rectangle2D", {{"Size", glm::vec2(4, 2)}, {"CornerRadius", .5f},
@@ -298,7 +301,9 @@ void ReflectedScene(const std::filesystem::path& path) {
                  {"UIImage", {{"Color", glm::vec4(1, .5f, .2f, 1)}}}});
     SceneDefinition scene{"Registry", {{"one", "Entity", "", {}}}};
     auto& components = scene.Entities.front().Components;
+    entity.get_mut<ButtonMotion>().CurrentY = .04f;
     components = CaptureSceneComponents(entity);
+    Check(!components.at("ButtonMotion").contains("CurrentY"), "Exclude animated button offset");
     Check(components.size() == ComponentRegistry().size() &&
               !components.at("Button").contains("Clicked") &&
               !components.at("Control").contains("Position"),
@@ -311,6 +316,9 @@ void ReflectedScene(const std::filesystem::path& path) {
     auto restored = second.entity();
     ApplySceneComponents(restored, loaded.Entities.front().Components);
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
+              restored.get<ButtonMotion>().HoverY == .1f &&
+              restored.get<ButtonMotion>().CurrentY == 0 &&
+              restored.get<RectangleShadow>().Offset == glm::vec2(.2f, -.4f) &&
               restored.get<ButtonStyle>().HoverColor == glm::vec4(.43f) &&
               restored.get<ButtonStyle>().PressedBorderColor == glm::vec4(.4f) &&
               restored.get<Rectangle2D>().BorderWidth == .125f &&

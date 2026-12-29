@@ -1,6 +1,7 @@
 #include "engine/systems/render_system.h"
 
 #include "engine/assets/sprite.h"
+#include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/scene_2d.h"
@@ -10,6 +11,7 @@
 #include "engine/ecs/pipeline.h"
 
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace slop {
 
@@ -65,11 +67,17 @@ void RenderSystem::Update(const flecs::world& ecs) {
                                           sprite.Texture, sprite.UVMin, sprite.UVMax,
                                           renderer.Pivot, renderer.Sorting});
         });
-    ecs.query<const Transform, const Rectangle2D, const Button*, const ButtonStyle*>().each(
-        [&](const Transform& transform, const Rectangle2D& rect, const Button* button,
-            const ButtonStyle* style) {
-            scene_.AddRectangle(button && style ? style->Resolve(rect, *button) : rect,
-                                transform.WorldMatrix);
+    ecs.query<const Transform, const Rectangle2D>().each(
+        [&](flecs::entity entity, const Transform& transform, const Rectangle2D& rect) {
+            auto model = transform.WorldMatrix;
+            auto panel = rect;
+            if (const auto* button = entity.try_get<Button>()) {
+                if (const auto* style = entity.try_get<ButtonStyle>())
+                    panel = style->Resolve(rect, *button);
+                if (const auto* motion = entity.try_get<ButtonMotion>())
+                    model = glm::translate(model, glm::vec3(0, motion->CurrentY, 0));
+            }
+            scene_.AddRectangle(panel, model, entity.try_get<RectangleShadow>());
         });
     ecs.query<const Transform, const Line2D>().each(
         [&](const Transform& transform, const Line2D& line) {

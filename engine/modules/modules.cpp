@@ -2,6 +2,7 @@
 
 #include "engine/audio/audio_system.h"
 #include "engine/components/audio_source.h"
+#include "engine/components/button_motion.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/pipeline.h"
@@ -93,14 +94,27 @@ AnimationModule::AnimationModule(flecs::world& ecs) {
     AnimationSystem::Register(ecs);
 }
 
+// Both UI-only canvases and world renderers need this step after pointer input.
+// Flecs imports the module once even when a world uses both.
+struct ButtonMotionModule {
+    explicit ButtonMotionModule(flecs::world& ecs) {
+        ecs.system<ButtonMotion, const Button>().kind<phase::RenderExtract>().each(
+            [](flecs::iter& it, std::size_t, ButtonMotion& motion, const Button& button) {
+                motion.Advance(button, it.delta_time());
+            });
+    }
+};
+
 RenderModule::RenderModule(flecs::world& ecs) {
     ecs.import<TransformModule>();
+    ecs.import<ButtonMotionModule>();
     ecs.component<SpriteRenderer>().member(&SpriteRenderer::Color, "Color");
     Rendering.Register(ecs);
 }
 
 UIModule::UIModule(flecs::world& ecs) {
     ecs.import<CoreModule>();
+    ecs.import<ButtonMotionModule>();
     const auto& resources = ecs.get<Resources>();
     ecs.emplace<UILayoutSystem>(resources.Canvas);
     ecs.system<>().kind<phase::UILayout>().immediate().run([](flecs::iter& it) {
