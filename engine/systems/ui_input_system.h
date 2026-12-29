@@ -16,6 +16,8 @@ class UIInputSystem final {
 public:
     UIInputSystem(const Canvas2D& canvas, const Input& input) : canvas_(canvas), input_(input) {}
 
+    // Restrict pointer input to this subtree. Pass an empty entity to restore all controls.
+    void SetModalRoot(flecs::entity root) { modal_root_ = root; }
     void Update(flecs::world& world);
 
 private:
@@ -25,6 +27,7 @@ private:
 
     const Canvas2D& canvas_;
     const Input& input_;
+    flecs::entity modal_root_;
     std::optional<flecs::entity> pressed_;
     bool button_source_ = false;
     bool drag_source_ = false;

@@ -12,10 +12,21 @@
 namespace slop {
 namespace {
 
-std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point) {
+bool InModal(flecs::entity entity, flecs::entity root) {
+    if (!root)
+        return true;
+    for (auto current = entity; current; current = current.parent()) {
+        if (current == root)
+            return true;
+    }
+    return false;
+}
+
+std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point, flecs::entity root) {
     std::optional<flecs::entity> hit;
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
-        if ((!entity.has<Button>() && !entity.has<Draggable>()) || !IsSceneVisible(entity)) {
+        if ((!entity.has<Button>() && !entity.has<Draggable>()) || !IsSceneVisible(entity) ||
+            !InModal(entity, root)) {
             return;
         }
         const auto local = point - rect.Position;
@@ -34,7 +45,7 @@ std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point) {
 
 bool UIInputSystem::HasActivePress() const {
     if (!pressed_ || !pressed_->is_alive() || !pressed_->has<Control>() ||
-        !IsSceneVisible(*pressed_)) {
+        !IsSceneVisible(*pressed_) || !InModal(*pressed_, modal_root_)) {
         return false;
     }
     if (button_source_ && (!pressed_->has<Button>() || !pressed_->get<Button>().Down ||
@@ -62,6 +73,8 @@ void UIInputSystem::CancelPress() {
 }
 
 void UIInputSystem::Update(flecs::world& world) {
+    if (modal_root_ && (!modal_root_.is_alive() || !IsSceneVisible(modal_root_)))
+        modal_root_ = {};
     const bool active = HasActivePress();
     world.query_builder<Button>().each([](Button& button) {
         button.Hovered = button.Down = button.Pressed = button.Released = button.Clicked = false;
@@ -72,7 +85,7 @@ void UIInputSystem::Update(flecs::world& world) {
         return;
     }
     const auto point = canvas_.ToCanvas(input_.GetMousePosition());
-    auto hovered = point ? HitTest(world, *point) : std::nullopt;
+    auto hovered = point ? HitTest(world, *point, modal_root_) : std::nullopt;
     if (hovered && hovered->has<Button>()) {
         hovered->get_mut<Button>().Hovered = true;
     }

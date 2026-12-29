@@ -21,6 +21,7 @@
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
+#include "engine/systems/ui_input_system.h"
 #include "engine/systems/ui_layout_system.h"
 #include "engine/systems/ui_render_system.h"
 
@@ -676,8 +677,10 @@ void LateModuleImport() {
     CHECK(items.front().ModelToWorld[3].x == 4);
 }
 
-class CameraInput final : public Input {
+class TestInput final : public Input {
 public:
+    bool Press = false;
+    bool Release = false;
     bool Forward = false;
     bool Look = false;
     bool Preview = false;
@@ -691,10 +694,14 @@ public:
     bool GetKeyPressed(Key) const override { return false; }
     bool GetKeyReleased(Key) const override { return false; }
     bool GetMouseButtonDown(MouseButton button) const override {
-        return Look && button == MouseButton::RIGHT;
+        return (Look && button == MouseButton::RIGHT) || (Press && button == MouseButton::LEFT);
     }
-    bool GetMouseButtonPressed(MouseButton) const override { return false; }
-    bool GetMouseButtonReleased(MouseButton) const override { return false; }
+    bool GetMouseButtonPressed(MouseButton button) const override {
+        return Press && button == MouseButton::LEFT;
+    }
+    bool GetMouseButtonReleased(MouseButton button) const override {
+        return Release && button == MouseButton::LEFT;
+    }
     glm::vec2 GetMousePosition() const override { return {}; }
     bool HasMouseFocus() const override { return true; }
     glm::vec2 GetMouseDelta() const override { return Delta; }
@@ -702,8 +709,44 @@ public:
     void SetMouseCapture(bool captured) override { Captured = captured; }
 };
 
+void ModalInput() {
+    Canvas2D canvas({100, 100});
+    canvas.Begin({100, 100});
+    TestInput input;
+    flecs::world world;
+    world.emplace<UIResources>(canvas, &input);
+    world.import<UIModule>();
+    auto background = world.entity().add<Control>().add<Button>();
+    input.Press = true;
+    RunFrame(world, 0);
+    CHECK(background.get<Button>().Down);
+
+    auto modal = world.entity().add<SceneIdentity>();
+    world.get_mut<UIInputSystem>().SetModalRoot(modal);
+    input.Press = false;
+    input.Release = true;
+    RunFrame(world, 0);
+    CHECK(!background.get<Button>().Hovered && !background.get<Button>().Clicked);
+
+    auto group = world.entity().child_of(modal);
+    auto action = world.entity().child_of(group).add<Control>().add<Button>();
+    input.Press = true;
+    input.Release = false;
+    RunFrame(world, 0);
+    CHECK(action.get<Button>().Down && !background.get<Button>().Hovered);
+    input.Press = false;
+    input.Release = true;
+    RunFrame(world, 0);
+    CHECK(action.get<Button>().Clicked && !background.get<Button>().Clicked);
+
+    modal.get_mut<SceneIdentity>().Visible = false;
+    input.Release = false;
+    RunFrame(world, 0);
+    CHECK(background.get<Button>().Hovered && !action.get<Button>().Hovered);
+}
+
 void CameraAndLights() {
-    CameraInput input;
+    TestInput input;
     flecs::world world;
     world.emplace<InputState>(input);
     const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
@@ -906,6 +949,7 @@ int main() {
     SceneStackLayout();
     ButtonRendering();
     CanvasButtons();
+    ModalInput();
     RectangleRendering();
     CircleRendering();
     LineRendering();
