@@ -10,6 +10,9 @@ add_library(engine STATIC
     serialization/particle_serializer.h
     serialization/component_registry.cpp
     serialization/component_registry.h
+    serialization/scene_data.h
+    serialization/prefab.cpp
+    serialization/prefab.h
     serialization/slop_file.cpp
     serialization/slop_file.h
     assets/animation_clip.h
@@ -148,5 +151,13 @@ add_library(engine STATIC
 
 target_compile_features(engine PUBLIC cxx_std_23)
 target_include_directories(engine PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(engine PUBLIC glm::glm flecs::flecs_static PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR)
+    target_link_libraries(engine PUBLIC flecs::flecs)
+    if(WIN32)
+        set_target_properties(flecs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endif()
+else()
+    target_link_libraries(engine PUBLIC flecs::flecs_static)
+endif()
+target_link_libraries(engine PUBLIC glm::glm PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

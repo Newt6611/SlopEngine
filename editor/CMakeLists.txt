@@ -3,13 +3,16 @@ if(NOT EXISTS "${imgui_dir}/imgui.cpp")
     message(FATAL_ERROR "Editor requires git submodule update --init submodule/imgui")
 endif()
 
-add_executable(editor
-    main.cpp
+add_library(slop_editor STATIC
+    editor.cpp
+    editor.h
     animation_editor.cpp
     animation_preview.cpp
     animation_tracks.cpp
     imgui_layer.cpp
     particle_editor.cpp
+    prefab_editor.cpp
+    prefab_editor.h
     scene_editor.cpp
     viewport_2d.cpp
     workspace.cpp
@@ -21,12 +24,17 @@ add_executable(editor
     ${imgui_dir}/backends/imgui_impl_sdl3.cpp
     ${imgui_dir}/backends/imgui_impl_wgpu.cpp
 )
-target_include_directories(editor PRIVATE "${imgui_dir}")
-slop_configure_game(editor sprite.slang)
-target_link_libraries(editor PRIVATE dawn::webgpu_dawn)
-target_compile_definitions(editor PRIVATE IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
+slop_configure_target(slop_editor)
+target_include_directories(slop_editor PRIVATE "${imgui_dir}")
+target_link_libraries(slop_editor PUBLIC engine PRIVATE SDL3::SDL3-static dawn::webgpu_dawn)
+target_compile_definitions(slop_editor PRIVATE IMGUI_IMPL_WEBGPU_BACKEND_DAWN
+    SLOP_MODULE_SUFFIX="${CMAKE_SHARED_LIBRARY_SUFFIX}")
 if(APPLE)
     # The WebGPU backend creates CAMetalLayer objects for native viewports.
     set_source_files_properties(${imgui_dir}/backends/imgui_impl_wgpu.cpp
         PROPERTIES COMPILE_OPTIONS "-x;objective-c++")
 endif()
+
+add_executable(editor main.cpp)
+target_link_libraries(editor PRIVATE slop_editor)
+slop_configure_game(editor sprite.slang)

@@ -225,19 +225,24 @@ SceneFields ReadFields(const SceneComponent& type, simdjson::ondemand::object ob
             [&]<typename T>(T) -> SceneValue {
                 if constexpr (std::is_same_v<T, float>)
                     return item.value().get_float().value();
-                else if constexpr (std::is_same_v<T, bool>)
+                else if constexpr (std::is_same_v<T, int>) {
+                    auto number = item.value().get_int64().value();
+                    if (!std::in_range<int>(number))
+                        throw std::runtime_error("Integer out of range: " + type.Name + "." + field.Name);
+                    return static_cast<int>(number);
+                } else if constexpr (std::is_same_v<T, bool>)
                     return item.value().get_bool().value();
                 else
                     return ReadVector<T>(item.value().get_array().value());
             },
-            field.Default);
+            field.Type);
         if (!fields.emplace(field.Name, value).second)
             throw std::runtime_error("Duplicate field: " + type.Name + "." + field.Name);
     }
     return fields;
 }
 
-void Validate(const SceneDefinition& scene) {
+void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
     if (scene.Name.empty() || !simdjson::validate_utf8(scene.Name))
         throw std::runtime_error("Expected a scene name");
     std::unordered_map<std::string, std::string> parents;
@@ -248,7 +253,7 @@ void Validate(const SceneDefinition& scene) {
     };
     for (const auto& node : scene.Entities) {
         for (const auto& [name, values] : node.Components) {
-            const auto& type = FindSceneComponent(name);
+            const auto& type = FindSceneComponent(name, types);
             for (const auto& [key, value] : values) {
                 bool finite = std::visit(
                     []<typename T>(T v) {
@@ -262,7 +267,7 @@ void Validate(const SceneDefinition& scene) {
                         }
                     },
                     value);
-                if (!finite || type.Field(key).Default.index() != value.index())
+                if (!finite || type.Field(key).Type.index() != value.index())
                     throw std::runtime_error("Invalid field: " + name + "." + key);
             }
         }
@@ -308,7 +313,7 @@ void Validate(const SceneDefinition& scene) {
 }
 
 SceneDefinition ReadScene(simdjson::ondemand::object& root,
-                          const std::filesystem::path& directory) {
+                          const std::filesystem::path& directory, const SceneRegistry& types) {
     SceneDefinition scene;
     scene.Name = root["name"].get_string().value();
     for (auto item : root["data"]["entities"].get_array()) {
@@ -358,7 +363,7 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
                 continue;
             }
             if (key != "Transform") {
-                const auto& type = FindSceneComponent(key);
+                const auto& type = FindSceneComponent(key, types);
                 auto fields = ReadFields(type, component.value().get_object().value());
                 if (!node.Components.emplace(type.Name, std::move(fields)).second)
                     throw std::runtime_error("Duplicate component: " + type.Name);
@@ -372,7 +377,7 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
         }
         scene.Entities.push_back(std::move(node));
     }
-    Validate(scene);
+    Validate(scene, types);
     return scene;
 }
 
@@ -403,6 +408,27 @@ void WriteParticleFields(Builder& out, const ParticleDefinition2D& p) {
     out.append_raw(",\"end\":");
     WriteVector(out, p.EndColor);
     out.append_raw("}\n  }");
+}
+
+void WriteFields(Builder& out, const SceneFields& fields) {
+    out.append_raw(":{");
+    bool firstField = true;
+    for (const auto& [key, value] : fields) {
+        if (!firstField)
+            out.append_comma();
+        firstField = false;
+        out.escape_and_append_with_quotes(key);
+        out.append_raw(":");
+        std::visit(
+            [&]<typename T>(T v) {
+                if constexpr (std::is_arithmetic_v<T>)
+                    out.append(v);
+                else
+                    WriteVector(out, v);
+            },
+            value);
+    }
+    out.append_raw("}");
 }
 
 void WriteFile(const std::filesystem::path& path, Builder& out) {
@@ -440,7 +466,7 @@ std::filesystem::path ReadPreviewSprite(simdjson::ondemand::object& root,
 }
 
 SlopFile ReadFile(const std::filesystem::path& path,
-                  std::filesystem::path* preview_sprite = nullptr) {
+                  std::filesystem::path* preview_sprite = nullptr, const SceneRegistry* types = nullptr) {
     if (preview_sprite)
         preview_sprite->clear();
     try {
@@ -453,6 +479,35 @@ SlopFile ReadFile(const std::filesystem::path& path,
         if (root["version"].get_uint64().value() != 1)
             throw std::runtime_error("Unsupported .slop version");
         const auto type = root["type"].get_string().value();
+        if (type == "prefab") {
+            PrefabOverrides changes{std::string(root["name"].get_string().value()), {}};
+            const auto& registry = types ? *types : ComponentRegistry();
+            for (auto item : root["components"].get_object()) {
+                const auto& component = FindSceneComponent(item.unescaped_key().value(), registry);
+                auto [it, inserted] = changes.Components.try_emplace(component.Name);
+                if (!inserted)
+                    throw std::runtime_error("Duplicate component: " + component.Name);
+                if (!item.value().is_null().value())
+                    it->second = ReadFields(component, item.value().get_object().value());
+            }
+            return changes;
+        }
+        if (type == "project") {
+            ProjectDefinition project;
+            project.Name = root["name"].get_string().value();
+            auto data = root["data"].get_object().value();
+            auto relative = [&](const char* key) {
+                auto value = data[key].get_string().value();
+                std::filesystem::path part{value};
+                if (part.empty() || part.has_root_path() || value.contains('\0') ||
+                    *part.lexically_normal().begin() == "..")
+                    throw std::runtime_error(std::string("Expected project-relative ") + key);
+                return (std::filesystem::absolute(path).parent_path() / part).lexically_normal();
+            };
+            project.Module = relative("module");
+            project.Assets = relative("assets");
+            return project;
+        }
         if (type == "animation_clip") {
             if (preview_sprite)
                 *preview_sprite = ReadPreviewSprite(root, path);
@@ -461,7 +516,7 @@ SlopFile ReadFile(const std::filesystem::path& path,
         if (type == "particle2d")
             return ReadParticle(root);
         if (type == "scene")
-            return ReadScene(root, std::filesystem::absolute(path).parent_path());
+            return ReadScene(root, std::filesystem::absolute(path).parent_path(), types ? *types : ComponentRegistry());
         throw std::runtime_error("Unsupported .slop type: " + std::string(type));
     } catch (const std::exception& error) {
         throw std::runtime_error(path.string() + ": " + error.what());
@@ -483,8 +538,8 @@ void ReloadParticleAsset(ParticleEmitter2D& emitter) {
     }
 }
 
-SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* preview_sprite) {
-    auto file = ReadFile(path, preview_sprite);
+SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* preview_sprite, const SceneRegistry* types) {
+    auto file = ReadFile(path, preview_sprite, types);
     if (auto* scene = std::get_if<SceneDefinition>(&file)) {
         for (auto& node : scene->Entities)
             if (node.Emitter)
@@ -535,8 +590,28 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
     WriteFile(path, out);
 }
 
-void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) {
-    Validate(scene);
+void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverrides& changes) {
+    Builder out;
+    out.append_raw(R"({"version":1,"type":"prefab",)");
+    out.append_key_value("name", changes.Name);
+    out.append_raw(R"(,"components":{)");
+    bool first = true;
+    for (const auto& [name, fields] : changes.Components) {
+        if (!first)
+            out.append_comma();
+        first = false;
+        out.escape_and_append_with_quotes(name);
+        if (fields)
+            WriteFields(out, *fields);
+        else
+            out.append_raw(":null");
+    }
+    out.append_raw("}}\n");
+    WriteFile(path, out);
+}
+
+void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene, const SceneRegistry& types) {
+    Validate(scene, types);
     Builder out;
     out.append_raw(R"({"version":1,"type":"scene",)");
     out.append_key_value("name", scene.Name);
@@ -594,24 +669,7 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) 
         for (const auto& [name, fields] : node.Components) {
             out.append_comma();
             out.escape_and_append_with_quotes(name);
-            out.append_raw(":{");
-            bool firstField = true;
-            for (const auto& [key, value] : fields) {
-                if (!firstField)
-                    out.append_comma();
-                firstField = false;
-                out.escape_and_append_with_quotes(key);
-                out.append_raw(":");
-                std::visit(
-                    [&]<typename T>(T v) {
-                        if constexpr (std::is_arithmetic_v<T>)
-                            out.append(v);
-                        else
-                            WriteVector(out, v);
-                    },
-                    value);
-            }
-            out.append_raw("}");
+            WriteFields(out, fields);
         }
         out.append_raw("}}");
     }

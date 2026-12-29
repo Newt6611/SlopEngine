@@ -190,23 +190,58 @@ SpotLight, FlyCameraController, Control, Button, Draggable or UIImage.
 The editor saves their registered properties. The preview does not run
 lighting, camera controls or UI systems. UIImage currently stores only Color.
 
-Add a default-constructible component to `ComponentRegistry()` in
-`engine/serialization/component_registry.cpp` to expose its editable fields.
+In a project's `RegisterComponents` function, mark a default-constructible
+component or tag with `slop::SceneData` from `engine/serialization/scene_data.h`.
+Register only the fields that should survive a save.
 
 ```cpp
-Component<PointLight>("PointLight")
-    .Member("Position", &PointLight::Position)
-    .Member("Color", &PointLight::Color)
-    .Member("Intensity", &PointLight::Intensity),
+world.component<game::Health>()
+    .member(&game::Health::Current, "Current")
+    .member(&game::Health::Max, "Max")
+    .add<slop::SceneData>();
+world.component<game::Knight>().add<slop::SceneData>();
 ```
 
-The same declaration registers Flecs Meta members, populates the Inspector
-and defines the JSON keys under each entity's `components` object.
-Fields support float, bool and GLM float vectors of length 2–4. A missing
-field uses its C++ default when creating the component. Register only
-persistent properties. Leave runtime pointers, callbacks and derived fields
-out. Transform, Sprite2D, Camera2D and ParticleEmitter2D retain their
-specialized controls and existing file formats.
+Open the project before its scenes. Select an entity and use **+ Add Component**.
+Scene files use the Flecs path for game types and preserve the original short
+keys for built-in types. Tags are empty objects.
+
+```json
+{
+    "game::Knight": {},
+    "game::Health": { "Current": 12, "Max": 16 }
+}
+```
+
+The Inspector and scene serializer use the same reflected fields. Supported
+types are `int`, `float`, `bool` and GLM float vectors of length 2–4. Omitted
+fields keep their C++ defaults on a new component. Runtime pointers, callbacks
+and derived state should stay out of the reflected data. Transform, Sprite2D,
+Camera2D and ParticleEmitter2D retain their specialized controls and formats.
+
+### Code-first prefabs
+
+A project module can export `extern "C" void RegisterPrefabs(flecs::world& world)`
+to create Flecs prefabs with C++ defaults. Attach `slop::PrefabSource` to each
+prefab to specify its menu name and asset-relative override path.
+
+Open **Prefabs** and select a prefab. The Inspector reads the editor world's
+prefab after applying any saved overrides. **File → Save** writes only differences
+from the C++ defaults. For example, changing only the maximum health leaves
+the starting health at its C++ default.
+
+```json
+{
+    "version": 1,
+    "type": "prefab",
+    "name": "Knight",
+    "components": { "kinghunt::Health": { "Max": 24 } }
+}
+```
+
+Use `{}` to add an optional tag and `null` to remove an optional component.
+At game startup, call `slop::LoadPrefabOverrides` after registering the defaults
+and before creating instances. Restart the game to pick up saved changes.
 
 ### Editor shortcuts and layout
 

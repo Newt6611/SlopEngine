@@ -18,6 +18,15 @@
 #include <stdexcept>
 #include <string>
 
+namespace sample_game {
+struct Knight {};
+struct Stats {
+    int HitPoints = 16;
+    int IncomingDamage = 0;
+};
+struct Runtime {};
+} // namespace sample_game
+
 namespace {
 using namespace slop;
 
@@ -318,6 +327,82 @@ void ReflectedScene(const std::filesystem::path& path) {
           "Missing fields retain defaults");
 }
 
+void GameComponents(const std::filesystem::path& path) {
+    using namespace sample_game;
+    auto setup = [](flecs::world& world) {
+        world.import<TransformModule>();
+        RegisterSceneComponents(world);
+        world.component<Knight>().add<SceneData>();
+        world.component<Stats>().member(&Stats::HitPoints, "HitPoints").add<SceneData>();
+        world.component<Runtime>();
+        return ReflectSceneComponents(world);
+    };
+
+    flecs::world first;
+    auto types = setup(first);
+    auto knight = first.entity().add<Knight>().set<Stats>({23, 42}).add<Runtime>();
+    SceneDefinition scene{"Game", {{"knight", "Knight", "", {}}}};
+    scene.Entities.front().Components = CaptureSceneComponents(knight, types);
+    SaveScene(path, scene, types);
+    ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(path); });
+
+    flecs::world second;
+    auto other = setup(second);
+    auto loaded = std::get<SceneDefinition>(LoadSlopFile(path, nullptr, &other));
+    auto copy = second.entity();
+    ApplySceneComponents(copy, loaded.Entities.front().Components, other);
+    Check(copy.has<Knight>() && !copy.has<Runtime>() && copy.get<Stats>().HitPoints == 23 &&
+              copy.get<Stats>().IncomingDamage == 0, "Persist only opted-in fields and tags");
+    copy.remove<Knight>();
+    Check(!CaptureSceneComponents(copy, other).contains("sample_game::Knight"), "Remove game tag");
+
+    auto read = [&](const char* fields) {
+        std::ofstream(path)
+            << R"({"version":1,"type":"scene","name":"Test","data":{"entities":[{"id":"one","name":"A","components":)"
+            << fields << "}]}}";
+        return std::get<SceneDefinition>(LoadSlopFile(path, nullptr, &other));
+    };
+    for (auto invalid : {R"({"sample_game::Stats":{"HitPoints":1.5}})",
+                         R"({"sample_game::Stats":{"HitPoints":2147483648}})",
+                         R"({"sample_game::Knight":{"Value":1}})",
+                         R"({"sample_game::Runtime":{}})"})
+        ExpectFailure<std::runtime_error>([&] { (void)read(invalid); });
+    auto partial = read(R"({"sample_game::Stats":{}})");
+    auto fresh = second.entity();
+    ApplySceneComponents(fresh, partial.Entities.front().Components, other);
+    Check(fresh.get<Stats>().HitPoints == 16, "Use game defaults for omitted fields");
+}
+
+void PrefabFile(const std::filesystem::path& path) {
+    using namespace sample_game;
+    flecs::world world;
+    world.component<Stats>().member(&Stats::HitPoints, "HitPoints").add<SceneData>();
+    world.component<Knight>().add<SceneData>();
+    auto types = ReflectSceneComponents(world);
+    auto prefab = world.prefab("Unit").set<PrefabSource>({"Unit", "unit.slop"}).add<Knight>();
+    auto defaults = CaptureSceneComponents(prefab, types);
+    Check(CapturePrefabOverrides(prefab, defaults, types).Components.empty(), "No default overrides");
+    std::ofstream(path) << R"({"version":1,"type":"prefab","name":"Unit","components":)"
+                           R"({"sample_game::Stats":{},"sample_game::Knight":null}})";
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(!prefab.has<Knight>() && prefab.get<Stats>().HitPoints == 16,
+          "Add using defaults and remove tag");
+    prefab.get_mut<Stats>().HitPoints = 24;
+    auto changes = CapturePrefabOverrides(prefab, defaults, types);
+    Check(!changes.Components.at("sample_game::Knight"), "Remember tag removal");
+    SavePrefabOverrides(path, changes);
+    prefab.add<Knight>().remove<Stats>();
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(!prefab.has<Knight>() && prefab.get<Stats>().HitPoints == 24, "Saved overrides");
+    prefab.add<Knight>().remove<Stats>();
+    SavePrefabOverrides(path, CapturePrefabOverrides(prefab, defaults, types));
+    Check(std::get<PrefabOverrides>(LoadSlopFile(path, nullptr, &types)).Components.empty(),
+          "Reset drops obsolete changes");
+    std::filesystem::remove(path);
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(prefab.has<Knight>() && !prefab.has<Stats>(), "Missing file retains C++ prefab");
+}
+
 void SceneFile(const std::filesystem::path& path) {
     SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
     auto& effect = scene.Entities[0].Emitter.emplace().Particle;
@@ -382,6 +467,17 @@ int main() {
     const auto dir =
         std::filesystem::temp_directory_path() / ("slop_json_" + std::to_string(stamp));
     std::filesystem::create_directory(dir);
+    auto project = dir / "game.slop";
+    std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
+                              R"("data":{"module":"build/components","assets":"assets"}})";
+    auto definition = std::get<ProjectDefinition>(LoadSlopFile(project));
+    Check(definition.Name == "Game" && definition.Module == dir / "build/components" &&
+              definition.Assets == dir / "assets",
+          "Resolve project paths relative to the manifest without loading native code");
+    std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
+                              R"("data":{"module":"../components","assets":"assets"}})";
+    ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(project); });
+    std::filesystem::remove(project);
     Translations(dir / "strings.json");
     AnimationFile(dir / "animation.slop");
     std::filesystem::remove(dir / "animation.slop");
@@ -389,6 +485,8 @@ int main() {
     SceneFile(dir / "scene.slop");
     ParticleLinks(dir);
     ReflectedScene(dir / "scene.slop");
+    GameComponents(dir / "scene.slop");
+    PrefabFile(dir / "unit.slop");
     std::filesystem::remove(dir / "scene.slop");
     std::filesystem::remove(dir / "strings.json");
     std::filesystem::remove(dir / "firework.slop");

@@ -7,67 +7,114 @@
 #include "engine/components/light.h"
 #include "engine/components/ui_image.h"
 
+#include "engine/modules/modules.h"
+
 #include <algorithm>
 #include <stdexcept>
 
 namespace slop {
 namespace {
-template <class T> struct Component : SceneComponent {
-    explicit Component(const char* name)
-        : SceneComponent{name,
-                         [](const flecs::world& world) -> flecs::entity_t { return world.id<T>(); },
-                         {}} {}
-
-    template <class V> Component& Member(const char* name, V T::* member) {
-        Fields.push_back({name, T{}.*member,
-                          [=](flecs::world& world) { world.component<T>().member(member, name); }});
-        return *this;
+SceneValue FieldType(const flecs::world& view, const ecs_member_t& member) {
+    if (member.count <= 1) {
+        if (member.type == view.id<float>())
+            return 0.f;
+        if (member.type == view.id<int>())
+            return 0;
+        if (member.type == view.id<bool>())
+            return false;
+        if (member.type == view.id<glm::vec2>())
+            return glm::vec2(0);
+        if (member.type == view.id<glm::vec3>())
+            return glm::vec3(0);
+        if (member.type == view.id<glm::vec4>())
+            return glm::vec4(0);
     }
-};
+    throw std::runtime_error(std::string("Unsupported scene field type: ") + member.name);
+}
 
-const ecs_member_t& Meta(flecs::world_t* world, flecs::entity_t type, const SceneField& field) {
+const ecs_member_t& Meta(const flecs::world& world, flecs::entity_t type, const SceneField& field) {
     auto* member = ecs_struct_get_member(world, type, field.Name.c_str());
-    if (!member)
-        throw std::logic_error("Unregistered scene field: " + field.Name);
+    if (!member || FieldType(world, *member).index() != field.Type.index())
+        throw std::runtime_error("Incompatible scene field: " + field.Name);
     return *member;
 }
 } // namespace
 
-const std::vector<SceneComponent>& ComponentRegistry() {
-    static const std::vector<SceneComponent> registry{
-        Component<PointLight>("PointLight")
-            .Member("Position", &PointLight::Position)
-            .Member("Color", &PointLight::Color)
-            .Member("Intensity", &PointLight::Intensity),
-        Component<DirectionalLight>("DirectionalLight")
-            .Member("SurfaceToLight", &DirectionalLight::SurfaceToLight)
-            .Member("Color", &DirectionalLight::Color)
-            .Member("Intensity", &DirectionalLight::Intensity),
-        Component<SpotLight>("SpotLight")
-            .Member("Position", &SpotLight::Position)
-            .Member("Forward", &SpotLight::Forward)
-            .Member("Color", &SpotLight::Color)
-            .Member("Intensity", &SpotLight::Intensity)
-            .Member("InnerCutoffDegrees", &SpotLight::InnerCutoffDegrees)
-            .Member("OuterCutoffDegrees", &SpotLight::OuterCutoffDegrees),
-        Component<FlyCameraController>("FlyCameraController")
-            .Member("Speed", &FlyCameraController::Speed)
-            .Member("Sensitivity", &FlyCameraController::Sensitivity)
-            .Member("EnableLightPreview", &FlyCameraController::EnableLightPreview),
-        Component<Control>("Control")
-            .Member("AnchorMin", &Control::AnchorMin)
-            .Member("AnchorMax", &Control::AnchorMax)
-            .Member("OffsetMin", &Control::OffsetMin)
-            .Member("OffsetMax", &Control::OffsetMax),
-        Component<Button>("Button").Member("Disabled", &Button::Disabled),
-        Component<Draggable>("Draggable").Member("Threshold", &Draggable::Threshold),
-        Component<UIImage>("UIImage").Member("Color", &UIImage::Color),
-    };
-    return registry;
+void RegisterSceneComponents(flecs::world& world) {
+    struct BuiltinsRegistered {};
+    if (world.has<BuiltinsRegistered>())
+        return;
+    world.component<PointLight>()
+        .member(&PointLight::Position, "Position")
+        .member(&PointLight::Color, "Color")
+        .member(&PointLight::Intensity, "Intensity")
+        .add<SceneData>();
+    world.component<DirectionalLight>()
+        .member(&DirectionalLight::SurfaceToLight, "SurfaceToLight")
+        .member(&DirectionalLight::Color, "Color")
+        .member(&DirectionalLight::Intensity, "Intensity")
+        .add<SceneData>();
+    world.component<SpotLight>()
+        .member(&SpotLight::Position, "Position")
+        .member(&SpotLight::Forward, "Forward")
+        .member(&SpotLight::Color, "Color")
+        .member(&SpotLight::Intensity, "Intensity")
+        .member(&SpotLight::InnerCutoffDegrees, "InnerCutoffDegrees")
+        .member(&SpotLight::OuterCutoffDegrees, "OuterCutoffDegrees")
+        .add<SceneData>();
+    world.component<FlyCameraController>()
+        .member(&FlyCameraController::Speed, "Speed")
+        .member(&FlyCameraController::Sensitivity, "Sensitivity")
+        .member(&FlyCameraController::EnableLightPreview, "EnableLightPreview")
+        .add<SceneData>();
+    world.component<Control>()
+        .member(&Control::AnchorMin, "AnchorMin")
+        .member(&Control::AnchorMax, "AnchorMax")
+        .member(&Control::OffsetMin, "OffsetMin")
+        .member(&Control::OffsetMax, "OffsetMax")
+        .add<SceneData>();
+    world.component<Button>().member(&Button::Disabled, "Disabled").add<SceneData>();
+    world.component<Draggable>().member(&Draggable::Threshold, "Threshold").add<SceneData>();
+    world.component<UIImage>().member(&UIImage::Color, "Color").add<SceneData>();
+    world.add<BuiltinsRegistered>();
 }
 
-const SceneComponent& FindSceneComponent(std::string_view name) {
-    const auto& types = ComponentRegistry();
+SceneRegistry ReflectSceneComponents(flecs::world& world) {
+    SceneRegistry types;
+    world.each(world.id<SceneData>(), [&](flecs::entity type) {
+        std::string path = type.path("::", "").c_str();
+        // Preserve the original short keys for built-in scene components.
+        SceneComponent component{path.starts_with("slop::") ? path.substr(6) : path, path, {}};
+        for (int i = 0; auto* member = ecs_struct_get_nth_member(world, type, i); ++i)
+            component.Fields.push_back({member->name, FieldType(world, *member)});
+        if (component.Fields.empty() && !ecs_id_is_tag(world, type))
+            throw std::runtime_error("Missing scene reflection for " + path);
+        types.push_back(std::move(component));
+    });
+    std::ranges::sort(types, {}, &SceneComponent::Name);
+    if (std::ranges::adjacent_find(types, {}, &SceneComponent::Name) != types.end())
+        throw std::runtime_error("Conflicting scene component names");
+    return types;
+}
+
+const SceneRegistry& ComponentRegistry() {
+    static const SceneRegistry builtins = [] {
+        flecs::world world;
+        world.import<CoreModule>();
+        RegisterSceneComponents(world);
+        return ReflectSceneComponents(world);
+    }();
+    return builtins;
+}
+
+flecs::entity_t SceneComponent::Id(const flecs::world& world) const {
+    auto type = world.lookup(Path.c_str());
+    if (!type || !type.has<SceneData>() || ecs_id_is_tag(world, type) != Fields.empty())
+        throw std::runtime_error("Unregistered scene component: " + Path);
+    return type.id();
+}
+
+const SceneComponent& FindSceneComponent(std::string_view name, const SceneRegistry& types) {
     auto it = std::ranges::find(types, name, &SceneComponent::Name);
     if (it == types.end())
         throw std::runtime_error("Unsupported scene component: " + std::string(name));
@@ -81,27 +128,11 @@ const SceneField& SceneComponent::Field(std::string_view name) const {
     return *it;
 }
 
-void RegisterSceneComponents(flecs::world& world) {
-    for (const auto& type : ComponentRegistry()) {
-        const auto id = type.Id(world);
-        for (const auto& field : type.Fields) {
-            if (!ecs_struct_get_member(world, id, field.Name.c_str()))
-                field.Register(world);
-            const auto& member = Meta(world, id, field);
-            std::visit(
-                [&](auto value) {
-                    if (member.type != world.id<decltype(value)>() || member.count > 1)
-                        throw std::logic_error("Incompatible Flecs member: " + type.Name + "." +
-                                               field.Name);
-                },
-                field.Default);
-        }
-    }
-}
-
 SceneFields SceneComponent::Read(flecs::entity entity) const {
     auto world = entity.world();
     auto id = Id(world);
+    if (Fields.empty())
+        return {};
     auto* bytes = static_cast<const std::byte*>(ecs_get_id(world, entity, id));
     if (!bytes)
         throw std::logic_error("Entity lacks " + Name);
@@ -112,7 +143,7 @@ SceneFields SceneComponent::Read(flecs::entity entity) const {
             [&](auto value) {
                 fields.emplace(field.Name, *reinterpret_cast<const decltype(value)*>(ptr));
             },
-            field.Default);
+            field.Type);
     }
     return fields;
 }
@@ -120,12 +151,16 @@ SceneFields SceneComponent::Read(flecs::entity entity) const {
 void SceneComponent::Write(flecs::entity entity, const SceneFields& fields) const {
     auto world = entity.world();
     auto id = Id(world);
+    if (Fields.empty() && !fields.empty())
+        throw std::runtime_error("Tag cannot contain fields: " + Name);
     if (!ecs_owns_id(world, entity, id))
         entity.add(id);
+    if (Fields.empty())
+        return;
     auto* bytes = static_cast<std::byte*>(ecs_get_mut_id(world, entity, id));
     for (const auto& [name, value] : fields) {
         const auto& field = Field(name);
-        if (field.Default.index() != value.index())
+        if (field.Type.index() != value.index())
             throw std::runtime_error("Invalid field: " + Name + "." + name);
         auto* ptr = bytes + Meta(world, id, field).offset;
         std::visit([&](auto v) { *reinterpret_cast<decltype(v)*>(ptr) = v; }, value);
@@ -133,14 +168,15 @@ void SceneComponent::Write(flecs::entity entity, const SceneFields& fields) cons
     ecs_modified_id(world, entity, id);
 }
 
-void ApplySceneComponents(flecs::entity entity, const SceneComponents& components) {
+void ApplySceneComponents(flecs::entity entity, const SceneComponents& components,
+                          const SceneRegistry& types) {
     for (const auto& [name, fields] : components)
-        FindSceneComponent(name).Write(entity, fields);
+        FindSceneComponent(name, types).Write(entity, fields);
 }
 
-SceneComponents CaptureSceneComponents(flecs::entity entity) {
+SceneComponents CaptureSceneComponents(flecs::entity entity, const SceneRegistry& types) {
     SceneComponents result;
-    for (const auto& type : ComponentRegistry())
+    for (const auto& type : types)
         if (ecs_owns_id(entity.world(), entity, type.Id(entity.world())))
             result.emplace(type.Name, type.Read(entity));
     return result;

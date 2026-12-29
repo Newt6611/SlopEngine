@@ -2,6 +2,14 @@
 #include "particle_editor.h"
 #include <cmath>
 
+#include "engine/components/animation_player.h"
+#include "engine/components/audio_source.h"
+#include "engine/components/label.h"
+#include "engine/components/localized_text.h"
+#include "engine/components/mesh_renderer.h"
+#include "engine/components/sprite_animator.h"
+#include "engine/components/sprite_renderer.h"
+#include "engine/components/stack_layout.h"
 #include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
@@ -16,15 +24,53 @@
 namespace editor {
 using namespace slop;
 namespace {
+// Supply editor metadata without installing gameplay, rendering or audio systems.
+void RegisterEditorTypes(flecs::world& world) {
+    world.component<AnimationPlayer>().add<Inspectable>();
+    world.component<SpriteAnimator>().add<Inspectable>();
+    world.component<MeshRenderer>().add<Inspectable>();
+    world.component<LocalizedText>().add<Inspectable>();
+    world.component<ParticleEmitter2D>().add<Inspectable>();
+    world.component<Camera2D>().member(&Camera2D::Size, "Size");
+    world.component<Sprite2D>()
+        .member(&Sprite2D::Size, "Size")
+        .member(&Sprite2D::Color, "Color");
+    world.component<SpriteRenderer>()
+        .member(&SpriteRenderer::PixelsPerUnit, "PixelsPerUnit")
+        .member(&SpriteRenderer::Pivot, "Pivot")
+        .member(&SpriteRenderer::Color, "Color")
+        .member(&SpriteRenderer::Sorting, "Sorting");
+    world.component<Label>()
+        .member(&Label::Color, "Color")
+        .member(&Label::Scale, "Scale")
+        .member(&Label::Align, "Align")
+        .member(&Label::Wrap, "Wrap");
+    world.component<StackLayout>()
+        .member(&StackLayout::Direction, "Direction")
+        .member(&StackLayout::Spacing, "Spacing")
+        .member(&StackLayout::Padding, "Padding");
+    world.component<AudioSource>()
+        .member(&AudioSource::Volume, "Volume")
+        .member(&AudioSource::Pitch, "Pitch")
+        .member(&AudioSource::Pan, "Pan")
+        .member(&AudioSource::Loop, "Loop")
+        .member(&AudioSource::PlayOnAwake, "PlayOnAwake")
+        .member(&AudioSource::Bus, "Bus");
+}
+
 struct Identity {
     std::string Id, Name;
 };
+} // namespace
+
 bool EditField(const std::string& name, SceneValue& value) {
     const auto* label = name.c_str();
     return std::visit(
         [&]<typename T>(T& v) {
             if constexpr (std::is_same_v<T, bool>)
                 return ImGui::Checkbox(label, &v);
+            else if constexpr (std::is_same_v<T, int>)
+                return ImGui::DragInt(label, &v);
             else if constexpr (std::is_same_v<T, float>)
                 return ImGui::DragFloat(label, &v, .01f);
             else {
@@ -36,11 +82,28 @@ bool EditField(const std::string& name, SceneValue& value) {
         },
         value);
 }
-} // namespace
 
-SceneEditor::SceneEditor(const SceneDefinition& scene) : name_(scene.Name) {
+SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
+    RegisterEditorTypes(world_);
+    if (config.RegisterComponents)
+        config.RegisterComponents(world_);
+
+    if (config.RegisterPrefabs)
+        config.RegisterPrefabs(world_);
+    scene_types_ = ReflectSceneComponents(world_);
+
+    // CoreModule reflects math types for use as fields inside other components.
+    const auto core = world_.entity<CoreModule>();
+    world_.each([this, core](flecs::entity type, const flecs::Component&, const flecs::Struct&) {
+        std::string path = type.path("::", "").c_str();
+        if (type.parent() != core && !path.starts_with("flecs::"))
+            reflected_types_.emplace(std::move(path), type);
+    });
+    world_.each(world_.id<Inspectable>(), [this](flecs::entity type) {
+        reflected_types_.emplace(type.path("::", "").c_str(), type);
+    });
     std::unordered_map<std::string, flecs::entity> ids;
     for (const auto& node : scene.Entities) {
         auto e = world_.entity();
@@ -51,7 +114,7 @@ SceneEditor::SceneEditor(const SceneDefinition& scene) : name_(scene.Name) {
             e.set<Sprite2D>(*node.Sprite);
         if (node.Camera)
             e.set<Camera2D>(*node.Camera);
-        ApplySceneComponents(e, node.Components);
+        ApplySceneComponents(e, node.Components, scene_types_);
         ids.emplace(node.Id, e);
         entities_.push_back(e);
     }
@@ -73,9 +136,9 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
             scene.Entities.back().Sprite = *sprite;
         if (auto* camera = e.try_get<Camera2D>())
             scene.Entities.back().Camera = *camera;
-        scene.Entities.back().Components = CaptureSceneComponents(e);
+        scene.Entities.back().Components = CaptureSceneComponents(e, scene_types_);
     }
-    SaveScene(path, scene);
+    SaveScene(path, scene, scene_types_);
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -140,6 +203,31 @@ void SceneEditor::Inspector() {
         ImGui::SeparatorText("Scene");
         Dirty |= ImGui::InputText("Name", &name_);
         ImGui::TextDisabled("%zu entities", entities_.size());
+        ImGui::SeparatorText("Components");
+        ImGui::TextDisabled("%zu registered", reflected_types_.size());
+        component_filter_.Draw("Filter", -60.f);
+        for (const auto& [path, type] : reflected_types_) {
+            if (!component_filter_.PassFilter(path.c_str()))
+                continue;
+            if (!type.has<flecs::Struct>()) {
+                ImGui::BulletText("%s", path.c_str());
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", ecs_id_is_tag(world_, type) ? "Tag" : "Runtime");
+                continue;
+            }
+            if (!ImGui::TreeNode(path.c_str()))
+                continue;
+            for (int i = 0; auto* field = ecs_struct_get_nth_member(world_, type, i); ++i) {
+                ImGui::Text("%s", field->name);
+                ImGui::SameLine();
+                const auto name = world_.entity(field->type).name();
+                if (field->count > 1)
+                    ImGui::TextDisabled("%s[%d]", name.c_str(), field->count);
+                else
+                    ImGui::TextDisabled("%s", name.c_str());
+            }
+            ImGui::TreePop();
+        }
         return;
     }
     ImGui::PushID(int(selected_.id()));
@@ -263,7 +351,7 @@ void SceneEditor::Inspector() {
         edited |= EditParticleSettings(emitter.Particle);
         return edited;
     });
-    for (const auto& type : ComponentRegistry()) {
+    for (const auto& type : scene_types_) {
         const auto id = type.Id(world_);
         if (!selected_.has(id))
             continue;
@@ -306,7 +394,7 @@ void SceneEditor::Inspector() {
             selected_.add<Camera2D>();
             Dirty = true;
         }
-        for (const auto& type : ComponentRegistry()) {
+        for (const auto& type : scene_types_) {
             auto id = type.Id(world_);
             if (ImGui::MenuItem(type.Name.c_str(), nullptr, false, !selected_.has(id))) {
                 selected_.add(id);

@@ -3,8 +3,10 @@
 #include "engine/serialization/slop_file.h"
 #include "imgui_layer.h"
 #include "particle_editor.h"
+#include "prefab_editor.h"
 #include "scene_editor.h"
 
+#include <SDL3/SDL.h>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -16,7 +18,12 @@ namespace editor {
 namespace fs = std::filesystem;
 using namespace slop;
 
-Workspace::Workspace(RenderContext& context) : context_(context) { Browse(fs::current_path()); }
+Workspace::Workspace(RenderContext& context, EditorConfig config)
+    : context_(context), config_(config) {
+    if (config.RegisterComponents)
+        project_types_ = SceneEditor({"Scene", {}}, config).SceneTypes();
+    Browse(fs::current_path());
+}
 
 void Workspace::Browse(const fs::path& directory) {
     try {
@@ -86,7 +93,7 @@ void Workspace::Add(std::unique_ptr<Document> doc, const fs::path& path) {
 
 void Workspace::New(bool scene) {
     if (scene)
-        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}));
+        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}, config_));
     else
         Add(std::make_unique<ParticleEditor>(context_));
 }
@@ -96,18 +103,88 @@ void Workspace::DropImage(const fs::path& path) {
         animation->LoadPreviewImage(context_.Assets, path);
 }
 
-void Workspace::Open(const fs::path& path) {
+namespace {
+bool TrustProject(const fs::path& module) {
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+        {0, 1, "Load module"},
+    };
+    const auto message = "This project runs native code. Only open projects you trust.\n" +
+                         module.string();
+    const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_WARNING, nullptr, "Open project",
+                                    message.c_str(), 2, buttons, nullptr};
+    int choice = 0;
+    return SDL_ShowMessageBox(&dialog, &choice) && choice == 1;
+}
+} // namespace
+
+void Workspace::Open(const fs::path& path, bool startup) {
     try {
-        auto file = fs::canonical(path);
+        auto file = fs::weakly_canonical(fs::absolute(path));
         for (auto& doc : documents_)
             if (doc->Path == file) {
                 active_ = focus_ = doc.get();
                 return;
             }
         fs::path preview_sprite;
-        auto asset = LoadSlopFile(file, &preview_sprite);
+        const auto registered = prefab_paths_.find(file);
+        auto asset = registered != prefab_paths_.end() && !fs::exists(file)
+                         ? SlopFile{PrefabOverrides{registered->second, {}}}
+                         : LoadSlopFile(file, &preview_sprite,
+                                        project_types_.empty() ? nullptr : &project_types_);
+        if (registered != prefab_paths_.end() && !std::holds_alternative<PrefabOverrides>(asset))
+            throw std::runtime_error("Expected prefab at " + file.string());
+        if (auto* project = std::get_if<ProjectDefinition>(&asset)) {
+            if (file == project_path_) {
+                Browse(project->Assets);
+                return;
+            }
+            if (config_.RegisterComponents)
+                throw std::runtime_error("Restart the editor to switch projects.");
+            for (const auto& doc : documents_)
+                if (dynamic_cast<SceneEditor*>(doc.get()))
+                    throw std::runtime_error("Close open scenes before loading a project.");
+            if (!fs::is_directory(project->Assets))
+                throw std::runtime_error("Missing asset directory: " + project->Assets.string());
+
+            auto library = project->Module;
+            library += SLOP_MODULE_SUFFIX;
+            if (!startup && !TrustProject(library))
+                return;
+            decltype(module_) module(SDL_LoadObject(library.string().c_str()), SDL_UnloadObject);
+            if (!module)
+                throw std::runtime_error("Cannot load " + library.string() + ": " + SDL_GetError());
+            auto symbol = SDL_LoadFunction(module.get(), "RegisterComponents");
+            if (!symbol)
+                throw std::runtime_error("Missing RegisterComponents in " + library.string());
+
+            EditorConfig config{reinterpret_cast<RegisterComponentsFn>(symbol)};
+            config.RegisterPrefabs = reinterpret_cast<RegisterComponentsFn>(
+                SDL_LoadFunction(module.get(), "RegisterPrefabs"));
+            auto scene = std::make_unique<SceneEditor>(SceneDefinition{project->Name, {}}, config);
+            std::map<fs::path, std::string> paths;
+            for (auto prefab : scene->Prefabs()) {
+                auto source = prefab.get<PrefabSource>();
+                paths.emplace(fs::weakly_canonical(project->Assets / source.Asset), source.Name);
+            }
+            prefab_paths_ = std::move(paths);
+            project_types_ = scene->SceneTypes();
+            module_ = std::move(module);
+            config_ = config;
+            project_path_ = file;
+            project_name_ = project->Name;
+            Add(std::move(scene));
+            Browse(project->Assets);
+            return;
+        }
+        if (auto* changes = std::get_if<PrefabOverrides>(&asset)) {
+            if (registered == prefab_paths_.end() || registered->second != changes->Name)
+                throw std::runtime_error("Open the matching project and registered prefab path.");
+            Add(std::make_unique<PrefabEditor>(*changes, config_), file);
+            return;
+        }
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
-            Add(std::make_unique<SceneEditor>(*scene), file);
+            Add(std::make_unique<SceneEditor>(*scene, config_), file);
         } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));
@@ -127,6 +204,10 @@ void Workspace::Open(const fs::path& path) {
 
 void Workspace::Save(const fs::path& path) {
     const auto file = fs::weakly_canonical(fs::absolute(path));
+    if (file != active_->Path && (prefab_paths_.contains(file) || dynamic_cast<PrefabEditor*>(active_)))
+        throw std::runtime_error("Prefab paths are defined by the project.");
+    if (file == project_path_)
+        throw std::runtime_error("Choose a scene filename other than the project file.");
     if (file.extension() != ".slop")
         throw std::runtime_error("Use a .slop filename.");
     for (auto& doc : documents_)
@@ -237,6 +318,8 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
     bool save = false, reset = false;
     if (ImGui::BeginMainMenuBar()) {
         ImGui::TextUnformatted("SLOP");
+        if (!project_name_.empty())
+            ImGui::TextDisabled("/ %s", project_name_.c_str());
         ImGui::Separator();
         if (ImGui::BeginMenu("File")) {
             if (ImGui::BeginMenu("New")) {
@@ -248,11 +331,17 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
             }
             open_ = ImGui::MenuItem("Open...");
             save = ImGui::MenuItem("Save", nullptr, false, active_);
-            save_as_ = ImGui::MenuItem("Save as...", nullptr, false, active_);
+            save_as_ = ImGui::MenuItem("Save as...", nullptr, false, active_ && !dynamic_cast<PrefabEditor*>(active_));
             if (ImGui::MenuItem("Close tab", nullptr, false, active_))
                 closing_ = active_;
             ImGui::Separator();
             close_requested |= ImGui::MenuItem("Quit");
+            ImGui::EndMenu();
+        }
+        if (!prefab_paths_.empty() && ImGui::BeginMenu("Prefabs")) {
+            for (const auto& [file, name] : prefab_paths_)
+                if (ImGui::MenuItem(name.c_str()))
+                    Open(file);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {

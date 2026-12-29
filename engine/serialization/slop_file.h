@@ -5,7 +5,7 @@
 #include "engine/components/particle_emitter_2d.h"
 #include "engine/components/scene_2d.h"
 #include "engine/components/transform.h"
-#include "engine/serialization/component_registry.h"
+#include "engine/serialization/prefab.h"
 #include <optional>
 
 #include <filesystem>
@@ -30,11 +30,20 @@ struct SceneDefinition {
     std::vector<SceneNode> Entities;
 };
 
-using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip>;
+struct ProjectDefinition {
+    std::string Name;
+    std::filesystem::path Module;
+    std::filesystem::path Assets;
+};
+
+using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip,
+                              ProjectDefinition, PrefabOverrides>;
 
 // Tools can request the resolved preview path without adding it to runtime clips.
 [[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path,
-                                    std::filesystem::path* preview_sprite = nullptr);
+                                    std::filesystem::path* preview_sprite = nullptr,
+                                    const SceneRegistry* types = nullptr);
 void ReloadParticleAsset(ParticleEmitter2D& emitter);
-void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene);
+void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene,
+               const SceneRegistry& types = ComponentRegistry());
 } // namespace slop

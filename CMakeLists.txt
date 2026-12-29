@@ -22,10 +22,23 @@ add_subdirectory(submodule/miniaudio EXCLUDE_FROM_ALL)
 set(GLM_BUILD_LIBRARY OFF)
 add_subdirectory(submodule/glm EXCLUDE_FROM_ALL)
 
-set(FLECS_SHARED OFF)
+# Editor and project modules must share Flecs' process-wide component IDs.
+set(FLECS_SHARED ON)
 set(FLECS_STATIC ON)
 add_subdirectory(submodule/flecs EXCLUDE_FROM_ALL)
 add_subdirectory(submodule/simdjson EXCLUDE_FROM_ALL)
+
+function(slop_add_component_module target)
+    add_library(${target} SHARED ${ARGN})
+    slop_configure_target(${target})
+    target_compile_features(${target} PRIVATE cxx_std_23)
+    target_link_libraries(${target} PRIVATE flecs::flecs)
+    # Keep the module path stable across build configurations.
+    # Resolve Flecs from the host editor, never from a second build tree.
+    set_target_properties(${target} PROPERTIES PREFIX "" SKIP_BUILD_RPATH ON WINDOWS_EXPORT_ALL_SYMBOLS ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>")
+endfunction()
 
 set(SPDLOG_USE_STD_FORMAT ON)
 add_subdirectory(submodule/spdlog EXCLUDE_FROM_ALL)
@@ -69,6 +82,7 @@ function(slop_configure_target target)
     endif()
 endfunction()
 
+option(SLOP_BUILD_EDITOR "Build the Slop editor" ${PROJECT_IS_TOP_LEVEL})
 include(cmake/Dawn.cmake)
 add_subdirectory(engine)
 slop_configure_target(engine)
@@ -91,6 +105,11 @@ function(slop_configure_game target)
     add_dependencies(${target} ${target}_shaders)
 
     if(WIN32)
+        if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR AND NOT CMAKE_CURRENT_BINARY_DIR STREQUAL CMAKE_BINARY_DIR)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "$<TARGET_FILE:flecs>" "$<TARGET_FILE_DIR:${target}>" VERBATIM)
+        endif()
         add_dependencies(${target} copy-dxcompiler copy-dxil)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -104,6 +123,9 @@ function(slop_configure_game target)
 endfunction()
 
 if(PROJECT_IS_TOP_LEVEL)
+    if(SLOP_BUILD_EDITOR)
+        add_subdirectory(editor)
+    endif()
     option(SLOP_BUILD_TESTS "Build Slop regression tests" ON)
     if(SLOP_BUILD_TESTS)
         enable_testing()
@@ -128,11 +150,6 @@ if(PROJECT_IS_TOP_LEVEL)
         target_link_libraries(slop_serialization_tests PRIVATE engine)
         add_test(NAME slop.serialization COMMAND slop_serialization_tests)
         set_tests_properties(slop.audio PROPERTIES SKIP_RETURN_CODE 77)
-    endif()
-
-    option(SLOP_BUILD_EDITOR "Build the Slop editor" ON)
-    if(SLOP_BUILD_EDITOR)
-        add_subdirectory(editor)
     endif()
 
     add_subdirectory(examples/rhi)

@@ -1,16 +1,23 @@
 #pragma once
 
 #include "document.h"
+#include "editor.h"
 #include "engine/assets/sprite.h"
 #include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
 #include <flecs.h>
+#include <imgui.h>
+#include <map>
 #include <unordered_map>
 
 namespace editor {
+bool EditField(const std::string& name, slop::SceneValue& value);
+
 class SceneEditor final : public Document {
 public:
-    explicit SceneEditor(const slop::SceneDefinition& scene);
+    explicit SceneEditor(const slop::SceneDefinition& scene, slop::EditorConfig config = {});
+    const slop::SceneRegistry& SceneTypes() const { return scene_types_; }
+    auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;
     void Hierarchy() override;
@@ -19,6 +26,9 @@ public:
 
 private:
     flecs::world world_;
+    slop::SceneRegistry scene_types_;
+    std::map<std::string, flecs::entity> reflected_types_;
+    ImGuiTextFilter component_filter_;
     std::vector<flecs::entity> entities_;
     flecs::entity selected_;
     std::string name_, linkError_;
