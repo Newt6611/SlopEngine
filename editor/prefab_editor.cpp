@@ -1,5 +1,6 @@
 #include "prefab_editor.h"
 #include "engine/assets/asset_manager.h"
+#include "engine/components/button_style.h"
 #include "engine/components/scene_2d.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
@@ -12,11 +13,22 @@
 
 #include <algorithm>
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <stdexcept>
 
 namespace editor {
 using namespace slop;
+
+void DrawPreviewText(Canvas2D& canvas, const Text2D& text, Font& font, const glm::mat4& model) {
+    const float scale = text.Size / preview_font_height;
+    auto position = text.Offset * glm::vec2(1, -1);
+    if (text.Centered)
+        position -= font.MeasureText(text.Text, scale) * .5f;
+    const auto first = canvas.GetScene().SpriteItems.size();
+    canvas.DrawText(font, text.Text, position, text.Color, scale);
+    canvas.TransformSprites(first, model);
+}
 
 PrefabEditor::PrefabEditor(const PrefabOverrides& changes, EditorConfig config,
                            std::filesystem::path assets)
@@ -169,6 +181,13 @@ void PrefabVisual::Load(RenderContext& context, const PrefabNodes& nodes,
             };
             for (const auto& node : nodes) {
                 auto entity = node.Entity;
+                if (entity.has<Rectangle2D>()) {
+                    auto& layer = layers_[entity.id()];
+                    if (auto* text = entity.try_get<Text2D>(); text && !text->FontPath.empty())
+                        layer.Typeface =
+                            &context.Assets.LoadFont(resolve(text->FontPath), preview_font_height,
+                                                     {.PixelMetrics = true, .LightOnDark = true});
+                }
                 if (auto* sprite = entity.try_get<Sprite2D>())
                     layers_[entity.id()].Image =
                         &context.Assets.LoadSprite(resolve(sprite->TexturePath));
@@ -233,6 +252,17 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
     for (const auto& node : nodes) {
         const auto entity = node.Entity;
         auto center = origin + Offset(node, nodes.front().Entity);
+        if (auto* rect = entity.try_get<Rectangle2D>()) {
+            const auto model = glm::translate(glm::mat4(1), {center.x, -center.y, 0.f});
+            auto* style = entity.try_get<ButtonStyle>();
+            auto* button = entity.try_get<Button>();
+            canvas.DrawRectangle(button && style ? style->Resolve(*rect, *button) : *rect, model,
+                                 entity.try_get<RectangleShadow>());
+            auto* font = layers_.at(entity.id()).Typeface;
+            if (auto* text = entity.try_get<Text2D>();
+                font && text && !text->Text.empty() && text->Size > 0)
+                DrawPreviewText(canvas, *text, *font, model);
+        }
         if (auto* bar = entity.try_get<Bar2D>()) {
             auto origin = center - bar->Size * .5f;
             canvas.FillRect(origin - 1.f, bar->Size + 2.f, {.01f, .01f, .01f, 1});
@@ -277,7 +307,6 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
     if (visual_.Reload) {
         playing_ = false;
         visual_.Load(context, nodes_, assets_);
-        context.Assets.UploadPending();
     }
     if (!visual_.Error.empty()) {
         ImGui::TextWrapped("%s", visual_.Error.c_str());
@@ -318,6 +347,8 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
             extent = std::max({extent, base.x, base.y});
         }
     }
+    if (auto* rect = prefab_.try_get<Rectangle2D>(); rect && nodes_.size() == 1)
+        extent = .65f * std::max({.01f, rect->Size.x * height / width, rect->Size.y});
     Canvas2D canvas({2 * extent * width / height, 2 * extent});
     canvas.Begin({int(width), int(height)});
     visual_.Draw(canvas, nodes_, canvas.GetLogicalSize() * .5f, playing_ ? time_ : -1.f);
@@ -325,6 +356,7 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
         time_ += io.DeltaTime;
         playing_ = visual_.HasLoop || time_ < visual_.Duration;
     }
+    context.Assets.UploadPending();
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
     ImGui::Image(ImGuiLayer::PreviewImage(*target_), size);

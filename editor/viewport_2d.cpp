@@ -26,6 +26,11 @@ constexpr float unit = 40.f;
 ImVec2 Point(Vec v) { return {v.x, v.y}; }
 Vec Position(flecs::entity e) { return Vec(e.get<Transform>().WorldMatrix[3]); }
 
+// A single UI rectangle uses the same layout, interaction and picking as a scene control.
+bool UsesPrefabLayers(const PrefabNodes* nodes) {
+    return nodes && (nodes->size() != 1 || !nodes->front().Entity.has<Rectangle2D>());
+}
+
 bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     Vec delta = world - Position(e);
     if (glm::length(delta) * pixels <= 9)
@@ -40,7 +45,7 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     if (std::abs(glm::determinant(basis)) < 1e-8f)
         return false;
     auto local = glm::inverse(basis) * delta;
-    if (nodes)
+    if (UsesPrefabLayers(nodes))
         return PrefabVisual::Hit(*nodes, local * flip * unit);
     if (rect && rect->Size.x > 0 && rect->Size.y > 0) {
         const Vec half = rect->Size * .5f;
@@ -239,7 +244,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     bool limited = false;
     for (auto e : entities_) {
         auto model = view * e.get<Transform>().WorldMatrix;
-        if (auto it = instances_.find(e.id()); it != instances_.end()) {
+        if (auto it = instances_.find(e.id());
+            it != instances_.end() && UsesPrefabLayers(&it->second.Nodes)) {
             auto& instance = it->second;
             instance.Visual.Load(context, instance.Nodes, assets_);
             if (instance.Visual.Error.empty()) {
@@ -296,28 +302,19 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             canvas.DrawCircle(*circle, model);
         if (auto* text = e.try_get<Text2D>();
             text && !text->Text.empty() && text->Size > 0 && !text->FontPath.empty()) {
-            // A fixed atlas size avoids creating a new font for every zoom level.
-            constexpr int height = 64;
             auto [it, added] = fonts_.try_emplace(text->FontPath, nullptr);
             if (added) {
                 auto path =
                     (assets_.empty() ? std::filesystem::current_path() : assets_) / text->FontPath;
                 try {
                     it->second = &context.Assets.LoadFont(
-                        path, height, {.PixelMetrics = true, .LightOnDark = true});
+                        path, preview_font_height, {.PixelMetrics = true, .LightOnDark = true});
                 } catch (const log::FatalError&) {
                     // The inspector offers a retry after the file is fixed.
                 }
             }
-            if (auto* font = it->second) {
-                const float scale = text->Size / height;
-                auto position = text->Offset * flip;
-                if (text->Centered)
-                    position -= font->MeasureText(text->Text, scale) * .5f;
-                const auto first = canvas.GetScene().SpriteItems.size();
-                canvas.DrawText(*font, text->Text, position, text->Color, scale);
-                canvas.TransformSprites(first, model);
-            }
+            if (auto* font = it->second)
+                DrawPreviewText(canvas, *text, *font, model);
         }
         if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
             const auto& p = emitter->Particle;

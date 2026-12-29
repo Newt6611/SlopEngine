@@ -10,9 +10,16 @@
 
 namespace slop {
 class Canvas2D;
+class Font;
+struct Text2D;
 }
 
 namespace editor {
+// Keep the font atlas independent of viewport zoom.
+inline constexpr int preview_font_height = 64;
+void DrawPreviewText(slop::Canvas2D& canvas, const slop::Text2D& text, slop::Font& font,
+                     const glm::mat4& model);
+
 bool EditPrefabNode(const slop::PrefabSource& source, const slop::PrefabNode& node,
                     const slop::SceneRegistry& types, const std::filesystem::path& assets,
                     bool& reload);
@@ -32,6 +39,7 @@ public:
 
 private:
     struct Layer {
+        slop::Font* Typeface = nullptr;
         const slop::Sprite* Image = nullptr;
         std::optional<slop::AnimationClip> Clip;
         std::optional<slop::ParticleDefinition2D> Particles;
