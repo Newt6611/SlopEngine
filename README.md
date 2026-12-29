@@ -268,6 +268,12 @@ Clips with both `Body` and `Shadow` children use the jump example's
 placeholder character. Scroll over the preview to zoom and middle-drag
 to pan. Clips with other components still open for timeline editing.
 
+- In Hierarchy, choose **Add track**, select the root or an existing child,
+  then pick a reflected property. The first key uses the preview value at
+  the playhead. Pick a whole vector or individual channels. A track cannot
+  write to a channel already in use. Rotation uses the whole quaternion.
+- **Remove** asks before deleting the selected track and its keys. Keep
+  at least one track per clip.
 - Click a diamond to edit its value. Drag it horizontally to retime it,
   or enter a time in Seconds and press Enter. Keys cannot cross neighbors.
 - Mode and Easing control the segment from this key to the next one.

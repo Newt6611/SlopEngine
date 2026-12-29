@@ -19,13 +19,17 @@ using namespace slop;
 void AnimationEditor::BuildPreview() {
     world_.import<RenderModule>();
     world_.import<AnimationModule>();
+    preview_error_.clear();
     root_ = world_.entity().add<Transform>();
+    targets_.clear();
+    targets_[""] = root_;
 
     // Clips contain relative property paths, but no scene or sprite assets.
     for (const auto& variant : clip_->Tracks) {
         auto path = std::visit([](const auto& track) { return std::string_view(track.GetPath()); },
                                variant);
         auto target = root_;
+        std::string prefix;
         while (path.contains('/')) {
             const auto slash = path.find('/');
             const std::string name(path.substr(0, slash));
@@ -36,19 +40,27 @@ void AnimationEditor::BuildPreview() {
             const auto child = ecs_lookup_child(world_, target, name.c_str());
             target = child ? world_.entity(child)
                            : AddChild(target).set_name(name.c_str()).add<Transform>();
+            prefix += name + "/";
+            targets_[prefix] = target;
             path.remove_prefix(slash + 1);
         }
         if (!path.starts_with("Transform.") && !path.starts_with("SpriteRenderer.Color")) {
             preview_error_ = "Sprite preview supports Transform and SpriteRenderer.Color tracks.";
-            break;
+            continue;
         }
-        target.add<SpriteRenderer>();
+        if (path.starts_with("SpriteRenderer."))
+            target.add<SpriteRenderer>();
     }
+    // A transform-only parent moves its children without adding another visible quad.
+    for (const auto& [path, entity] : targets_)
+        if (GetChildren(entity).empty())
+            entity.add<SpriteRenderer>();
     // Match the jump example's silhouette when the clip targets a body and shadow.
     const auto body = ecs_lookup_child(world_, root_, "Body");
     const auto shadow = ecs_lookup_child(world_, root_, "Shadow");
     if (body && shadow) {
-        center_.y = 1.8f;
+        if (!target_)
+            center_.y = 1.8f;
         auto actor = world_.entity(body);
         actor.ensure<SpriteRenderer>().Size = glm::vec2{1.2f};
         for (float x : {-.23f, .23f}) {

@@ -163,6 +163,7 @@ void AnimationEditor::Scrub(double time) {
 
 void AnimationEditor::Hierarchy() {
     ImGui::SeparatorText("Tracks");
+    TrackControls();
     for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
         std::visit(
             [&](const auto& track) {
@@ -179,7 +180,16 @@ void AnimationEditor::ReplaceTrack(AnimationClip::Track track, double time) {
     // Runtime clips are immutable. Replace the preview only after the track visitor returns.
     auto tracks = clip_->Tracks;
     tracks[selected_] = std::move(track);
+    SetTracks(std::move(tracks), time);
+}
+
+void AnimationEditor::SetTracks(std::vector<AnimationClip::Track> tracks, double time) {
+    const bool rebuild = tracks.size() != clip_->Tracks.size();
     clip_.emplace(std::move(tracks));
+    if (rebuild) {
+        root_.destruct();
+        BuildPreview();
+    }
     Player().Play("preview", loop_);
     Scrub(time);
     Dirty = true;

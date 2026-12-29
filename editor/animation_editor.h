@@ -5,6 +5,7 @@
 #include "engine/components/animation_player.h"
 #include "engine/renderer/sprite_pass.h"
 
+#include <map>
 #include <optional>
 
 namespace editor {
@@ -24,6 +25,8 @@ private:
     slop::AnimationPlayer& Player() { return root_.get_mut<slop::AnimationPlayer>(); }
     void Scrub(double time);
 
+    void TrackControls();
+    void SetTracks(std::vector<slop::AnimationClip::Track> tracks, double time);
     void ReplaceTrack(slop::AnimationClip::Track track, double time);
     void MoveKey(double time);
 
@@ -31,6 +34,8 @@ private:
     slop::AnimationLibrary library_;
     flecs::world world_;
     flecs::entity root_;
+    std::map<std::string, flecs::entity> targets_;
+    std::string target_path_;
     std::string preview_error_;
     slop::SpritePass sprites_;
     std::unique_ptr<slop::Texture> target_;

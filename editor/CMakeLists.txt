@@ -7,6 +7,7 @@ add_executable(editor
     main.cpp
     animation_editor.cpp
     animation_preview.cpp
+    animation_tracks.cpp
     imgui_layer.cpp
     particle_editor.cpp
     scene_editor.cpp
