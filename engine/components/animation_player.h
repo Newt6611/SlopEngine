@@ -41,6 +41,7 @@ private:
     const AnimationLibrary* library_;
     const AnimationClip* current_ = nullptr;
     State state_ = State::STOPPED;
+    std::size_t revision_ = 0;
     double time_ = 0.0;
     float speed_ = 1.0f;
     bool loop_ = false;

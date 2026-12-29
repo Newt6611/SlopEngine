@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/assets/animation_clip.h"
 #include "engine/assets/font.h"
 #include "engine/assets/particle_definition_2d.h"
 #include "engine/assets/sprite.h"
@@ -39,6 +40,7 @@ public:
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
     // The returned definition stays at the same address across reloads.
     [[nodiscard]] const ParticleDefinition2D& LoadParticle(const std::filesystem::path& path);
+    [[nodiscard]] const AnimationClip& LoadAnimationClip(const std::filesystem::path& path);
     void PollChanges(float delta_time);
 
     // Color textures use sRGB. The manager owns the returned texture.
@@ -57,11 +59,18 @@ public:
                                            ShaderResources resources = {});
 
 private:
-    struct ParticleAsset {
-        ParticleDefinition2D Definition;
+    template <class T> struct SourceAsset {
+        std::optional<T> Value;
         std::optional<std::filesystem::file_time_type> Modified;
     };
-    void RefreshParticle(const std::filesystem::path& source, ParticleAsset& asset);
+    template <class T> using SourceCache = std::unordered_map<std::filesystem::path, SourceAsset<T>>;
+
+    template <class T>
+    const T& LoadSource(const std::filesystem::path& path, SourceCache<T>& cache,
+                        T (*load)(const std::filesystem::path&));
+    template <class T>
+    static void Refresh(const std::filesystem::path& source, SourceAsset<T>& asset,
+                        T (*load)(const std::filesystem::path&));
 
     struct PendingModel {
         const Model& Destination;
@@ -86,7 +95,8 @@ private:
     std::filesystem::path base_path_;
     std::filesystem::path source_root_;
     float poll_delay_ = 0;
-    std::unordered_map<std::filesystem::path, ParticleAsset> particles_;
+    SourceCache<ParticleDefinition2D> particles_;
+    SourceCache<AnimationClip> animations_;
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
     std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<Texture>> textures_;

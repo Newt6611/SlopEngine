@@ -300,7 +300,7 @@ starting playback. Call `particles.Emit(edited, origin, start)` on a
 `ParticleSystem2D` to emit one cycle. The caller controls looping. Custom C++
 samplers remain runtime-only.
 
-### Particle hot reload
+### Particle and animation hot reload
 
 Pass your source asset directory to the asset manager during development.
 Keep the returned reference so edits are visible on subsequent frames.
@@ -308,13 +308,22 @@ Keep the returned reference so edits are visible on subsequent frames.
 ```cpp
 slop::AssetManager assets(device, source_directory);
 const auto& dust = assets.LoadParticle("particles/dust.slop");
+const auto& jump = assets.LoadAnimationClip("animations/jump.slop");
+slop::AnimationLibrary library;
+library.AddClip("jump", jump);
 ```
 
-`App` checks loaded particle files every 0.25 seconds before gameplay.
+`App` checks loaded particle and animation files every 0.25 seconds before gameplay.
 A custom loop can call `assets.PollChanges(delta_seconds)` before updating.
 If a save is incomplete or the file disappears, the last valid definition
 stays active. On initial load, the manager falls back to the copy beside
 the executable. Omit the source directory to use packaged assets only.
+
+Keep the asset manager alive while libraries or players use its clips.
+Clip references survive reloads, but references to individual tracks and
+keys expire. Players rebind tracks on the next animation update, so edited
+property paths must still resolve on the target entity. Paused players stay
+paused and clamp their playhead to the new duration.
 
 ## 2D particle example
 

@@ -10,6 +10,7 @@ namespace slop {
 
 void AnimationPlayer::Play(std::string_view name, bool loop) {
     current_ = &library_->GetClip(name);
+    revision_ = current_->GetRevision();
     bindings_.clear();
     dirty_ = true;
     loop_ = loop;
@@ -53,6 +54,14 @@ void AnimationPlayer::Seek(double seconds) {
 }
 
 void AnimationPlayer::Advance(double delta_seconds) {
+    if (current_ && revision_ != current_->GetRevision()) {
+        // Even a same-size edit can change the target component or field offset.
+        revision_ = current_->GetRevision();
+        bindings_.clear();
+        dirty_ = true;
+        if (!IsPlaying())
+            time_ = std::min(time_, current_->Duration);
+    }
     if (!IsPlaying()) {
         return;
     }

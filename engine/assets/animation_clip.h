@@ -7,6 +7,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <cstddef>
 #include <string>
 #include <variant>
 #include <vector>
@@ -46,6 +47,11 @@ struct AnimationClip {
 
     const std::vector<Track> Tracks;
     const double Duration;
+    [[nodiscard]] std::size_t GetRevision() const { return revision_; }
+
+private:
+    friend class AssetManager;
+    std::size_t revision_ = 0;
 };
 
 } // namespace slop

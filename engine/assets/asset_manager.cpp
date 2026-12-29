@@ -5,11 +5,13 @@
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
+#include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
 
+#include <type_traits>
 #include <utility>
 
 namespace slop {
@@ -26,21 +28,32 @@ AssetManager::AssetManager(Device& device, std::filesystem::path source_root)
 AssetManager::~AssetManager() = default;
 
 const ParticleDefinition2D& AssetManager::LoadParticle(const std::filesystem::path& path) {
-    const auto& root = source_root_.empty() ? base_path_ : source_root_;
-    const auto key = (root / path).lexically_normal();
-    if (auto it = particles_.find(key); it != particles_.end())
-        return it->second.Definition;
-
-    ParticleAsset asset;
-    if (!source_root_.empty())
-        RefreshParticle(key, asset);
-    // A valid particle definition always has a name. Fall back to the packaged copy on startup.
-    if (asset.Definition.Name.empty())
-        asset.Definition = LoadParticle2D(base_path_ / path);
-    return particles_.emplace(key, std::move(asset)).first->second.Definition;
+    return LoadSource(path, particles_, LoadParticle2D);
 }
 
-void AssetManager::RefreshParticle(const std::filesystem::path& source, ParticleAsset& asset) {
+const AnimationClip& AssetManager::LoadAnimationClip(const std::filesystem::path& path) {
+    return LoadSource(path, animations_, slop::LoadAnimationClip);
+}
+
+template <class T>
+const T& AssetManager::LoadSource(const std::filesystem::path& path, SourceCache<T>& cache,
+                                  T (*load)(const std::filesystem::path&)) {
+    const auto& root = source_root_.empty() ? base_path_ : source_root_;
+    const auto key = (root / path).lexically_normal();
+    if (auto it = cache.find(key); it != cache.end())
+        return *it->second.Value;
+
+    SourceAsset<T> asset;
+    if (!source_root_.empty())
+        Refresh(key, asset, load);
+    if (!asset.Value)
+        asset.Value.emplace(load(base_path_ / path));
+    return *cache.emplace(key, std::move(asset)).first->second.Value;
+}
+
+template <class T>
+void AssetManager::Refresh(const std::filesystem::path& source, SourceAsset<T>& asset,
+                           T (*load)(const std::filesystem::path&)) {
     std::error_code error;
     const auto modified = std::filesystem::last_write_time(source, error);
     if (error) {
@@ -53,21 +66,29 @@ void AssetManager::RefreshParticle(const std::filesystem::path& source, Particle
 
     asset.Modified = modified;
     try {
-        asset.Definition = LoadParticle2D(source);
+        // Parse before replacing the cached object, keeping its address stable for clients.
+        auto next = load(source);
+        if constexpr (std::is_same_v<T, AnimationClip>) {
+            if (asset.Value)
+                next.revision_ = asset.Value->GetRevision() + 1;
+        }
+        asset.Value.emplace(std::move(next));
     } catch (const std::runtime_error& e) {
-        log::Warn("Cannot reload particle '{}': {}", source.string(), e.what());
+        log::Warn("Cannot reload asset '{}': {}", source.string(), e.what());
     }
 }
 
 void AssetManager::PollChanges(float delta_time) {
-    if (source_root_.empty() || particles_.empty())
+    if (source_root_.empty() || (particles_.empty() && animations_.empty()))
         return;
     poll_delay_ -= delta_time;
     if (poll_delay_ > 0)
         return;
     poll_delay_ = .25f;
     for (auto& [key, asset] : particles_)
-        RefreshParticle(key, asset);
+        Refresh(key, asset, LoadParticle2D);
+    for (auto& [key, asset] : animations_)
+        Refresh(key, asset, slop::LoadAnimationClip);
 }
 
 const Model& AssetManager::LoadModel(const std::filesystem::path& path) {

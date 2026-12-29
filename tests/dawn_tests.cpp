@@ -1,6 +1,10 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
+#include "engine/components/animation_player.h"
+#include "engine/components/transform.h"
 #include "engine/core/logger.h"
+#include "engine/ecs/pipeline.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/forward_render_pipeline.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/model.h"
@@ -10,6 +14,7 @@
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
+#include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
@@ -27,6 +32,58 @@
 #include <string_view>
 
 namespace {
+
+bool CheckAnimationReload(slop::Device& device) {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = fs::temp_directory_path() / ("slop_animation_" + std::to_string(stamp));
+    fs::create_directories(root);
+    const auto path = root / "jump.slop";
+    auto modified = fs::file_time_type::clock::now();
+    const auto save = [&](const char* field, double duration, float end) {
+        slop::SaveAnimationClip(path,
+                                slop::AnimationClip({
+                                    slop::AnimationTrack<float>(field, {{0, 0}, {duration, end}}),
+                                }));
+        fs::last_write_time(path, modified += std::chrono::seconds(4));
+    };
+    save("Transform.Position.x", 1, 4);
+    slop::AssetManager assets(device, root);
+    const auto& clip = assets.LoadAnimationClip("jump.slop");
+    slop::AnimationLibrary library;
+    library.AddClip("jump", clip);
+    flecs::world world;
+    world.import<slop::AnimationModule>();
+    world.import<slop::TransformModule>();
+    auto entity = world.entity().add<slop::Transform>().emplace<slop::AnimationPlayer>(library);
+    auto& player = entity.get_mut<slop::AnimationPlayer>();
+    player.Play("jump", true);
+    slop::RunFrame(world, .25f);
+    if (entity.get<slop::Transform>().Position.x != 1)
+        return false;
+
+    // Same track count, different property. Keep the playhead and refresh the binding.
+    save("Transform.Position.y", 1, 8);
+    assets.PollChanges(.25f);
+    slop::RunFrame(world, .25f);
+    if (&assets.LoadAnimationClip("./jump.slop") != &clip || player.GetCurrentClip() != &clip ||
+        player.GetTime() != .5 || entity.get<slop::Transform>().Position != glm::vec3(1, 4, 0))
+        return false;
+
+    player.Pause();
+    std::ofstream(path) << "{";
+    fs::last_write_time(path, modified += std::chrono::seconds(4));
+    assets.PollChanges(.25f);
+    if (clip.Duration != 1 || clip.GetRevision() != 1)
+        return false;
+
+    save("Transform.Position.z", .25, 7);
+    assets.PollChanges(.25f);
+    slop::RunFrame(world, .25f);
+    fs::remove_all(root);
+    return !player.IsPlaying() && player.GetTime() == .25 && clip.GetRevision() == 2 &&
+           entity.get<slop::Transform>().Position == glm::vec3(1, 4, 7);
+}
 
 bool CheckParticleReload(slop::Device& device) {
     namespace fs = std::filesystem;
@@ -433,7 +490,7 @@ int main() try {
 #endif
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
-        if (i == 0 && !CheckParticleReload(*device))
+        if (i == 0 && (!CheckParticleReload(*device) || !CheckAnimationReload(*device)))
             return 1;
         slop::AssetManager assets(*device);
         if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||
