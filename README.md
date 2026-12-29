@@ -182,8 +182,9 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 - Add `ButtonMotion` for vertical movement without changing the hit area.
   `HoverY` and `PressedY` use local units (+Y up). `Speed` controls hover and
   return in units per second, while `PressedSpeed` controls the down stroke.
-- Add `RectangleShadow` to a `Rectangle2D` to draw its silhouette behind it
-  with a local `Offset` and `Color`. It follows the rectangle and its animation.
+- For a panel shadow, add a child with `Rectangle2D` and `Offset2D`. Set its
+  size, radius and color independently. Button sprites use `Sprite2D` children
+  with `Offset2D`. Offsets start at the parent center and positive Y points down.
 - Circle2D draws a disk centered on the entity. Set `Radius` and `Color`.
   A positive `Thickness` draws a ring inward from the outer edge. Both distances
   use local units. Unequal X and Y scales produce an ellipse.

@@ -7,8 +7,7 @@
 
 namespace slop {
 
-void RenderScene::AddRectangle(const Rectangle2D& rect, const glm::mat4& model,
-                               const RectangleShadow* shadow) {
+void RenderScene::AddRectangle(const Rectangle2D& rect, const glm::mat4& model) {
     const float limit = .5f * std::min(rect.Size.x, rect.Size.y);
     if (limit <= 0)
         return;
@@ -21,13 +20,6 @@ void RenderScene::AddRectangle(const Rectangle2D& rect, const glm::mat4& model,
         item.Effect.Rectangle = true;
         item.Effect.Parameters = glm::vec3(rect.Size.x, radius, border) / rect.Size.y;
         item.Effect.ExtraParameters = rect.BorderColor;
-    }
-    if (shadow && shadow->Color.a > 0) {
-        auto shade = item;
-        shade.ModelToWorld = glm::translate(model, glm::vec3(shadow->Offset, 0));
-        shade.Color = shadow->Color;
-        shade.Effect.Parameters.z = 0; // The shadow uses the outer silhouette only.
-        SpriteItems.push_back(shade);
     }
     SpriteItems.push_back(item);
 }

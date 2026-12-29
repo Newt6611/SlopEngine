@@ -18,7 +18,7 @@ namespace editor {
 // Keep the font atlas independent of viewport zoom.
 inline constexpr int preview_font_height = 64;
 void DrawPreviewText(slop::Canvas2D& canvas, const slop::Text2D& text, slop::Font& font,
-                     const glm::mat4& model);
+                     const glm::mat4& model, glm::vec4 color);
 
 bool EditPrefabNode(const slop::PrefabSource& source, const slop::PrefabNode& node,
                     const slop::SceneRegistry& types, const std::filesystem::path& assets,

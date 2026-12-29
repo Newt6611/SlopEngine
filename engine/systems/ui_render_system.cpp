@@ -10,6 +10,7 @@
 #include "engine/systems/ui_traversal.h"
 
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace slop {
 
@@ -67,6 +68,19 @@ void UIRenderSystem::DrawText(const Text2D& text, glm::vec2 anchor, float pixels
     canvas_.DrawText(*label.Font, label.Text, position, label.Color, label.Scale);
 }
 
+void UIRenderSystem::DrawPanel(flecs::entity entity, const Rectangle2D& panel,
+                               const glm::mat4& model) const {
+    entity.children([&](flecs::entity child) {
+        const auto* rect = child.try_get<Rectangle2D>();
+        const auto* offset = child.try_get<Offset2D>();
+        if (rect && offset) {
+            const auto pos = offset->Position;
+            canvas_.DrawRectangle(*rect, glm::translate(model, {pos.x, -pos.y, 0.f}));
+        }
+    });
+    canvas_.DrawRectangle(panel, model);
+}
+
 void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float pixels_per_unit,
                                  const ResolveLabel& resolve) const {
     for (auto entity : buttons) {
@@ -85,16 +99,23 @@ void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float p
         if (auto* motion = entity.try_get<ButtonMotion>())
             center.y -= std::round(motion->CurrentY * model[1].y);
         model[3] = glm::vec4(center.x, -center.y, 0, 1);
-        canvas_.DrawRectangle(panel, model, entity.try_get<RectangleShadow>());
-
-        if (auto* icon = entity.try_get<ButtonIcon>(); icon && icon->Image) {
-            const auto origin = glm::vec2(bounds.Position.x, center.y) + icon->Offset;
-            canvas_.DrawSprite(*icon->Image, origin - icon->Size * .5f, icon->Size, glm::vec4(1));
-        }
+        DrawPanel(entity, panel, model);
+        const glm::vec2 scale{model[0].x, model[1].y};
+        entity.children([&](flecs::entity child) {
+            const auto* sprite = child.try_get<Sprite2D>();
+            const auto* offset = child.try_get<Offset2D>();
+            const auto* image = child.try_get<Sprite>();
+            if (!sprite || !offset || !image || sprite->Color.a <= 0)
+                return;
+            const auto size = sprite->Size * scale;
+            const auto pos = center + offset->Position * scale;
+            canvas_.DrawSprite(*image, pos - size * .5f, size, sprite->Color);
+        });
         if (auto* text = entity.try_get<Text2D>()) {
-            if (button.Hovered && !button.Disabled && style.HoverTextColor) {
+            const auto color = style.ResolveTextColor(*text, button);
+            if (color != text->Color) {
                 auto highlighted = *text;
-                highlighted.Color = *style.HoverTextColor;
+                highlighted.Color = color;
                 DrawText(highlighted, center, pixels_per_unit, resolve);
             } else {
                 DrawText(*text, center, pixels_per_unit, resolve);

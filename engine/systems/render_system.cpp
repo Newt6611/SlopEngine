@@ -77,7 +77,7 @@ void RenderSystem::Update(const flecs::world& ecs) {
                 if (const auto* motion = entity.try_get<ButtonMotion>())
                     model = glm::translate(model, glm::vec3(0, motion->CurrentY, 0));
             }
-            scene_.AddRectangle(panel, model, entity.try_get<RectangleShadow>());
+            scene_.AddRectangle(panel, model);
         });
     ecs.query<const Transform, const Line2D>().each(
         [&](const Transform& transform, const Line2D& line) {

@@ -2,6 +2,7 @@
 
 #include <flecs.h>
 #include <functional>
+#include <glm/mat4x4.hpp>
 #include <span>
 
 #include "engine/components/label.h"
@@ -18,6 +19,9 @@ public:
     explicit UIRenderSystem(Canvas2D& canvas) : canvas_(canvas) {}
 
     void Update(flecs::world& world);
+
+    // Offset2D child rectangles are painted behind their parent in local space.
+    void DrawPanel(flecs::entity entity, const Rectangle2D& panel, const glm::mat4& model) const;
 
     // Draw authored buttons at a specific point in a canvas overlay, in the supplied order.
     using ResolveLabel = std::function<Label(const Text2D&, float pixel_size)>;

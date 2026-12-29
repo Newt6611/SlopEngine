@@ -6,6 +6,7 @@
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/rhi/device.h"
+#include "engine/systems/ui_render_system.h"
 #include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
 #include "imgui_layer.h"
@@ -20,13 +21,14 @@
 namespace editor {
 using namespace slop;
 
-void DrawPreviewText(Canvas2D& canvas, const Text2D& text, Font& font, const glm::mat4& model) {
+void DrawPreviewText(Canvas2D& canvas, const Text2D& text, Font& font, const glm::mat4& model,
+                     glm::vec4 color) {
     const float scale = text.Size / preview_font_height;
     auto position = text.Offset * glm::vec2(1, -1);
     if (text.Centered)
         position -= font.MeasureText(text.Text, scale) * .5f;
     const auto first = canvas.GetScene().SpriteItems.size();
-    canvas.DrawText(font, text.Text, position, text.Color, scale);
+    canvas.DrawText(font, text.Text, position, color, scale);
     canvas.TransformSprites(first, model);
 }
 
@@ -260,16 +262,15 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
     for (const auto& node : nodes) {
         const auto entity = node.Entity;
         auto center = origin + Offset(node, nodes.front().Entity);
-        if (auto* rect = entity.try_get<Rectangle2D>()) {
+        if (auto* rect = entity.try_get<Rectangle2D>(); rect && entity == nodes.front().Entity) {
             const auto model = glm::translate(glm::mat4(1), {center.x, -center.y, 0.f});
             auto* style = entity.try_get<ButtonStyle>();
             auto* button = entity.try_get<Button>();
-            canvas.DrawRectangle(button && style ? style->Resolve(*rect, *button) : *rect, model,
-                                 entity.try_get<RectangleShadow>());
+            UIRenderSystem(canvas).DrawPanel(entity, button && style ? style->Resolve(*rect, *button) : *rect, model);
             auto* font = layers_.at(entity.id()).Typeface;
             if (auto* text = entity.try_get<Text2D>();
                 font && text && !text->Text.empty() && text->Size > 0)
-                DrawPreviewText(canvas, *text, *font, model);
+                DrawPreviewText(canvas, *text, *font, model, text->Color);
         }
         if (auto* bar = entity.try_get<Bar2D>()) {
             auto origin = center - bar->Size * .5f;
@@ -277,7 +278,7 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
             canvas.FillRect(origin, bar->Size, bar->Color);
         }
         const auto* sprite = entity.try_get<Sprite2D>();
-        if (!sprite)
+        if (!sprite || sprite->Color.a <= 0)
             continue;
         const auto& layer = layers_.at(entity.id());
         const auto first = canvas.GetScene().SpriteItems.size();

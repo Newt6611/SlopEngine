@@ -287,8 +287,8 @@ void ReflectedScene(const std::filesystem::path& path) {
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
                  {"ButtonMotion", {{"HoverY", .1f}, {"PressedSpeed", 2.f}}},
-                 {"RectangleShadow", {{"Offset", glm::vec2(.2f, -.4f)}}},
-                 {"ButtonStyle", {{"HoverColor", glm::vec4(.43f)},
+                 {"ButtonStyle", {{"UseHoverTextColor", true}, {"HoverTextColor", glm::vec4(.8f)},
+                                  {"HoverColor", glm::vec4(.43f)},
                                   {"PressedBorderColor", glm::vec4(.4f)}}},
                  {"Rectangle2D", {{"Size", glm::vec2(4, 2)}, {"CornerRadius", .5f},
                                   {"BorderWidth", .125f}, {"BorderColor", glm::vec4(.25f)}}},
@@ -320,7 +320,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
               restored.get<ButtonMotion>().HoverY == .1f &&
               restored.get<ButtonMotion>().CurrentY == 0 &&
-              restored.get<RectangleShadow>().Offset == glm::vec2(.2f, -.4f) &&
+              restored.get<ButtonStyle>().UseHoverTextColor &&
+              restored.get<ButtonStyle>().HoverTextColor == glm::vec4(.8f) &&
               restored.get<ButtonStyle>().HoverColor == glm::vec4(.43f) &&
               restored.get<ButtonStyle>().PressedBorderColor == glm::vec4(.4f) &&
               restored.get<Rectangle2D>().BorderWidth == .125f &&

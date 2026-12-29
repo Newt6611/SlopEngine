@@ -11,6 +11,7 @@
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/rhi/device.h"
 #include "engine/systems/ui_layout_system.h"
+#include "engine/systems/ui_render_system.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,9 +27,12 @@ constexpr float unit = 40.f;
 ImVec2 Point(Vec v) { return {v.x, v.y}; }
 Vec Position(flecs::entity e) { return Vec(e.get<Transform>().WorldMatrix[3]); }
 
-// A single UI rectangle uses the same layout, interaction and picking as a scene control.
+// Controls use layout units and receive live pointer previews, including their children.
 bool UsesPrefabLayers(const PrefabNodes* nodes) {
-    return nodes && (nodes->size() != 1 || !nodes->front().Entity.has<Rectangle2D>());
+    if (!nodes)
+        return false;
+    const auto root = nodes->front().Entity;
+    return !root.has<Rectangle2D>() || (nodes->size() > 1 && !root.has<Control>());
 }
 
 bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
@@ -242,6 +246,21 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                            glm::vec3(pixels, pixels, 1));
     int remaining = 100000;
     bool limited = false;
+    auto load_image = [&](const std::string& path) -> const Sprite* {
+        if (path.empty())
+            return nullptr;
+        auto [it, added] = textures_.try_emplace(path, nullptr);
+        if (added) {
+            const auto root = assets_.empty() ? std::filesystem::current_path() : assets_;
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(root / path, ec)) {
+                try {
+                    it->second = &context.Assets.LoadSprite(root / path);
+                } catch (const log::FatalError&) { /* Inspector offers Retry. */ }
+            }
+        }
+        return it->second;
+    };
     for (auto e : entities_) {
         auto model = view * e.get<Transform>().WorldMatrix;
         if (auto it = instances_.find(e.id());
@@ -270,22 +289,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             }
         }
         if (auto* sprite = e.try_get<Sprite2D>()) {
-            const Sprite* image = nullptr;
-            if (!sprite->TexturePath.empty()) {
-                auto [it, added] = textures_.try_emplace(sprite->TexturePath, nullptr);
-                if (added) {
-                    const auto root = assets_.empty() ? std::filesystem::current_path() : assets_;
-                    auto path = root / sprite->TexturePath;
-                    std::error_code ec;
-                    if (std::filesystem::is_regular_file(path, ec)) {
-                        try {
-                            it->second = &context.Assets.LoadSprite(path);
-                        } catch (const log::FatalError&) { /* Inspector offers Retry. */
-                        }
-                    }
-                }
-                image = it->second;
-            }
+            const auto* image = load_image(sprite->TexturePath);
             auto first = canvas.GetScene().SpriteItems.size();
             canvas.DrawSprite(image ? *image : Sprite{}, -sprite->Size * .5f, sprite->Size,
                               sprite->Color);
@@ -293,8 +297,19 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         }
         if (auto* rect = e.try_get<Rectangle2D>()) {
             auto* style = e.try_get<ButtonStyle>();
-            canvas.DrawRectangle(button && style ? style->Resolve(*rect, preview) : *rect,
-                                 model, e.try_get<RectangleShadow>());
+            UIRenderSystem(canvas).DrawPanel(e, button && style ? style->Resolve(*rect, preview) : *rect, model);
+            e.children([&](flecs::entity child) {
+                const auto* sprite = child.try_get<Sprite2D>();
+                const auto* offset = child.try_get<Offset2D>();
+                if (!sprite || !offset || sprite->Color.a <= 0)
+                    return;
+                if (auto* image = load_image(sprite->TexturePath)) {
+                    const auto first = canvas.GetScene().SpriteItems.size();
+                    canvas.DrawSprite(*image, offset->Position - sprite->Size * .5f, sprite->Size,
+                                      sprite->Color);
+                    canvas.TransformSprites(first, model);
+                }
+            });
         }
         if (auto* line = e.try_get<Line2D>())
             canvas.DrawLine(*line, model);
@@ -313,8 +328,11 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                     // The inspector offers a retry after the file is fixed.
                 }
             }
-            if (auto* font = it->second)
-                DrawPreviewText(canvas, *text, *font, model);
+            if (auto* font = it->second) {
+                const auto* style = e.try_get<ButtonStyle>();
+                const auto color = button && style ? style->ResolveTextColor(*text, preview) : text->Color;
+                DrawPreviewText(canvas, *text, *font, model, color);
+            }
         }
         if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
             const auto& p = emitter->Particle;

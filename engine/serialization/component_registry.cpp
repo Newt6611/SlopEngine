@@ -111,10 +111,6 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&Control::OffsetMax, "OffsetMax")
         .member(&Control::MarginBefore, "MarginBefore")
         .add<SceneData>();
-    world.component<RectangleShadow>()
-        .member(&RectangleShadow::Offset, "Offset")
-        .member(&RectangleShadow::Color, "Color")
-        .add<SceneData>();
     world.component<ButtonMotion>()
         .member(&ButtonMotion::HoverY, "HoverY")
         .member(&ButtonMotion::PressedY, "PressedY")
@@ -122,6 +118,8 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&ButtonMotion::PressedSpeed, "PressedSpeed")
         .add<SceneData>();
     world.component<ButtonStyle>()
+        .member(&ButtonStyle::UseHoverTextColor, "UseHoverTextColor")
+        .member(&ButtonStyle::HoverTextColor, "HoverTextColor")
         .member(&ButtonStyle::HoverColor, "HoverColor")
         .member(&ButtonStyle::HoverBorderColor, "HoverBorderColor")
         .member(&ButtonStyle::PressedColor, "PressedColor")

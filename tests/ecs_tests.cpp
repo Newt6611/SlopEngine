@@ -204,22 +204,19 @@ void ButtonRendering() {
     check(style.DisabledColor, style.DisabledBorderColor);
 
     entity.set<ButtonMotion>({.HoverY = .25f, .PressedY = -.25f, .Speed = 1, .PressedSpeed = 2});
-    entity.set<RectangleShadow>({{.25f, -.125f}, glm::vec4(.5f)});
     entity.get_mut<Button>().Disabled = entity.get_mut<Button>().Down = false;
     RunFrame(world, .125f);
-    CHECK(scene.SpriteItems.size() == 2);
-    CHECK(scene.SpriteItems[0].ModelToWorld[3] == glm::vec4(.25f, 0, 0, 1));
-    CHECK(scene.SpriteItems[0].Effect.Parameters.z == 0);
-    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == .125f);
+    CHECK(scene.SpriteItems.size() == 1);
+    CHECK(scene.SpriteItems[0].ModelToWorld[3].y == .125f);
     CHECK(entity.get<Transform>().WorldMatrix[3].y == 0);
     entity.get_mut<Button>().Down = true;
     RunFrame(world, .125f);
-    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == -.125f);
+    CHECK(scene.SpriteItems[0].ModelToWorld[3].y == -.125f);
     RunFrame(world, 1);
-    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == -.25f);
+    CHECK(scene.SpriteItems[0].ModelToWorld[3].y == -.25f);
     entity.get_mut<Button>().Hovered = false;
     RunFrame(world, 1);
-    CHECK(scene.SpriteItems[1].ModelToWorld[3].y == 0);
+    CHECK(scene.SpriteItems[0].ModelToWorld[3].y == 0);
 }
 
 void CanvasButtons() {
@@ -234,11 +231,12 @@ void CanvasButtons() {
             .set<Control>({.AnchorMax = {0, 0}, .OffsetMin = {10, 20}, .OffsetMax = {90, 40}})
             .add<Button>()
             .set<Rectangle2D>({.Size = {4, 1}})
-            .add<RectangleShadow>()
-            .set<ButtonStyle>({.HoverTextColor = glm::vec4(.6f)})
+            .set<ButtonStyle>({.UseHoverTextColor = true, .HoverTextColor = glm::vec4(.6f)})
             .set<ButtonMotion>({.HoverY = .1f})
-            .set<ButtonIcon>({&icon, {12, 0}, {8, 8}})
             .set<Text2D>({.Text = "Play", .FontPath = "menu.ttf"});
+    world.entity().child_of(entity).set<Offset2D>({{0, .05f}}).set<Rectangle2D>({.Size = {4, 1}});
+    world.entity().child_of(entity).set<Offset2D>({{-1.4f, 0}})
+        .set<Sprite2D>({"chat.png", {.4f, .4f}}).set(icon);
     entity.get_mut<Button>().Hovered = true;
     RunFrame(world, .2f);
     const auto& items = canvas.GetScene().SpriteItems;
