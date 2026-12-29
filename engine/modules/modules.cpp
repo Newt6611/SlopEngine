@@ -17,6 +17,13 @@
 namespace slop {
 
 CoreModule::CoreModule(flecs::world& ecs) {
+    ecs.component<std::string>()
+        .opaque(flecs::String)
+        .serialize([](const flecs::serializer* out, const std::string* value) {
+            const char* text = value->c_str();
+            return out->value(flecs::String, &text);
+        })
+        .assign_string([](std::string* value, const char* text) { *value = text; });
     ecs.component<glm::vec2>().member(&glm::vec2::x, "x").member(&glm::vec2::y, "y");
     ecs.component<glm::vec3>()
         .member(&glm::vec3::x, "x")

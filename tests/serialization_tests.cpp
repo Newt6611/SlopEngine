@@ -284,6 +284,9 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
+                 {"Text2D", {{"Text", std::string("訓練")}, {"Key", std::string("TRAIN")},
+                             {"FontPath", std::string("fonts/ui.ttf")}, {"Size", .35f},
+                             {"Offset", glm::vec2(1, 2)}, {"Centered", false}}},
                  {"Control", {{"OffsetMin", glm::vec2(5, 6)}}},
                  {"UIImage", {{"Color", glm::vec4(1, .5f, .2f, 1)}}}});
     SceneDefinition scene{"Registry", {{"one", "Entity", "", {}}}};

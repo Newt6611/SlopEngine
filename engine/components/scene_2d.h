@@ -14,6 +14,18 @@ struct Bar2D {
     glm::vec4 Color{1};
 };
 
+// Authored text on a 2D entity. Size and offset use the same units as Sprite2D.
+// Text doubles as the preview when the game resolves a localization key.
+struct Text2D {
+    std::string Text;
+    std::string Key;
+    std::string FontPath;
+    float Size = .25f;
+    glm::vec2 Offset{};
+    glm::vec4 Color{1};
+    bool Centered = true;
+};
+
 struct Sprite2D {
     std::string TexturePath;
     glm::vec2 Size{1, 1};

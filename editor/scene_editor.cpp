@@ -385,6 +385,14 @@ void SceneEditor::Inspector() {
         }
         return edited;
     });
+    if (const auto* text = selected_.try_get<Text2D>()) {
+        auto it = fonts_.find(text->FontPath);
+        if (it != fonts_.end() && !it->second) {
+            ImGui::TextUnformatted("Font unavailable");
+            if (ImGui::SmallButton("Retry font"))
+                fonts_.erase(it);
+        }
+    }
     component.operator()<Camera2D>("Camera2D",
                                    [&](Camera2D& camera) { return sizeField(camera.Size); });
     component.operator()<ParticleEmitter2D>("ParticleEmitter2D", [&](ParticleEmitter2D& emitter) {

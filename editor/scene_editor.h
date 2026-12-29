@@ -2,6 +2,7 @@
 
 #include "document.h"
 #include "editor.h"
+#include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
 #include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
@@ -54,6 +55,7 @@ private:
     slop::SpritePass sprites_;
     std::unique_ptr<slop::Texture> target_;
     std::unordered_map<std::string, const slop::Sprite*> textures_;
+    std::unordered_map<std::string, slop::Font*> fonts_;
     void View2D(slop::RenderContext&, slop::CommandBuffer&);
     void View3D();
     void Tree(flecs::entity entity, flecs::entity root = {});

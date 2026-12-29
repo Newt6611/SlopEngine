@@ -193,6 +193,31 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                               sprite->Color);
             canvas.TransformSprites(first, model);
         }
+        if (auto* text = e.try_get<Text2D>();
+            text && !text->Text.empty() && text->Size > 0 && !text->FontPath.empty()) {
+            // A fixed atlas size avoids creating a new font for every zoom level.
+            constexpr int height = 64;
+            auto [it, added] = fonts_.try_emplace(text->FontPath, nullptr);
+            if (added) {
+                auto path =
+                    (assets_.empty() ? std::filesystem::current_path() : assets_) / text->FontPath;
+                try {
+                    it->second = &context.Assets.LoadFont(
+                        path, height, {.PixelMetrics = true, .LightOnDark = true});
+                } catch (const log::FatalError&) {
+                    // The inspector offers a retry after the file is fixed.
+                }
+            }
+            if (auto* font = it->second) {
+                const float scale = text->Size / height;
+                auto position = text->Offset * flip;
+                if (text->Centered)
+                    position -= font->MeasureText(text->Text, scale) * .5f;
+                const auto first = canvas.GetScene().SpriteItems.size();
+                canvas.DrawText(*font, text->Text, position, text->Color, scale);
+                canvas.TransformSprites(first, model);
+            }
+        }
         if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
             const auto& p = emitter->Particle;
             if (!p.Loop && playback_ >= p.Duration)

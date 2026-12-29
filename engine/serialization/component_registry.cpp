@@ -5,6 +5,7 @@
 #include "engine/components/draggable.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/light.h"
+#include "engine/components/scene_2d.h"
 #include "engine/components/ui_image.h"
 
 #include "engine/modules/modules.h"
@@ -46,6 +47,15 @@ void RegisterSceneComponents(flecs::world& world) {
     struct BuiltinsRegistered {};
     if (world.has<BuiltinsRegistered>())
         return;
+    world.component<Text2D>()
+        .member(&Text2D::Text, "Text")
+        .member(&Text2D::Key, "Key")
+        .member(&Text2D::FontPath, "FontPath")
+        .member(&Text2D::Size, "Size")
+        .member(&Text2D::Offset, "Offset")
+        .member(&Text2D::Color, "Color")
+        .member(&Text2D::Centered, "Centered")
+        .add<SceneData>();
     world.component<PointLight>()
         .member(&PointLight::Position, "Position")
         .member(&PointLight::Color, "Color")

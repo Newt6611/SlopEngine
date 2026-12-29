@@ -42,13 +42,6 @@ void RegisterPrefabComponents(flecs::world& world) {
     if (world.has<Registered>())
         return;
     world.import<CoreModule>();
-    world.component<std::string>()
-        .opaque(flecs::String)
-        .serialize([](const flecs::serializer* out, const std::string* value) {
-            const char* text = value->c_str();
-            return out->value(flecs::String, &text);
-        })
-        .assign_string([](std::string* value, const char* text) { *value = text; });
     world.component<Offset2D>().member(&Offset2D::Position, "Position").add<SceneData>();
     world.component<Bar2D>()
         .member(&Bar2D::Size, "Size")
