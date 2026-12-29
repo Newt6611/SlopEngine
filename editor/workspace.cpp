@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "animation_editor.h"
 #include "engine/serialization/slop_file.h"
 #include "imgui_layer.h"
 #include "particle_editor.h"
@@ -106,7 +107,7 @@ void Workspace::Open(const fs::path& path) {
             particle->SetParticle(std::move(*definition));
             Add(std::move(particle), file);
         } else {
-            throw std::runtime_error("Animation clips cannot be edited yet.");
+            Add(std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset)), file);
         }
         if (file.parent_path() != directory_)
             Browse(file.parent_path());

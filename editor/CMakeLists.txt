@@ -5,6 +5,7 @@ endif()
 
 add_executable(editor
     main.cpp
+    animation_editor.cpp
     imgui_layer.cpp
     particle_editor.cpp
     scene_editor.cpp

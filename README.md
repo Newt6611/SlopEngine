@@ -251,6 +251,19 @@ cmake --build build --target animation_example
 ./build/examples/animation/animation_example
 ```
 
+### Animation timeline
+
+Open the six-track jump example in the editor from the repository root.
+
+```sh
+./build/editor/editor examples/animation/jump.slop
+```
+
+Play, pause, stop or loop the clip. Drag across the timeline to pause and
+scrub, or click a diamond to jump to a key. Select a track in Hierarchy or
+on the timeline to inspect its sampled values and curves. This preview
+works without a scene and does not modify keyframes.
+
 ## Animation clip files
 
 Save a property animation as a version 1 `animation_clip` asset. Keep the loaded
