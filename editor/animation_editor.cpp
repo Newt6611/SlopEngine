@@ -11,6 +11,8 @@
 
 namespace editor {
 namespace {
+using slop::AnimationClip;
+
 constexpr auto mint = IM_COL32(87, 216, 180, 255);
 constexpr auto gold = IM_COL32(255, 192, 96, 255);
 
@@ -38,16 +40,119 @@ void ShowSamples(const slop::AnimationTrack<T>& track, double time, double durat
             plot(labels[i], [i](const T& v) { return v[i]; });
     }
 }
+
+template <class T> bool EditValue(T& value) {
+    if constexpr (std::is_same_v<T, float>)
+        return ImGui::DragFloat("Value", &value, .01f) && std::isfinite(value);
+    else {
+        bool changed = false;
+        for (int i = 0; i < value.length(); ++i) {
+            const char* labels[] = {"X", "Y", "Z", "W"};
+            changed |= ImGui::DragFloat(labels[i], &value[i], .01f);
+            if (!std::isfinite(value[i]))
+                return false;
+        }
+        if constexpr (std::is_same_v<T, glm::quat>) {
+            if (changed && (!std::isfinite(glm::length(value)) || glm::length(value) == 0)) {
+                ImGui::TextDisabled("Rotation must be nonzero.");
+                return false;
+            }
+        }
+        return changed;
+    }
+}
+
+template <class T>
+bool CanMove(const std::vector<slop::Keyframe<T>>& keys, std::size_t index, double time) {
+    return std::isfinite(time) && time >= 0 && (index == 0 || keys[index - 1].Time < time) &&
+           (index + 1 == keys.size() || time < keys[index + 1].Time);
+}
+
+template <class T>
+std::optional<AnimationClip::Track> EditKey(const slop::AnimationTrack<T>& track, double& time) {
+    using Key = slop::Keyframe<T>;
+    const auto& keys = track.GetKeys();
+    const auto it = std::ranges::lower_bound(keys, time, {}, &Key::Time);
+    const auto index = std::size_t(it - keys.begin());
+    const bool on_key = it != keys.end() && it->Time == time;
+    if (ImGui::Button(on_key ? "Append key (+0.1s)" : "Add key here")) {
+        auto next = keys;
+        if (on_key) {
+            time = keys.back().Time + .1;
+            if (time <= keys.back().Time)
+                return {};
+            next.push_back(keys.back());
+            next.back().Time = time;
+        } else {
+            Key key{time, track.Sample(time)};
+            if (index > 0) {
+                key.Mode = keys[index - 1].Mode;
+                key.Curve = keys[index - 1].Curve;
+            }
+            next.insert(next.begin() + index, key);
+        }
+        return slop::AnimationTrack<T>(track.GetPath(), std::move(next));
+    }
+    if (!on_key)
+        return {};
+    ImGui::PushID(int(index));
+    auto key = *it;
+    bool changed = ImGui::InputDouble("Seconds", &key.Time, 0, 0, "%.9g",
+                                      ImGuiInputTextFlags_EnterReturnsTrue);
+    if (!changed || !CanMove(keys, index, key.Time) || key.Time == time) {
+        key.Time = time;
+        changed = false;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Press Enter. Keep the key between its neighbors.");
+    auto value = key.Value;
+    if (EditValue(value)) {
+        key.Value = value;
+        changed = true;
+    }
+    if (index + 1 < keys.size()) {
+        ImGui::TextDisabled("To next key");
+        int mode = int(key.Mode);
+        if (ImGui::Combo("Mode", &mode, "Step\0Linear\0")) {
+            key.Mode = slop::Interpolation(mode);
+            changed = true;
+        }
+        if (key.Mode == slop::Interpolation::LINEAR) {
+            int curve = int(key.Curve);
+            if (ImGui::Combo("Easing", &curve,
+                             "Linear\0In Quad\0Out Quad\0In Out Quad\0In Cubic\0Out Cubic\0In Out "
+                             "Cubic\0In Sine\0Out Sine\0In Out Sine\0Smoothstep\0")) {
+                key.Curve = slop::Easing(curve);
+                changed = true;
+            }
+        }
+    }
+    ImGui::BeginDisabled(keys.size() == 1);
+    const bool remove = ImGui::Button("Delete key");
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    if (!changed && !remove)
+        return {};
+    auto next = keys;
+    if (remove) {
+        next.erase(next.begin() + index);
+        time = next[std::min(index, next.size() - 1)].Time;
+    } else {
+        next[index] = key;
+        time = key.Time;
+    }
+    return slop::AnimationTrack<T>(track.GetPath(), std::move(next));
+}
 } // namespace
 
 AnimationEditor::AnimationEditor(const slop::AnimationClip& clip) : clip_(clip) {
-    library_.AddClip("preview", clip_);
+    library_.AddClip("preview", *clip_);
     player_.Play("preview", loop_);
     player_.Pause();
 }
 
 void AnimationEditor::Save(const std::filesystem::path& path) const {
-    slop::SaveAnimationClip(path, clip_);
+    slop::SaveAnimationClip(path, *clip_);
 }
 
 void AnimationEditor::Scrub(double time) {
@@ -57,7 +162,7 @@ void AnimationEditor::Scrub(double time) {
 
 void AnimationEditor::Hierarchy() {
     ImGui::SeparatorText("Tracks");
-    for (std::size_t i = 0; i < clip_.Tracks.size(); ++i) {
+    for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
         std::visit(
             [&](const auto& track) {
                 ImGui::PushID(int(i));
@@ -65,16 +170,51 @@ void AnimationEditor::Hierarchy() {
                     selected_ = i;
                 ImGui::PopID();
             },
-            clip_.Tracks[i]);
+            clip_->Tracks[i]);
     }
 }
 
+void AnimationEditor::ReplaceTrack(AnimationClip::Track track, double time) {
+    // Runtime clips are immutable. Replace the preview only after the track visitor returns.
+    auto tracks = clip_->Tracks;
+    tracks[selected_] = std::move(track);
+    clip_.emplace(std::move(tracks));
+    player_.Play("preview", loop_);
+    Scrub(time);
+    Dirty = true;
+}
+
+void AnimationEditor::MoveKey(double time) {
+    if (time == player_.GetTime())
+        return;
+    auto edited = std::visit(
+        [&]<class T>(const slop::AnimationTrack<T>& track) -> std::optional<AnimationClip::Track> {
+            const auto& keys = track.GetKeys();
+            const auto it = std::ranges::find(keys, player_.GetTime(), &slop::Keyframe<T>::Time);
+            const auto index = std::size_t(it - keys.begin());
+            if (it == keys.end() || !CanMove(keys, index, time))
+                return {};
+            auto next = keys;
+            next[index].Time = time;
+            return slop::AnimationTrack<T>(track.GetPath(), std::move(next));
+        },
+        clip_->Tracks[selected_]);
+    if (edited)
+        ReplaceTrack(std::move(*edited), time);
+}
+
 void AnimationEditor::Inspector() {
-    std::visit(
+    double time = player_.GetTime();
+    ImGui::PushID(int(selected_));
+    auto edited = std::visit(
         [&](const auto& track) {
             ImGui::SeparatorText("Track");
             ImGui::TextWrapped("%s", track.GetPath().c_str());
-            ShowSamples(track, player_.GetTime(), clip_.Duration);
+            ImGui::BeginDisabled(player_.IsPlaying());
+            auto edit = EditKey(track, time);
+            ImGui::EndDisabled();
+            ImGui::SeparatorText("Preview");
+            ShowSamples(track, player_.GetTime(), clip_->Duration);
             ImGui::SeparatorText("Keyframes");
             int id = 0;
             for (const auto& key : track.GetKeys()) {
@@ -85,20 +225,24 @@ void AnimationEditor::Inspector() {
                     Scrub(key.Time);
                 ImGui::PopID();
             }
+            return edit;
         },
-        clip_.Tracks[selected_]);
+        clip_->Tracks[selected_]);
+    ImGui::PopID();
+    if (edited)
+        ReplaceTrack(std::move(*edited), time);
 }
 
 void AnimationEditor::Preview(slop::RenderContext&, slop::CommandBuffer&) {
     player_.Advance(ImGui::GetIO().DeltaTime);
-    ImGui::BeginDisabled(clip_.Duration == 0);
+    ImGui::BeginDisabled(clip_->Duration == 0);
     if (ImGui::Button(player_.IsPlaying() ? "Pause" : "Play", {64, 0})) {
         if (player_.IsPlaying())
             player_.Pause();
         else {
             const double time = player_.GetTime();
             player_.Play("preview", loop_);
-            if (time < clip_.Duration)
+            if (time < clip_->Duration)
                 player_.Seek(time);
         }
     }
@@ -114,9 +258,9 @@ void AnimationEditor::Preview(slop::RenderContext&, slop::CommandBuffer&) {
     ImGui::EndDisabled();
     if (ImGui::GetContentRegionAvail().x > 360)
         ImGui::SameLine();
-    ImGui::Text("%.3f / %.3f s", player_.GetTime(), clip_.Duration);
+    ImGui::Text("%.3f / %.3f s", player_.GetTime(), clip_->Duration);
     ImGui::Separator();
-    ImGui::TextDisabled("Drag to scrub   /   Select a track to inspect its values");
+    ImGui::TextDisabled("Drag a diamond to move it   /   Drag empty space to scrub");
     if (ImGui::BeginChild("Timeline", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar))
         Timeline();
     ImGui::EndChild();
@@ -126,28 +270,49 @@ void AnimationEditor::Timeline() {
     const auto origin = ImGui::GetCursorScreenPos();
     const float row = ImGui::GetFrameHeight() + 10;
     const float width = std::max(340.f, ImGui::GetContentRegionAvail().x);
-    const float height = row * float(clip_.Tracks.size() + 1);
+    const float height = row * float(clip_->Tracks.size() + 1);
     const float left = origin.x + std::min(220.f, width * .4f), right = origin.x + width - 24;
     const float span = right - left;
-    const auto position = [&](double t) {
-        return left + span * float(clip_.Duration ? t / clip_.Duration : 0);
-    };
     ImGui::InvisibleButton("##timeline", {width, height});
     const auto mouse = ImGui::GetMousePos();
-    if (ImGui::IsItemClicked() && mouse.y >= origin.y + row)
-        selected_ = std::min(clip_.Tracks.size() - 1, std::size_t((mouse.y - origin.y) / row) - 1);
-    if (ImGui::IsItemActive() && ImGui::GetIO().MouseClickedPos[0].x >= left - 7 &&
-        (ImGui::IsItemClicked() || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.f)))
-        Scrub(clip_.Duration * std::clamp((mouse.x - left) / span, 0.f, 1.f));
+    if (!ImGui::IsItemActive())
+        drag_duration_.reset();
+    const double duration = drag_duration_.value_or(clip_->Duration);
+    const auto position = [&](double t) {
+        return left + span * float(duration ? t / duration : 0);
+    };
+    if (ImGui::IsItemClicked() && mouse.y >= origin.y + row) {
+        selected_ = std::min(clip_->Tracks.size() - 1, std::size_t((mouse.y - origin.y) / row) - 1);
+        std::visit(
+            [&](const auto& track) {
+                float distance = 7;
+                for (const auto& key : track.GetKeys()) {
+                    const float dx = std::abs(position(key.Time) - mouse.x);
+                    if (dx < distance) {
+                        distance = dx;
+                        drag_duration_ = duration;
+                        Scrub(key.Time);
+                    }
+                }
+            },
+            clip_->Tracks[selected_]);
+    }
+    if (ImGui::IsItemActive() && ImGui::GetIO().MouseClickedPos[0].x >= left - 7) {
+        const auto time = duration * std::clamp((mouse.x - left) / span, 0.f, 1.f);
+        if (!drag_duration_)
+            Scrub(time);
+        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            MoveKey(time);
+    }
 
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(origin, {origin.x + width, origin.y + height}, IM_COL32(24, 32, 44, 255),
                         4);
     const float top = origin.y + row * float(selected_ + 1);
     draw->AddRectFilled({origin.x, top}, {origin.x + width, top + row}, IM_COL32(29, 66, 70, 255));
-    const int ticks = clip_.Duration ? std::max(1, int(span / 85)) : 0;
+    const int ticks = duration ? std::max(1, int(span / 85)) : 0;
     for (int i = 0; i <= ticks; ++i) {
-        const double t = ticks ? clip_.Duration * (double(i) / ticks) : 0;
+        const double t = ticks ? duration * (double(i) / ticks) : 0;
         const float x = position(t);
         char text[48];
         std::snprintf(text, sizeof(text), "%.4g", t);
@@ -156,7 +321,7 @@ void AnimationEditor::Timeline() {
             ImGui::GetColorU32(ImGuiCol_TextDisabled), text);
         draw->AddLine({x, origin.y + row - 5}, {x, origin.y + height}, IM_COL32(155, 180, 205, 60));
     }
-    for (std::size_t i = 0; i < clip_.Tracks.size(); ++i) {
+    for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
         const float y = origin.y + row * (float(i) + 1.5f);
         std::visit(
             [&](const auto& track) {
@@ -173,15 +338,14 @@ void AnimationEditor::Timeline() {
                 for (const auto& key : track.GetKeys()) {
                     const float x = position(key.Time);
                     const bool near_key = hovered && std::abs(x - mouse.x) <= 6;
-                    if (near_key && ImGui::IsItemClicked())
-                        Scrub(key.Time);
+                    const bool selected = i == selected_ && key.Time == player_.GetTime();
                     if (near_key)
                         ImGui::SetTooltip("%.6g s", key.Time);
                     draw->AddQuadFilled({x, y - 6}, {x + 6, y}, {x, y + 6}, {x - 6, y},
-                                        near_key ? gold : mint);
+                                        near_key || selected ? gold : mint);
                 }
             },
-            clip_.Tracks[i]);
+            clip_->Tracks[i]);
     }
     const float cursor = position(player_.GetTime());
     draw->AddLine({cursor, origin.y + row - 6}, {cursor, origin.y + height}, gold, 2);

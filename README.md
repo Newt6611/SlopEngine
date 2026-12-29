@@ -259,10 +259,16 @@ Open the six-track jump example in the editor from the repository root.
 ./build/editor/editor examples/animation/jump.slop
 ```
 
-Play, pause, stop or loop the clip. Drag across the timeline to pause and
-scrub, or click a diamond to jump to a key. Select a track in Hierarchy or
-on the timeline to inspect its sampled values and curves. This preview
-works without a scene and does not modify keyframes.
+Play, pause, stop or loop the clip. Drag empty space to pause and scrub.
+Select a track to see its sampled values and curves in Inspector.
+
+- Click a diamond to edit its value. Drag it horizontally to retime it,
+  or enter a time in Seconds and press Enter. Keys cannot cross neighbors.
+- Mode and Easing control the segment from this key to the next one.
+- Between keys, **Add key here** inserts the current sampled value.
+  On a key, **Append key** extends the track by 0.1 seconds.
+- **Delete key** leaves at least one key per track. Use File > Save As
+  to keep the original clip intact.
 
 ## Animation clip files
 
