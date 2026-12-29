@@ -5,6 +5,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/slider.h"
 #include "engine/components/label.h"
 #include "engine/components/ui_image.h"
 #include "engine/renderer/canvas_2d.h"
@@ -30,6 +31,9 @@ void DrawControl(Canvas2D& canvas, const flecs::entity& entity, const Control& r
         }
     }
 
+    if (const auto* slider = entity.try_get<Slider>())
+        UIRenderSystem::DrawSlider(canvas, rect, *slider);
+
     if (!entity.has<Label>()) {
         return;
     }
@@ -48,6 +52,28 @@ void DrawControl(Canvas2D& canvas, const flecs::entity& entity, const Control& r
 }
 
 } // namespace
+
+void UIRenderSystem::DrawSlider(Canvas2D& canvas, const Control& rect, const Slider& slider) {
+    const float inset = std::max(0.f, slider.Inset);
+    const float width = rect.Size.x - 2 * inset;
+    if (width <= 0 || rect.Size.y <= 0)
+        return;
+    const float filled = width * slider.Fraction();
+    const auto center = rect.Position + glm::vec2(inset, rect.Size.y * .5f);
+    if (slider.TrackHeight > 0) {
+        const auto top = center - glm::vec2(0, slider.TrackHeight * .5f);
+        canvas.FillRect(top, {width, slider.TrackHeight}, slider.TrackColor);
+        if (filled > 0)
+            canvas.FillRect(top, {filled, slider.TrackHeight}, slider.FillColor);
+    }
+    if (slider.ThumbRadius > 0) {
+        const auto thumb = center + glm::vec2(filled, 0);
+        if (slider.BorderWidth > 0)
+            canvas.DrawCircle(thumb, slider.ThumbRadius + slider.BorderWidth, slider.BorderColor);
+        canvas.DrawCircle(thumb, slider.ThumbRadius,
+                          slider.Hovered || slider.Dragging ? slider.HoverColor : slider.FillColor);
+    }
+}
 
 void UIRenderSystem::Update(flecs::world& world) {
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {

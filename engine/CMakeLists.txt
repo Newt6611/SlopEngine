@@ -51,6 +51,7 @@ add_library(engine STATIC
     components/button_motion.h
     components/button_style.h
     components/control.h
+    components/slider.h
     components/draggable.h
     components/label.h
     components/localized_text.h

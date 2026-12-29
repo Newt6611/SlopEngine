@@ -5,6 +5,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/slider.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
@@ -679,6 +680,9 @@ void LateModuleImport() {
 
 class TestInput final : public Input {
 public:
+    glm::vec2 Pointer{};
+    float Wheel = 0;
+    bool Held = false;
     bool Press = false;
     bool Release = false;
     bool Forward = false;
@@ -694,7 +698,7 @@ public:
     bool GetKeyPressed(Key) const override { return false; }
     bool GetKeyReleased(Key) const override { return false; }
     bool GetMouseButtonDown(MouseButton button) const override {
-        return (Look && button == MouseButton::RIGHT) || (Press && button == MouseButton::LEFT);
+        return (Look && button == MouseButton::RIGHT) || ((Press || Held) && button == MouseButton::LEFT);
     }
     bool GetMouseButtonPressed(MouseButton button) const override {
         return Press && button == MouseButton::LEFT;
@@ -702,12 +706,61 @@ public:
     bool GetMouseButtonReleased(MouseButton button) const override {
         return Release && button == MouseButton::LEFT;
     }
-    glm::vec2 GetMousePosition() const override { return {}; }
+    glm::vec2 GetMousePosition() const override { return Pointer; }
+    glm::vec2 GetMouseWheelDelta() const override { return {0, Wheel}; }
     bool HasMouseFocus() const override { return true; }
     glm::vec2 GetMouseDelta() const override { return Delta; }
     bool IsMouseCaptured() const override { return Captured; }
     void SetMouseCapture(bool captured) override { Captured = captured; }
 };
+
+void SliderInput() {
+    Canvas2D canvas({120, 40});
+    canvas.Begin({120, 40});
+    TestInput input;
+    flecs::world world;
+    world.emplace<UIResources>(canvas, &input);
+    world.import<UIModule>();
+    auto entity = world.entity().set<Control>({.OffsetMin = {5, 10}, .OffsetMax = {-5, -10}})
+                      .set<Slider>({.Max = 100, .Step = 1, .WheelStep = 5});
+    const auto& slider = entity.get<Slider>();
+    input.Pointer = {60.4f, 20};
+    input.Press = true;
+    RunFrame(world, 0);
+    CHECK(slider.Hovered && slider.Dragging && slider.Value == 50);
+    CHECK(slider.Changed && !slider.Committed);
+    CHECK(canvas.GetScene().SpriteItems.size() == 4);
+
+    input.Press = false;
+    input.Held = true;
+    input.Pointer = {119, 36};
+    RunFrame(world, 0);
+    CHECK(!slider.Hovered && slider.Dragging && slider.Value == 100);
+    input.Held = false;
+    input.Release = true;
+    RunFrame(world, 0);
+    CHECK(!slider.Dragging && !slider.Changed && slider.Committed);
+
+    input.Release = false;
+    input.Pointer = {60, 20};
+    input.Wheel = -1;
+    RunFrame(world, 0);
+    CHECK(slider.Value == 95 && slider.Changed && slider.Committed);
+    input.Wheel = 0;
+    input.Press = true;
+    input.Pointer = {6, 20};
+    RunFrame(world, 0);
+    CHECK(slider.Value == 0 && slider.Dragging);
+    world.get_mut<UIInputSystem>().SetModalRoot(world.entity());
+    input.Press = false;
+    input.Release = true;
+    RunFrame(world, 0);
+    CHECK(!slider.Committed && !slider.Dragging && !slider.Hovered);
+    input.Release = false;
+    input.Wheel = 1;
+    RunFrame(world, 0);
+    CHECK(slider.Value == 0 && !slider.Changed);
+}
 
 void ModalInput() {
     Canvas2D canvas({100, 100});
@@ -949,6 +1002,7 @@ int main() {
     SceneStackLayout();
     ButtonRendering();
     CanvasButtons();
+    SliderInput();
     ModalInput();
     RectangleRendering();
     CircleRendering();

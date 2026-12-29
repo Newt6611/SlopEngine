@@ -5,6 +5,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/slider.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/renderer/canvas_2d.h"
@@ -43,6 +44,8 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     auto* line = e.try_get<Line2D>();
     auto* circle = e.try_get<Circle2D>();
     auto* rect = e.try_get<Rectangle2D>();
+    if (e.has<Slider>() && e.has<Control>())
+        return glm::all(glm::lessThanEqual(glm::abs(delta) * unit, e.get<Control>().Size * .5f));
     if (!sprite && !nodes && !line && !circle && !rect)
         return false;
     glm::mat2 basis(e.get<Transform>().WorldMatrix);
@@ -129,11 +132,11 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         for (auto e : entities_) {
             const auto* control = e.try_get<Control>();
             const auto* rect = e.try_get<Rectangle2D>();
-            if (!control || !rect || rect->Size.x <= 0 || rect->Size.y <= 0)
+            if (!control || (!e.has<Slider>() && (!rect || rect->Size.x <= 0 || rect->Size.y <= 0)))
                 continue;
             const Vec midpoint = control->Position + control->Size * .5f;
             const Vec position = camera_center + (midpoint / unit - frame * .5f) * flip;
-            const Vec scale = control->Size / (rect->Size * unit);
+            const Vec scale = e.has<Slider>() ? Vec(1) : control->Size / (rect->Size * unit);
             // Only the derived matrix changes. Saving preserves the authored transform.
             e.get_mut<Transform>().WorldMatrix = glm::scale(
                 glm::translate(glm::mat4(1), glm::vec3(position, 0)), glm::vec3(scale, 1));
@@ -205,7 +208,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 }
             }
             dragging_ = selected_;
-            if (dragging_ && dragging_.has<Control>() && dragging_.has<Rectangle2D>())
+            if (dragging_ && dragging_.has<Control>() && (dragging_.has<Rectangle2D>() || dragging_.has<Slider>()))
                 dragging_ = {};
             if (dragging_)
                 grab_ = world - Position(dragging_);
@@ -265,6 +268,14 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         if (!IsSceneVisible(e))
             continue;
         auto model = view * e.get<Transform>().WorldMatrix;
+        if (e.has<Slider>() && e.has<Control>()) {
+            auto rect = e.get<Control>();
+            rect.Position = -rect.Size * .5f;
+            const auto first = canvas.GetScene().SpriteItems.size();
+            UIRenderSystem::DrawSlider(canvas, rect, e.get<Slider>());
+            canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
+            continue;
+        }
         if (auto it = instances_.find(e.id());
             it != instances_.end() && UsesPrefabLayers(&it->second.Nodes)) {
             auto& instance = it->second;

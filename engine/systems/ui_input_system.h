@@ -30,6 +30,8 @@ private:
     flecs::entity modal_root_;
     std::optional<flecs::entity> pressed_;
     bool button_source_ = false;
+    bool slider_source_ = false;
+    float slider_start_ = 0;
     bool drag_source_ = false;
     DragEvent event_{};
 };

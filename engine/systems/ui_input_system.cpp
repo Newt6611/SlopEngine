@@ -2,6 +2,7 @@
 
 #include "engine/assets/scene.h"
 #include "engine/components/button.h"
+#include "engine/components/slider.h"
 #include "engine/input/input.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/systems/ui_traversal.h"
@@ -25,8 +26,8 @@ bool InModal(flecs::entity entity, flecs::entity root) {
 std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point, flecs::entity root) {
     std::optional<flecs::entity> hit;
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
-        if ((!entity.has<Button>() && !entity.has<Draggable>()) || !IsSceneVisible(entity) ||
-            !InModal(entity, root)) {
+        if ((!entity.has<Button>() && !entity.has<Draggable>() && !entity.has<Slider>()) ||
+            !IsSceneVisible(entity) || !InModal(entity, root)) {
             return;
         }
         const auto local = point - rect.Position;
@@ -38,6 +39,8 @@ std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point, flecs
     if (hit && hit->has<Button>() && hit->get<Button>().Disabled) {
         return std::nullopt;
     }
+    if (hit && hit->has<Slider>() && hit->get<Slider>().Disabled)
+        return std::nullopt;
     return hit;
 }
 
@@ -52,6 +55,8 @@ bool UIInputSystem::HasActivePress() const {
                            pressed_->get<Button>().Disabled)) {
         return false;
     }
+    if (slider_source_ && (!pressed_->has<Slider>() || pressed_->get<Slider>().Disabled))
+        return false;
     return !drag_source_ || (pressed_->has<Draggable>() && pressed_->get<Draggable>().tracking_);
 }
 
@@ -80,6 +85,10 @@ void UIInputSystem::Update(flecs::world& world) {
         button.Hovered = button.Down = button.Pressed = button.Released = button.Clicked = false;
     });
 
+    world.query_builder<Slider>().each([](Slider& slider) {
+        slider.Hovered = slider.Dragging = slider.Changed = slider.Committed = false;
+    });
+
     if (!input_.HasMouseFocus() || input_.IsMouseCaptured()) {
         CancelPress();
         return;
@@ -97,8 +106,21 @@ void UIInputSystem::Update(flecs::world& world) {
         CancelPress();
         return;
     }
+    if (hovered && hovered->has<Slider>()) {
+        auto& slider = hovered->get_mut<Slider>();
+        slider.Hovered = true;
+        const float wheel = input_.GetMouseWheelDelta().y;
+        if (!pressed_ && !down && !released && wheel != 0 && slider.WheelStep > 0) {
+            const float before = slider.Value;
+            slider.SetValue(before + std::copysign(slider.WheelStep, wheel));
+            slider.Changed = slider.Committed = slider.Value != before;
+        }
+    }
     if (!pressed_ && hovered && input_.GetMouseButtonPressed(MouseButton::LEFT)) {
         pressed_ = hovered;
+        slider_source_ = pressed_->has<Slider>();
+        if (slider_source_)
+            slider_start_ = pressed_->get<Slider>().Value;
         button_source_ = pressed_->has<Button>();
         if (button_source_) {
             pressed_->get_mut<Button>().Pressed = true;
@@ -118,6 +140,21 @@ void UIInputSystem::Update(flecs::world& world) {
         auto& button = target.get_mut<Button>();
         button.Down = down && !released;
         button.Released = released;
+    }
+
+    if (slider_source_) {
+        auto& slider = target.get_mut<Slider>();
+        const auto& rect = target.get<Control>();
+        const float inset = std::max(0.f, slider.Inset);
+        const float width = rect.Size.x - 2 * inset;
+        if (point && width > 0) {
+            const float before = slider.Value;
+            const float fraction = (point->x - rect.Position.x - inset) / width;
+            slider.SetValue(slider.Min + fraction * (slider.Max - slider.Min));
+            slider.Changed = slider.Value != before;
+        }
+        slider.Dragging = !released;
+        slider.Committed = released && slider.Value != slider_start_;
     }
 
     if (drag_source_ && UpdateDrag(target, *point, released)) {

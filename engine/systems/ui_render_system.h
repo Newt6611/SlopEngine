@@ -13,12 +13,15 @@
 namespace slop {
 
 class Canvas2D;
+struct Slider;
+struct Control;
 
 class UIRenderSystem final {
 public:
     explicit UIRenderSystem(Canvas2D& canvas) : canvas_(canvas) {}
 
     void Update(flecs::world& world);
+    static void DrawSlider(Canvas2D& canvas, const Control& rect, const Slider& slider);
 
     // Offset2D child rectangles are painted behind their parent in local space.
     void DrawPanel(flecs::entity entity, const Rectangle2D& panel, const glm::mat4& model) const;

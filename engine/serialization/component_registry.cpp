@@ -3,6 +3,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/slider.h"
 #include "engine/components/draggable.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/light.h"
@@ -111,6 +112,22 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&Control::OffsetMin, "OffsetMin")
         .member(&Control::OffsetMax, "OffsetMax")
         .member(&Control::MarginBefore, "MarginBefore")
+        .add<SceneData>();
+    world.component<Slider>()
+        .member(&Slider::Min, "Min")
+        .member(&Slider::Max, "Max")
+        .member(&Slider::Value, "Value")
+        .member(&Slider::Step, "Step")
+        .member(&Slider::WheelStep, "WheelStep")
+        .member(&Slider::Inset, "Inset")
+        .member(&Slider::TrackHeight, "TrackHeight")
+        .member(&Slider::ThumbRadius, "ThumbRadius")
+        .member(&Slider::BorderWidth, "BorderWidth")
+        .member(&Slider::TrackColor, "TrackColor")
+        .member(&Slider::FillColor, "FillColor")
+        .member(&Slider::BorderColor, "BorderColor")
+        .member(&Slider::HoverColor, "HoverColor")
+        .member(&Slider::Disabled, "Disabled")
         .add<SceneData>();
     world.component<ButtonMotion>()
         .member(&ButtonMotion::HoverY, "HoverY")

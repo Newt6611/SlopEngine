@@ -1,6 +1,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/slider.h"
 #include "engine/components/light.h"
 #include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
@@ -286,6 +287,7 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
+                 {"Slider", {{"Max", 100.f}, {"Value", 65.f}, {"WheelStep", 5.f}}},
                  {"ButtonMotion", {{"HoverY", .1f}, {"PressedSpeed", 2.f}}},
                  {"ButtonStyle", {{"UseHoverTextColor", true}, {"HoverTextColor", glm::vec4(.8f)},
                                   {"HoverColor", glm::vec4(.43f)},
@@ -304,9 +306,11 @@ void ReflectedScene(const std::filesystem::path& path) {
     SceneDefinition scene{"Registry", {{"one", "Entity", "", {}}}};
     auto& components = scene.Entities.front().Components;
     entity.get_mut<ButtonMotion>().CurrentY = .04f;
+    entity.get_mut<Slider>().Dragging = true;
     components = CaptureSceneComponents(entity);
     Check(!components.at("ButtonMotion").contains("CurrentY"), "Exclude animated button offset");
     Check(components.size() == ComponentRegistry().size() &&
+              !components.at("Slider").contains("Dragging") &&
               !components.at("Button").contains("Clicked") &&
               !components.at("Control").contains("Position"),
           "Exclude transient ECS fields");
@@ -319,6 +323,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(restored, loaded.Entities.front().Components);
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
               restored.get<Text2D>().WrapWidth == 4.65f &&
+              restored.get<Slider>().Value == 65 && restored.get<Slider>().WheelStep == 5 &&
+              !restored.get<Slider>().Dragging &&
               restored.get<ButtonMotion>().HoverY == .1f &&
               restored.get<ButtonMotion>().CurrentY == 0 &&
               restored.get<ButtonStyle>().UseHoverTextColor &&
