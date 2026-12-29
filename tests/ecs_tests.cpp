@@ -21,6 +21,7 @@
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/systems/ui_layout_system.h"
+#include "engine/systems/ui_render_system.h"
 
 #include <cmath>
 #include <cstdio>
@@ -219,6 +220,48 @@ void ButtonRendering() {
     entity.get_mut<Button>().Hovered = false;
     RunFrame(world, 1);
     CHECK(scene.SpriteItems[1].ModelToWorld[3].y == 0);
+}
+
+void CanvasButtons() {
+    Canvas2D canvas({100, 80});
+    canvas.Begin({100, 80});
+    flecs::world world;
+    world.emplace<UIResources>(canvas);
+    world.import<UIModule>();
+    Sprite icon;
+    auto entity =
+        world.entity()
+            .set<Control>({.AnchorMax = {0, 0}, .OffsetMin = {10, 20}, .OffsetMax = {90, 40}})
+            .add<Button>()
+            .set<Rectangle2D>({.Size = {4, 1}})
+            .add<RectangleShadow>()
+            .set<ButtonStyle>({.HoverTextColor = glm::vec4(.6f)})
+            .set<ButtonMotion>({.HoverY = .1f})
+            .set<ButtonIcon>({&icon, {12, 0}, {8, 8}})
+            .set<Text2D>({.Text = "Play", .FontPath = "menu.ttf"});
+    entity.get_mut<Button>().Hovered = true;
+    RunFrame(world, .2f);
+    const auto& items = canvas.GetScene().SpriteItems;
+    CHECK(items.empty());
+    int resolved = 0;
+    auto resolve = [&](const Text2D& text, float size) {
+        ++resolved;
+        CHECK(size == 5 && text.Color == glm::vec4(.6f));
+        return Label{};
+    };
+    const flecs::entity buttons[]{entity};
+    const auto& renderer = world.get<UIRenderSystem>();
+    renderer.DrawButtons(buttons, 20, resolve);
+    CHECK(resolved == 1 && items.size() == 3);
+    CHECK(items[0].ModelToWorld[3].y == -29);
+    CHECK(items[1].ModelToWorld[3] == glm::vec4(50, -28, 0, 1));
+    CHECK(items[1].Color == entity.get<ButtonStyle>().HoverColor);
+    CHECK(items[2].ModelToWorld[3] == glm::vec4(22, -28, 0, 1));
+    CHECK(entity.get<Control>().Position == glm::vec2(10, 20));
+    CHECK(entity.get<Text2D>().Color == glm::vec4(1));
+    entity.get_mut<Control>().Size = {};
+    renderer.DrawButtons(buttons, 20, resolve);
+    CHECK(resolved == 1 && items.size() == 3);
 }
 
 void RectangleRendering() {
@@ -858,6 +901,7 @@ int main() {
     AnimationPlayback();
     SceneStackLayout();
     ButtonRendering();
+    CanvasButtons();
     RectangleRendering();
     CircleRendering();
     LineRendering();

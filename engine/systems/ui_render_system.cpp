@@ -1,10 +1,15 @@
 #include "engine/systems/ui_render_system.h"
 
+#include "engine/assets/font.h"
+#include "engine/components/button_motion.h"
+#include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/label.h"
 #include "engine/components/ui_image.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/systems/ui_traversal.h"
+
+#include <cmath>
 
 namespace slop {
 
@@ -46,6 +51,56 @@ void UIRenderSystem::Update(flecs::world& world) {
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
         DrawControl(canvas_, entity, rect);
     });
+}
+
+void UIRenderSystem::DrawText(const Text2D& text, glm::vec2 anchor, float pixels_per_unit,
+                              const ResolveLabel& resolve) const {
+    if (text.Size <= 0 || text.FontPath.empty())
+        return;
+    auto label = resolve(text, text.Size * pixels_per_unit);
+    if (!label.Font || label.Text.empty() || label.Scale <= 0)
+        return;
+    auto position = anchor + text.Offset * glm::vec2(pixels_per_unit, -pixels_per_unit);
+    if (text.Centered)
+        position -= label.Font->MeasureText(label.Text, label.Scale) * .5f;
+    position = glm::roundEven(position / label.Scale) * label.Scale;
+    canvas_.DrawText(*label.Font, label.Text, position, label.Color, label.Scale);
+}
+
+void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float pixels_per_unit,
+                                 const ResolveLabel& resolve) const {
+    for (auto entity : buttons) {
+        const auto& bounds = entity.get<Control>();
+        const auto& button = entity.get<Button>();
+        const auto& style = entity.get<ButtonStyle>();
+        const auto panel = style.Resolve(entity.get<Rectangle2D>(), button);
+        if (bounds.Size.x <= 0 || bounds.Size.y <= 0 || panel.Size.x <= 0 || panel.Size.y <= 0)
+            continue;
+
+        glm::mat4 model{1};
+        model[0].x = bounds.Size.x / panel.Size.x;
+        model[1].y = bounds.Size.y / panel.Size.y;
+        auto center = bounds.Position + bounds.Size * .5f;
+        // Move the visual only. The hit area stays fixed while the pointer hovers.
+        if (auto* motion = entity.try_get<ButtonMotion>())
+            center.y -= std::round(motion->CurrentY * model[1].y);
+        model[3] = glm::vec4(center.x, -center.y, 0, 1);
+        canvas_.DrawRectangle(panel, model, entity.try_get<RectangleShadow>());
+
+        if (auto* icon = entity.try_get<ButtonIcon>(); icon && icon->Image) {
+            const auto origin = glm::vec2(bounds.Position.x, center.y) + icon->Offset;
+            canvas_.DrawSprite(*icon->Image, origin - icon->Size * .5f, icon->Size, glm::vec4(1));
+        }
+        if (auto* text = entity.try_get<Text2D>()) {
+            if (button.Hovered && !button.Disabled && style.HoverTextColor) {
+                auto highlighted = *text;
+                highlighted.Color = *style.HoverTextColor;
+                DrawText(highlighted, center, pixels_per_unit, resolve);
+            } else {
+                DrawText(*text, center, pixels_per_unit, resolve);
+            }
+        }
+    }
 }
 
 } // namespace slop
