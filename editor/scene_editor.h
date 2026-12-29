@@ -5,6 +5,7 @@
 #include "engine/assets/sprite.h"
 #include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
+#include "prefab_editor.h"
 #include <flecs.h>
 #include <imgui.h>
 #include <map>
@@ -15,8 +16,9 @@ bool EditField(const std::string& name, slop::SceneValue& value);
 
 class SceneEditor final : public Document {
 public:
-    explicit SceneEditor(const slop::SceneDefinition& scene, slop::EditorConfig config = {});
-    slop::SceneRegistry ProjectTypes() { return slop::ReflectSceneComponents(world_); }
+    explicit SceneEditor(const slop::SceneDefinition& scene, slop::EditorConfig config = {},
+                         std::filesystem::path assets = {});
+    const slop::SceneRegistry& ProjectTypes() const { return project_types_; }
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;
@@ -26,12 +28,25 @@ public:
 
 private:
     flecs::world world_;
-    slop::SceneRegistry scene_types_;
+    slop::SceneRegistry scene_types_, project_types_;
+    struct Instance {
+        slop::PrefabNodes Nodes;
+        PrefabVisual Visual;
+    };
+    std::filesystem::path assets_;
+    struct Template {
+        flecs::entity Entity;
+        bool Loaded = false;
+    };
+    std::map<std::string, Template> prefabs_;
+    std::map<flecs::entity_t, Instance> instances_;
+    std::size_t part_ = 0;
+    flecs::entity AddInstance(const slop::PrefabOverrides& changes);
     std::map<std::string, flecs::entity> reflected_types_;
     ImGuiTextFilter component_filter_;
     std::vector<flecs::entity> entities_;
     flecs::entity selected_;
-    std::string name_, linkError_;
+    std::string name_, linkError_, prefab_error_;
     int next_id_ = 1;
     double playback_ = 0;
     float zoom_ = 54;
@@ -45,6 +60,6 @@ private:
     std::unordered_map<std::string, const slop::Sprite*> textures_;
     void View2D(slop::RenderContext&, slop::CommandBuffer&);
     void View3D();
-    void Tree(flecs::entity entity);
+    void Tree(flecs::entity entity, flecs::entity root = {});
 };
 } // namespace editor

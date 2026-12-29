@@ -449,6 +449,50 @@ void PrefabFile(const std::filesystem::path& path) {
     std::filesystem::remove(path);
 }
 
+void SceneInstances(const std::filesystem::path& path) {
+    using namespace sample_game;
+    flecs::world world;
+    RegisterPrefabComponents(world);
+    world.component<Stats>().member(&Stats::HitPoints, "HitPoints").add<SceneData>();
+    world.component<PrefabSource>().add(flecs::OnInstantiate, flecs::DontInherit);
+    auto types = ReflectSceneComponents(world);
+    auto prefab =
+        world.prefab("Knight").set<PrefabSource>({"Knight", "knight.slop"}).set<Stats>({23});
+    auto body = world.prefab().child_of(prefab).set_name("Body");
+    body.set<Sprite2D>({"knight.png", {26, 26}});
+    world.prefab().child_of(body).set_name("Effects").set<SpriteEffect2D>(
+        {"land.slop", "dust.slop"});
+    auto one = InstantiatePrefab(prefab, {"Knight", {}}, types);
+    auto two = InstantiatePrefab(prefab, {"Knight", {}}, types);
+    Check(one.size() == 3 && one.front().Entity.has(flecs::IsA, prefab), "Flecs prefab hierarchy");
+    one.front().Entity.get_mut<Stats>().HitPoints = 11;
+    one.back().Entity.get_mut<SpriteEffect2D>().ParticlePath.clear();
+    Check(two.front().Entity.get<Stats>().HitPoints == 23 &&
+              two.back().Entity.get<SpriteEffect2D>().ParticlePath == "dust.slop",
+          "Independent instances");
+    SceneDefinition scene{"Board", {{"a", "Knight A", "", {}}, {"b", "Knight B", "a", {}}}};
+    scene.Entities[0].Prefab = CapturePrefabOverrides(one, types);
+    scene.Entities[1].Prefab = CapturePrefabOverrides(two, types);
+    scene.Entities[1].Local.Position.x = 3;
+    SaveScene(path, scene, types);
+    const auto loaded = std::get<SceneDefinition>(LoadSlopFile(path, nullptr, &types));
+    auto& a = *loaded.Entities[0].Prefab;
+    auto& b = *loaded.Entities[1].Prefab;
+    Check(a.Name == "Knight" && a.Components.size() == 1 && a.Children.size() == 1 &&
+              b.Components.empty() && b.Children.empty() && loaded.Entities[1].Parent == "a" &&
+              loaded.Entities[1].Local.Position.x == 3,
+          "Keep only per-instance differences");
+    prefab.get_mut<Stats>().HitPoints = 30;
+    auto first = InstantiatePrefab(prefab, a, types);
+    auto second = InstantiatePrefab(prefab, b, types);
+    Check(first.front().Entity.get<Stats>().HitPoints == 11 &&
+              first.back().Entity.get<SpriteEffect2D>().ParticlePath.empty() &&
+              second.front().Entity.get<Stats>().HitPoints == 30,
+          "New defaults preserve instance overrides");
+    ExpectFailure<std::runtime_error>([&] { InstantiatePrefab(prefab, {"Missing", {}}, types); });
+    std::filesystem::remove(path);
+}
+
 void SceneFile(const std::filesystem::path& path) {
     SceneDefinition scene{"Test scene", {{"child", "Child", "root", {}}, {"root", "Root", "", {}}}};
     auto& effect = scene.Entities[0].Emitter.emplace().Particle;
@@ -533,6 +577,7 @@ int main() {
     ReflectedScene(dir / "scene.slop");
     GameComponents(dir / "scene.slop");
     PrefabFile(dir / "unit.slop");
+    SceneInstances(dir / "instances.slop");
     std::filesystem::remove(dir / "scene.slop");
     std::filesystem::remove(dir / "strings.json");
     std::filesystem::remove(dir / "firework.slop");

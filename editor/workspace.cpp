@@ -93,7 +93,7 @@ void Workspace::Add(std::unique_ptr<Document> doc, const fs::path& path) {
 
 void Workspace::New(bool scene) {
     if (scene)
-        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}, config_));
+        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}, config_, project_assets_));
     else
         Add(std::make_unique<ParticleEditor>(context_));
 }
@@ -161,7 +161,8 @@ void Workspace::Open(const fs::path& path, bool startup) {
             EditorConfig config{reinterpret_cast<RegisterComponentsFn>(symbol)};
             config.RegisterPrefabs = reinterpret_cast<RegisterComponentsFn>(
                 SDL_LoadFunction(module.get(), "RegisterPrefabs"));
-            auto scene = std::make_unique<SceneEditor>(SceneDefinition{project->Name, {}}, config);
+            auto scene = std::make_unique<SceneEditor>(SceneDefinition{project->Name, {}}, config,
+                                                       project->Assets);
             std::map<fs::path, std::string> paths;
             for (auto prefab : scene->Prefabs()) {
                 auto source = prefab.get<PrefabSource>();
@@ -185,7 +186,7 @@ void Workspace::Open(const fs::path& path, bool startup) {
             return;
         }
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
-            Add(std::make_unique<SceneEditor>(*scene, config_), file);
+            Add(std::make_unique<SceneEditor>(*scene, config_, project_assets_), file);
         } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));

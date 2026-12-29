@@ -83,7 +83,9 @@ bool EditField(const std::string& name, SceneValue& value) {
         value);
 }
 
-SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : name_(scene.Name) {
+SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config,
+                         std::filesystem::path assets)
+    : assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
     RegisterEditorTypes(world_);
@@ -102,6 +104,13 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : na
             .member(&Sprite2D::Color, "Color");
     }
 
+    project_types_ = ReflectSceneComponents(world_);
+    for (auto prefab : Prefabs()) {
+        const auto& source = prefab.get<PrefabSource>();
+        if (!prefabs_.emplace(source.Name, Template{prefab}).second)
+            throw std::runtime_error("Duplicate prefab: " + std::string(source.Name));
+    }
+
     // CoreModule reflects math types for use as fields inside other components.
     const auto core = world_.entity<CoreModule>();
     world_.each([this, core](flecs::entity type, const flecs::Component&, const flecs::Struct&) {
@@ -114,7 +123,7 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : na
     });
     std::unordered_map<std::string, flecs::entity> ids;
     for (const auto& node : scene.Entities) {
-        auto e = world_.entity();
+        auto e = node.Prefab ? AddInstance(*node.Prefab) : world_.entity();
         e.set<Identity>({node.Id, node.Name}).set<Transform>(node.Local);
         if (node.Emitter)
             e.set<ParticleEmitter2D>(*node.Emitter);
@@ -131,6 +140,21 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : na
             SetParent(ids.at(node.Id), ids.at(node.Parent));
 }
 
+flecs::entity SceneEditor::AddInstance(const PrefabOverrides& changes) {
+    auto it = prefabs_.find(changes.Name);
+    if (it == prefabs_.end())
+        throw std::runtime_error("Open the project that registers prefab " + changes.Name);
+    auto& prefab = it->second;
+    if (!prefab.Loaded && !assets_.empty()) {
+        LoadPrefabOverrides(prefab.Entity, assets_, project_types_);
+        prefab.Loaded = true;
+    }
+    auto nodes = InstantiatePrefab(prefab.Entity, changes, project_types_);
+    auto root = nodes.front().Entity;
+    instances_[root.id()].Nodes = std::move(nodes);
+    return root;
+}
+
 void SceneEditor::Save(const std::filesystem::path& path) const {
     SceneDefinition scene{name_, {}};
     for (auto e : entities_) {
@@ -138,6 +162,12 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
         const auto parent = e.parent();
         scene.Entities.push_back(
             {id.Id, id.Name, parent ? parent.get<Identity>().Id : "", e.get<Transform>()});
+        if (auto it = instances_.find(e.id()); it != instances_.end()) {
+            if (!it->second.Visual.Error.empty())
+                throw std::runtime_error(it->second.Visual.Error);
+            scene.Entities.back().Prefab = CapturePrefabOverrides(it->second.Nodes, project_types_);
+            continue;
+        }
         if (auto* emitter = e.try_get<ParticleEmitter2D>())
             scene.Entities.back().Emitter = *emitter;
         if (auto* sprite = e.try_get<Sprite2D>())
@@ -146,10 +176,12 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
             scene.Entities.back().Camera = *camera;
         scene.Entities.back().Components = CaptureSceneComponents(e, scene_types_);
     }
-    SaveScene(path, scene, scene_types_);
+    SaveScene(path, scene, project_types_);
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
+    for (auto& [id, instance] : instances_)
+        instance.Visual.Reload = true;
     for (auto e : entities_) {
         auto* emitter = e.try_get_mut<ParticleEmitter2D>();
         if (!emitter || emitter->AssetPath != path)
@@ -160,44 +192,86 @@ void SceneEditor::AssetSaved(const std::filesystem::path& path) {
     }
 }
 
-void SceneEditor::Tree(flecs::entity e) {
+void SceneEditor::Tree(flecs::entity e, flecs::entity root) {
     const auto children = GetChildren(e);
     auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
                  ImGuiTreeNodeFlags_DefaultOpen;
     if (children.empty())
         flags |= ImGuiTreeNodeFlags_Leaf;
-    if (selected_ == e)
+    std::size_t index = 0;
+    const auto* identity = e.try_get<Identity>();
+    if (identity)
+        root = e;
+    else {
+        auto instance = instances_.find(root.id());
+        if (instance == instances_.end())
+            return;
+        const auto& nodes = instance->second.Nodes;
+        auto node = std::ranges::find(nodes, e, &PrefabNode::Entity);
+        if (node == nodes.end())
+            return;
+        index = node - nodes.begin();
+    }
+    if (selected_ == root && part_ == index)
         flags |= ImGuiTreeNodeFlags_Selected;
-    const auto& id = e.get<Identity>();
-    bool open = ImGui::TreeNodeEx(id.Id.c_str(), flags, "%s",
-                                  id.Name.empty() ? "(unnamed)" : id.Name.c_str());
-    if (ImGui::IsItemClicked())
-        selected_ = e;
+    auto label = identity ? identity->Name : std::string(e.name().c_str());
+    ImGui::PushID(int(e.id()));
+    bool open = ImGui::TreeNodeEx("node", flags, "%s", label.empty() ? "(unnamed)" : label.c_str());
+    if (ImGui::IsItemClicked()) {
+        selected_ = root;
+        part_ = index;
+    }
     if (open) {
         for (auto child : children)
-            Tree(child);
+            Tree(child, root);
         ImGui::TreePop();
     }
+    ImGui::PopID();
 }
 
 void SceneEditor::Hierarchy() {
     bool add = ImGui::Button("+ Entity");
     ImGui::SameLine();
-    ImGui::BeginDisabled(!selected_);
+    ImGui::BeginDisabled(!selected_ || part_ != 0);
     bool child = ImGui::Button("+ Child");
     ImGui::EndDisabled();
-    if (add || child) {
+    std::string prefab;
+    if (!prefabs_.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("+ Prefab"))
+            ImGui::OpenPopup("Add prefab");
+        if (ImGui::BeginPopup("Add prefab")) {
+            for (const auto& [name, entity] : prefabs_)
+                if (ImGui::MenuItem(name.c_str()))
+                    prefab = name;
+            ImGui::EndPopup();
+        }
+    }
+    if (add || child || !prefab.empty()) {
         std::string id;
         do {
             id = "entity-" + std::to_string(next_id_++);
         } while (std::ranges::any_of(entities_,
                                      [&](flecs::entity e) { return e.get<Identity>().Id == id; }));
-        auto e = child ? AddChild(selected_) : world_.entity();
-        e.set<Identity>({id, "Entity " + std::to_string(next_id_ - 1)}).add<Transform>();
-        entities_.push_back(e);
-        selected_ = e;
-        Dirty = true;
+        try {
+            auto e = prefab.empty() ? (child ? AddChild(selected_) : world_.entity())
+                                    : AddInstance({prefab, {}});
+            e.set<Identity>(
+                 {id, (prefab.empty() ? "Entity" : prefab) + " " + std::to_string(next_id_ - 1)})
+                .add<Transform>();
+            if (!prefab.empty())
+                e.get_mut<Transform>().Position = glm::vec3(center_, 0);
+            entities_.push_back(e);
+            selected_ = e;
+            part_ = 0;
+            Dirty = true;
+            prefab_error_.clear();
+        } catch (const std::exception& error) {
+            prefab_error_ = error.what();
+        }
     }
+    if (!prefab_error_.empty())
+        ImGui::TextWrapped("%s", prefab_error_.c_str());
     ImGui::Separator();
     if (ImGui::Selectable(name_.empty() ? "(untitled)" : name_.c_str(), !selected_))
         selected_ = {};
@@ -239,32 +313,48 @@ void SceneEditor::Inspector() {
         return;
     }
     ImGui::PushID(int(selected_.id()));
-    auto& identity = selected_.get_mut<Identity>();
-    Dirty |= ImGui::InputText("Name", &identity.Name);
-    ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
-    auto& t = selected_.get_mut<Transform>();
-    auto angles = glm::degrees(glm::eulerAngles(t.Rotation));
-    bool changed;
-    if (view2d_) {
-        changed = ImGui::DragFloat2("Position", &t.Position.x, .02f);
-        float rotation = angles.z;
-        if (ImGui::DragFloat("Rotation", &rotation, .5f, 0, 0, "%.1f deg")) {
-            t.Rotation =
-                glm::angleAxis(glm::radians(rotation - angles.z), glm::vec3(0, 0, 1)) * t.Rotation;
-            changed = true;
+    if (part_ == 0) {
+        auto& identity = selected_.get_mut<Identity>();
+        Dirty |= ImGui::InputText("Name", &identity.Name);
+        ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
+        auto& t = selected_.get_mut<Transform>();
+        auto angles = glm::degrees(glm::eulerAngles(t.Rotation));
+        bool changed;
+        if (view2d_) {
+            changed = ImGui::DragFloat2("Position", &t.Position.x, .02f);
+            float rotation = angles.z;
+            if (ImGui::DragFloat("Rotation", &rotation, .5f, 0, 0, "%.1f deg")) {
+                t.Rotation = glm::angleAxis(glm::radians(rotation - angles.z), glm::vec3(0, 0, 1)) *
+                             t.Rotation;
+                changed = true;
+            }
+            changed |= ImGui::DragFloat2("Scale", &t.Scale.x, .01f);
+        } else {
+            changed = ImGui::DragFloat3("Position", &t.Position.x, .02f);
+            if (ImGui::DragFloat3("Rotation", &angles.x, .5f, 0, 0, "%.1f")) {
+                t.Rotation = glm::quat(glm::radians(angles));
+                changed = true;
+            }
+            changed |= ImGui::DragFloat3("Scale", &t.Scale.x, .01f);
         }
-        changed |= ImGui::DragFloat2("Scale", &t.Scale.x, .01f);
-    } else {
-        changed = ImGui::DragFloat3("Position", &t.Position.x, .02f);
-        if (ImGui::DragFloat3("Rotation", &angles.x, .5f, 0, 0, "%.1f")) {
-            t.Rotation = glm::quat(glm::radians(angles));
-            changed = true;
+        if (changed) {
+            selected_.modified<Transform>();
+            Dirty = true;
         }
-        changed |= ImGui::DragFloat3("Scale", &t.Scale.x, .01f);
     }
-    if (changed) {
-        selected_.modified<Transform>();
-        Dirty = true;
+    if (auto it = instances_.find(selected_.id()); it != instances_.end()) {
+        auto& instance = it->second;
+        const auto& source = selected_.target(flecs::IsA).get<PrefabSource>();
+        ImGui::SeparatorText("Prefab instance");
+        Dirty |= EditPrefabNode(source, instance.Nodes.at(part_), project_types_, assets_,
+                                instance.Visual.Reload);
+        if (!instance.Visual.Error.empty()) {
+            ImGui::TextWrapped("%s", instance.Visual.Error.c_str());
+            if (ImGui::Button("Retry"))
+                instance.Visual.Reload = true;
+        }
+        ImGui::PopID();
+        return;
     }
     auto component = [&]<typename T>(const char* label, auto edit) {
         if (!selected_.has<T>())

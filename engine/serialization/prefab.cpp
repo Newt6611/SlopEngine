@@ -8,7 +8,11 @@
 
 namespace slop {
 namespace {
-void Validate(flecs::entity prefab) {
+const PrefabSource& Source(flecs::entity root) {
+    return (root.has<PrefabSource>() ? root : root.target(flecs::IsA)).get<PrefabSource>();
+}
+
+void Validate(flecs::entity prefab, bool root) {
     const auto check_path = [](const std::filesystem::path& path) {
         if (path.has_root_path() || std::ranges::find(path, "..") != path.end())
             throw std::runtime_error("Expected a project-relative asset path: " + path.string());
@@ -24,9 +28,9 @@ void Validate(flecs::entity prefab) {
     if (auto* sprite = prefab.try_get<Sprite2D>();
         sprite && (sprite->Size.x <= 0 || sprite->Size.y <= 0))
         throw std::runtime_error("Sprite size must be positive");
-    if (!prefab.has<PrefabSource>())
+    if (!root)
         return;
-    const auto& source = prefab.get<PrefabSource>();
+    const auto& source = Source(prefab);
     if (source.Validate)
         if (const auto* error = source.Validate(prefab))
             throw std::runtime_error(std::string(source.Name) + ": " + error);
@@ -84,12 +88,12 @@ PrefabNodes CapturePrefabNodes(flecs::entity root, const SceneRegistry& types) {
     return nodes;
 }
 
-void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
-                          const SceneRegistry& types) {
-    const auto source = prefab.get<PrefabSource>();
+static void Apply(const PrefabNodes& nodes, const PrefabOverrides& changes,
+                  const SceneRegistry& types) {
+    const auto prefab = nodes.front().Entity;
+    const auto source = Source(prefab);
     if (changes.Name != source.Name)
         throw std::runtime_error("Unexpected prefab name: " + changes.Name);
-    const auto nodes = CapturePrefabNodes(prefab, types);
     const auto find = [&](std::string_view path) {
         auto node = std::ranges::find(nodes, path, &PrefabNode::Path);
         if (node == nodes.end() || path.empty())
@@ -119,7 +123,35 @@ void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
             apply(target, name, fields);
     }
     for (const auto& node : nodes)
-        Validate(node.Entity);
+        Validate(node.Entity, node.Path.empty());
+}
+
+void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
+                          const SceneRegistry& types) {
+    Apply(CapturePrefabNodes(prefab, types), changes, types);
+}
+
+PrefabNodes InstantiatePrefab(flecs::entity prefab, const PrefabOverrides& changes,
+                              const SceneRegistry& types) {
+    auto nodes = CapturePrefabNodes(prefab, types);
+    auto instance = prefab.world().entity().is_a(prefab);
+    try {
+        // Flecs creates the children. Match by path, independent of table order.
+        for (auto& node : nodes) {
+            node.Entity =
+                node.Path.empty()
+                    ? instance
+                    : prefab.world().entity(ecs_lookup_path_w_sep(
+                          prefab.world(), instance, node.Path.c_str(), "/", nullptr, false));
+            if (!node.Entity)
+                throw std::runtime_error("Missing instance child: " + node.Path);
+        }
+        Apply(nodes, changes, types);
+    } catch (...) {
+        instance.destruct();
+        throw;
+    }
+    return nodes;
 }
 
 void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
@@ -135,7 +167,7 @@ void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& asse
 }
 
 static ComponentOverrides Diff(const PrefabNode& node, const SceneRegistry& types) {
-    Validate(node.Entity);
+    Validate(node.Entity, node.Path.empty());
     const auto& defaults = node.Defaults;
     ComponentOverrides changes;
     auto current = CaptureSceneComponents(node.Entity, types);
@@ -156,7 +188,7 @@ static ComponentOverrides Diff(const PrefabNode& node, const SceneRegistry& type
     return changes;
 }
 PrefabOverrides CapturePrefabOverrides(const PrefabNodes& nodes, const SceneRegistry& types) {
-    PrefabOverrides result{nodes.at(0).Entity.get<PrefabSource>().Name, {}};
+    PrefabOverrides result{Source(nodes.at(0).Entity).Name, {}};
     for (const auto& node : nodes) {
         auto changes = Diff(node, types);
         if (node.Path.empty())

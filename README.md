@@ -270,6 +270,20 @@ At game startup, call `slop::RegisterPrefabComponents` before reflecting types,
 then call `slop::LoadPrefabOverrides` after registering the defaults
 and before creating instances. Restart the game to pick up saved changes.
 
+### Scene prefab instances
+
+Open a project and use **Hierarchy → + Prefab** to place an instance at
+the center of the 2D view. Drag it into position or edit its Transform.
+Select its root or a child to edit component values. **Reset** restores the
+value from the prefab loaded with this scene. Use **Restart FX** to preview
+the effects together.
+
+Each scene entity stores its transform and a `prefab` object with a registered
+name, component differences and optional child differences. When opening
+a scene, the editor applies C++ defaults, then the project's saved prefab,
+then the instance differences. Reopen the scene to pick up saved prefab
+changes. Scene edits never write back to the prefab.
+
 ### Editor shortcuts and layout
 
 Use File > Open, Save or Save As to enter a path. Relative paths use the

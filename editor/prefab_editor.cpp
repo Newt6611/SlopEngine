@@ -41,8 +41,8 @@ PrefabEditor::PrefabEditor(const PrefabOverrides& changes, EditorConfig config,
 }
 
 void PrefabEditor::Save(const std::filesystem::path& path) const {
-    if (!error_.empty())
-        throw std::runtime_error(error_);
+    if (!visual_.Error.empty())
+        throw std::runtime_error(visual_.Error);
     auto changes = CapturePrefabOverrides(nodes_, types_);
     if (!path.parent_path().empty())
         std::filesystem::create_directories(path.parent_path());
@@ -76,20 +76,27 @@ void PrefabEditor::Hierarchy() {
 }
 
 void PrefabEditor::Inspector() {
-    const auto source = prefab_.get<PrefabSource>();
-    const auto& node = nodes_[selected_];
+    Dirty |= EditPrefabNode(prefab_.get<PrefabSource>(), nodes_[selected_], types_, assets_,
+                            visual_.Reload);
+}
+
+bool EditPrefabNode(const PrefabSource& source, const PrefabNode& node, const SceneRegistry& types,
+                    const std::filesystem::path& assets, bool& reload) {
+    auto world = node.Entity.world();
+    bool dirty = false;
     auto entity = node.Entity;
-    ImGui::PushID(int(selected_));
-    ImGui::TextUnformatted(selected_ ? node.Path.c_str() : source.Name);
-    for (const auto& type : types_) {
-        auto id = type.Id(world_);
-        bool optional = !selected_ && (!source.Optional || source.Optional(world_.entity(id)));
+    ImGui::PushID(int(entity.id()));
+    ImGui::TextUnformatted(!node.Path.empty() ? node.Path.c_str() : source.Name);
+    for (const auto& type : types) {
+        auto id = type.Id(world);
+        bool optional =
+            node.Path.empty() && (!source.Optional || source.Optional(world.entity(id)));
         if (!entity.owns(id)) {
             if (optional && ImGui::Button(("+ " + type.Name).c_str())) {
                 entity.add(id);
                 if (node.Defaults.contains(type.Name))
                     type.Write(entity, node.Defaults.at(type.Name));
-                reload_ = Dirty = true;
+                reload = dirty = true;
             }
             continue;
         }
@@ -107,7 +114,7 @@ void PrefabEditor::Inspector() {
                 if (payload) {
                     *path = std::filesystem::absolute(static_cast<const char*>(payload->Data))
                                 .lexically_normal()
-                                .lexically_relative(assets_)
+                                .lexically_relative(assets)
                                 .generic_string();
                     changed = true;
                 }
@@ -115,8 +122,8 @@ void PrefabEditor::Inspector() {
             }
             if (changed) {
                 type.Write(entity, {{name, value}});
-                Dirty = true;
-                reload_ |= name.ends_with("Path");
+                dirty = true;
+                reload |= name.ends_with("Path");
             }
             if (node.Defaults.contains(type.Name)) {
                 const auto& original = node.Defaults.at(type.Name).at(name);
@@ -124,8 +131,8 @@ void PrefabEditor::Inspector() {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Reset")) {
                         type.Write(entity, {{name, original}});
-                        Dirty = true;
-                        reload_ |= name.ends_with("Path");
+                        dirty = true;
+                        reload |= name.ends_with("Path");
                     }
                 }
             }
@@ -133,31 +140,32 @@ void PrefabEditor::Inspector() {
         }
         if (optional && ImGui::SmallButton("Remove")) {
             entity.remove(id);
-            reload_ = Dirty = true;
+            reload = dirty = true;
         }
         ImGui::PopID();
     }
     ImGui::PopID();
+    return dirty;
 }
 
-void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
-    if (reload_) {
-        playing_ = false;
-        reload_ = false;
-        error_.clear();
+void PrefabVisual::Load(RenderContext& context, const PrefabNodes& nodes,
+                        const std::filesystem::path& assets) {
+    if (Reload) {
+        Reload = false;
+        Error.clear();
         layers_.clear();
-        duration_ = 0;
+        Duration = 0;
         try {
             const auto resolve = [&](const std::filesystem::path& path) {
-                const auto file = std::filesystem::weakly_canonical(assets_ / path);
-                auto relative = file.lexically_relative(std::filesystem::weakly_canonical(assets_));
+                const auto file = std::filesystem::weakly_canonical(assets / path);
+                auto relative = file.lexically_relative(std::filesystem::weakly_canonical(assets));
                 if (relative.empty() || *relative.begin() == ".." ||
                     !std::filesystem::is_regular_file(file))
                     throw std::runtime_error("Expected a file inside project assets: " +
                                              path.string());
                 return file;
             };
-            for (const auto& node : nodes_) {
+            for (const auto& node : nodes) {
                 auto entity = node.Entity;
                 if (auto* sprite = entity.try_get<Sprite2D>())
                     layers_[entity.id()].Image =
@@ -169,29 +177,113 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
                     layer.PixelsPerUnit = effect->PixelsPerUnit;
                     if (!effect->AnimationPath.empty()) {
                         layer.Clip.emplace(LoadAnimationClip(resolve(effect->AnimationPath)));
-                        duration_ = std::max(duration_, float(layer.Clip->Duration));
+                        Duration = std::max(Duration, float(layer.Clip->Duration));
                     }
                     if (!effect->ParticlePath.empty()) {
                         layer.Particles = LoadParticle2D(resolve(effect->ParticlePath));
-                        duration_ = std::max(duration_, layer.Particles->Duration);
+                        Duration = std::max(Duration, layer.Particles->Duration);
                     }
                 }
             }
-            context.Assets.UploadPending();
         } catch (const std::exception& e) {
-            error_ = e.what();
+            Error = e.what();
         }
     }
-    if (!error_.empty()) {
-        ImGui::TextWrapped("%s", error_.c_str());
+}
+
+namespace {
+glm::vec2 Offset(const PrefabNode& node, flecs::entity root) {
+    glm::vec2 result{};
+    for (auto e = node.Entity; e; e = e.parent()) {
+        if (auto* offset = e.try_get<Offset2D>())
+            result += offset->Position;
+        if (e == root)
+            break;
+    }
+    return result;
+}
+
+float HalfHeight(const PrefabNode& node, const Sprite2D& sprite) {
+    return (node.Defaults.contains("Sprite2D")
+                ? std::get<glm::vec2>(node.Defaults.at("Sprite2D").at("Size")).y
+                : sprite.Size.y) *
+           .5f;
+}
+} // namespace
+
+bool PrefabVisual::Hit(const PrefabNodes& nodes, glm::vec2 point) {
+    for (const auto& node : nodes) {
+        auto local = point - Offset(node, nodes.front().Entity);
+        if (auto* sprite = node.Entity.try_get<Sprite2D>()) {
+            local.y -= HalfHeight(node, *sprite) - sprite->Size.y * .5f;
+            if (sprite->Color.a > 0 &&
+                glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f)))
+                return true;
+        }
+    }
+    return false;
+}
+
+void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 origin,
+                        float time) const {
+    for (const auto& node : nodes) {
+        const auto entity = node.Entity;
+        auto center = origin + Offset(node, nodes.front().Entity);
+        if (auto* bar = entity.try_get<Bar2D>()) {
+            auto origin = center - bar->Size * .5f;
+            canvas.FillRect(origin - 1.f, bar->Size + 2.f, {.01f, .01f, .01f, 1});
+            canvas.FillRect(origin, bar->Size, bar->Color);
+        }
+        const auto* sprite = entity.try_get<Sprite2D>();
+        if (!sprite)
+            continue;
+        const auto& layer = layers_.at(entity.id());
+        const auto first = canvas.GetScene().SpriteItems.size();
+        const auto feet = center + glm::vec2{0, HalfHeight(node, *sprite)};
+        canvas.DrawSprite(*layer.Image, feet - sprite->Size * glm::vec2{.5f, 1.f}, sprite->Size,
+                          sprite->Color);
+        if (time < 0)
+            continue;
+        if (layer.Clip && time < layer.Clip->Duration) {
+            glm::vec2 scale{1};
+            float lift = 0;
+            for (const auto& track : layer.Clip->Tracks) {
+                if (auto* t = std::get_if<AnimationTrack<glm::vec3>>(&track);
+                    t && t->GetPath() == "Transform.Scale")
+                    scale = glm::vec2(t->Sample(time));
+                if (auto* t = std::get_if<AnimationTrack<float>>(&track);
+                    t && t->GetPath() == "Transform.Position.y")
+                    lift = t->Sample(time) * layer.PixelsPerUnit;
+            }
+            canvas.TransformSprites(first, feet, scale, 0, {0, -lift});
+        }
+        if (layer.Particles && time < layer.Particles->Duration) {
+            const auto& particles = *layer.Particles;
+            for (int i = 0; i < std::min(100000, particles.Count); ++i) {
+                const auto frame =
+                    ParticleSystem2D::Sample(particles, feet, i, time / particles.Duration);
+                canvas.DrawSprite(frame.Sprite, frame.Position, frame.Size, frame.Color);
+            }
+        }
+    }
+}
+
+void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
+    if (visual_.Reload) {
+        playing_ = false;
+        visual_.Load(context, nodes_, assets_);
+        context.Assets.UploadPending();
+    }
+    if (!visual_.Error.empty()) {
+        ImGui::TextWrapped("%s", visual_.Error.c_str());
         if (ImGui::Button("Retry"))
-            reload_ = true;
+            visual_.Reload = true;
         return;
     }
 
-    if (layers_.empty())
+    if (visual_.Empty())
         return;
-    if (duration_ > 0) {
+    if (visual_.Duration > 0) {
         if (ImGui::Button("Play effect")) {
             playing_ = true;
             time_ = 0;
@@ -222,58 +314,10 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
     }
     Canvas2D canvas({2 * extent * width / height, 2 * extent});
     canvas.Begin({int(width), int(height)});
-    for (const auto& node : nodes_) {
-        const auto entity = node.Entity;
-        auto center = canvas.GetLogicalSize() * .5f;
-        for (auto e = entity; e; e = e.parent()) {
-            if (auto* offset = e.try_get<Offset2D>())
-                center += offset->Position;
-            if (e == prefab_)
-                break;
-        }
-        if (auto* bar = entity.try_get<Bar2D>()) {
-            auto origin = center - bar->Size * .5f;
-            canvas.FillRect(origin - 1.f, bar->Size + 2.f, {.01f, .01f, .01f, 1});
-            canvas.FillRect(origin, bar->Size, bar->Color);
-        }
-        const auto* sprite = entity.try_get<Sprite2D>();
-        if (!sprite)
-            continue;
-        const auto& layer = layers_.at(entity.id());
-        const auto first = canvas.GetScene().SpriteItems.size();
-        const auto base = node.Defaults.contains("Sprite2D")
-                              ? std::get<glm::vec2>(node.Defaults.at("Sprite2D").at("Size"))
-                              : sprite->Size;
-        const auto feet = center + glm::vec2{0, base.y * .5f};
-        canvas.DrawSprite(*layer.Image, feet - sprite->Size * glm::vec2{.5f, 1.f}, sprite->Size,
-                          sprite->Color);
-        if (!playing_)
-            continue;
-        if (layer.Clip && time_ < layer.Clip->Duration) {
-            glm::vec2 scale{1};
-            float lift = 0;
-            for (const auto& track : layer.Clip->Tracks) {
-                if (auto* t = std::get_if<AnimationTrack<glm::vec3>>(&track);
-                    t && t->GetPath() == "Transform.Scale")
-                    scale = glm::vec2(t->Sample(time_));
-                if (auto* t = std::get_if<AnimationTrack<float>>(&track);
-                    t && t->GetPath() == "Transform.Position.y")
-                    lift = t->Sample(time_) * layer.PixelsPerUnit;
-            }
-            canvas.TransformSprites(first, feet, scale, 0, {0, -lift});
-        }
-        if (layer.Particles && time_ < layer.Particles->Duration) {
-            const auto& particles = *layer.Particles;
-            for (int i = 0; i < std::min(100000, particles.Count); ++i) {
-                const auto frame =
-                    ParticleSystem2D::Sample(particles, feet, i, time_ / particles.Duration);
-                canvas.DrawSprite(frame.Sprite, frame.Position, frame.Size, frame.Color);
-            }
-        }
-    }
+    visual_.Draw(canvas, nodes_, canvas.GetLogicalSize() * .5f, playing_ ? time_ : -1.f);
     if (playing_) {
         time_ += io.DeltaTime;
-        playing_ = time_ < duration_;
+        playing_ = time_ < visual_.Duration;
     }
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});

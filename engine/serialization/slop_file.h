@@ -23,6 +23,7 @@ struct SceneNode {
     std::optional<Sprite2D> Sprite{};
     std::optional<Camera2D> Camera{};
     SceneComponents Components{};
+    std::optional<PrefabOverrides> Prefab{};
 };
 
 struct SceneDefinition {

@@ -254,6 +254,10 @@ void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
             throw std::runtime_error("Invalid 2D size");
     };
     for (const auto& node : scene.Entities) {
+        if (node.Prefab && (node.Prefab->Name.empty() || node.Sprite || node.Camera ||
+                            node.Emitter || !node.Components.empty()))
+            throw std::runtime_error(
+                "Prefab instances require a name and store their overrides inside prefab");
         for (const auto& [name, values] : node.Components) {
             const auto& type = FindSceneComponent(name, types);
             for (const auto& [key, value] : values) {
@@ -316,6 +320,32 @@ void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
     }
 }
 
+PrefabOverrides ReadPrefab(simdjson::ondemand::object& root, const SceneRegistry& registry) {
+    PrefabOverrides changes{std::string(root["name"].get_string().value()), {}};
+    auto read_components = [&](simdjson::ondemand::object object, ComponentOverrides& components) {
+        for (auto item : object) {
+            const auto& component = FindSceneComponent(item.unescaped_key().value(), registry);
+            auto [it, inserted] = components.try_emplace(component.Name);
+            if (!inserted)
+                throw std::runtime_error("Duplicate component: " + component.Name);
+            if (!item.value().is_null().value())
+                it->second = ReadFields(component, item.value().get_object().value());
+        }
+    };
+    read_components(root["components"].get_object().value(), changes.Components);
+    auto children = root["children"];
+    if (children.error() != simdjson::NO_SUCH_FIELD) {
+        for (auto child : children.get_object()) {
+            auto [it, inserted] =
+                changes.Children.try_emplace(std::string(child.unescaped_key().value()));
+            if (!inserted)
+                throw std::runtime_error("Duplicate prefab child: " + it->first);
+            read_components(child.value().get_object().value(), it->second);
+        }
+    }
+    return changes;
+}
+
 SceneDefinition ReadScene(simdjson::ondemand::object& root,
                           const std::filesystem::path& directory, const SceneRegistry& types) {
     SceneDefinition scene;
@@ -325,6 +355,11 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
         auto object = item.get_object().value();
         node.Id = object["id"].get_string().value();
         node.Name = object["name"].get_string().value();
+        auto prefab = object["prefab"];
+        if (prefab.error() != simdjson::NO_SUCH_FIELD) {
+            auto data = prefab.get_object().value();
+            node.Prefab = ReadPrefab(data, types);
+        }
         auto parent = object["parent"];
         if (parent.error() != simdjson::NO_SUCH_FIELD)
             node.Parent = parent.get_string().value();
@@ -486,32 +521,7 @@ SlopFile ReadFile(const std::filesystem::path& path,
             throw std::runtime_error("Unsupported .slop version");
         const auto type = root["type"].get_string().value();
         if (type == "prefab") {
-            PrefabOverrides changes{std::string(root["name"].get_string().value()), {}};
-            const auto& registry = types ? *types : ComponentRegistry();
-            auto read_components = [&](simdjson::ondemand::object object,
-                                       ComponentOverrides& components) {
-                for (auto item : object) {
-                    const auto& component =
-                        FindSceneComponent(item.unescaped_key().value(), registry);
-                    auto [it, inserted] = components.try_emplace(component.Name);
-                    if (!inserted)
-                        throw std::runtime_error("Duplicate component: " + component.Name);
-                    if (!item.value().is_null().value())
-                        it->second = ReadFields(component, item.value().get_object().value());
-                }
-            };
-            read_components(root["components"].get_object().value(), changes.Components);
-            auto children = root["children"];
-            if (children.error() != simdjson::NO_SUCH_FIELD) {
-                for (auto child : children.get_object()) {
-                    auto [it, inserted] =
-                        changes.Children.try_emplace(std::string(child.unescaped_key().value()));
-                    if (!inserted)
-                        throw std::runtime_error("Duplicate prefab child: " + it->first);
-                    read_components(child.value().get_object().value(), it->second);
-                }
-            }
-            return changes;
+            return ReadPrefab(root, types ? *types : ComponentRegistry());
         }
         if (type == "project") {
             ProjectDefinition project;
@@ -611,9 +621,7 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
     WriteFile(path, out);
 }
 
-void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverrides& changes) {
-    Builder out;
-    out.append_raw(R"({"version":1,"type":"prefab",)");
+static void WritePrefab(Builder& out, const PrefabOverrides& changes) {
     out.append_key_value("name", changes.Name);
     auto write_components = [&](const ComponentOverrides& components) {
         out.append_raw(":{");
@@ -644,6 +652,12 @@ void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverride
         }
         out.append_raw("}");
     }
+}
+
+void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverrides& changes) {
+    Builder out;
+    out.append_raw(R"({"version":1,"type":"prefab",)");
+    WritePrefab(out, changes);
     out.append_raw("}\n");
     WriteFile(path, out);
 }
@@ -666,6 +680,11 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene, 
         if (!node.Parent.empty()) {
             out.append_comma();
             out.append_key_value("parent", node.Parent);
+        }
+        if (node.Prefab) {
+            out.append_raw(R"(,"prefab":{)");
+            WritePrefab(out, *node.Prefab);
+            out.append_raw("}");
         }
         const auto& t = node.Local;
         out.append_raw(R"(,"components":{"Transform":{"position":)");

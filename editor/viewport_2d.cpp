@@ -22,17 +22,20 @@ constexpr float unit = 40.f;
 ImVec2 Point(Vec v) { return {v.x, v.y}; }
 Vec Position(flecs::entity e) { return Vec(e.get<Transform>().WorldMatrix[3]); }
 
-bool Hit(flecs::entity e, Vec world, float pixels) {
+bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     Vec delta = world - Position(e);
     if (glm::length(delta) * pixels <= 9)
         return true;
     auto* sprite = e.try_get<Sprite2D>();
-    if (!sprite)
+    if (!sprite && !nodes)
         return false;
     glm::mat2 basis(e.get<Transform>().WorldMatrix);
     if (std::abs(glm::determinant(basis)) < 1e-8f)
         return false;
-    return glm::all(glm::lessThanEqual(glm::abs(glm::inverse(basis) * delta), sprite->Size * .5f));
+    auto local = glm::inverse(basis) * delta;
+    if (nodes)
+        return PrefabVisual::Hit(*nodes, local * flip * unit);
+    return glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f));
 }
 
 void Grid(Canvas2D& canvas, Vec origin, float pixels) {
@@ -108,11 +111,15 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         Vec world = center + offset / pixels;
         if (ImGui::IsItemClicked()) {
             selected_ = {};
-            for (auto i = entities_.rbegin(); i != entities_.rend(); ++i)
-                if (Hit(*i, world, pixels)) {
+            part_ = 0;
+            for (auto i = entities_.rbegin(); i != entities_.rend(); ++i) {
+                auto it = instances_.find(i->id());
+                const auto* nodes = it == instances_.end() ? nullptr : &it->second.Nodes;
+                if (Hit(*i, world, pixels, nodes)) {
                     selected_ = *i;
                     break;
                 }
+            }
             dragging_ = selected_;
             if (dragging_)
                 grab_ = world - Position(dragging_);
@@ -154,6 +161,16 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     bool limited = false;
     for (auto e : entities_) {
         auto model = view * e.get<Transform>().WorldMatrix;
+        if (auto it = instances_.find(e.id()); it != instances_.end()) {
+            auto& instance = it->second;
+            instance.Visual.Load(context, instance.Nodes, assets_);
+            if (instance.Visual.Error.empty()) {
+                const auto first = canvas.GetScene().SpriteItems.size();
+                instance.Visual.Draw(canvas, instance.Nodes, {}, float(playback_));
+                canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
+            }
+            continue;
+        }
         if (auto* sprite = e.try_get<Sprite2D>()) {
             const Sprite* image = nullptr;
             if (!sprite->TexturePath.empty()) {
