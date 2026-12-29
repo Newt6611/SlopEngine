@@ -51,13 +51,22 @@ bool CheckSceneLoad(slop::Device& device) {
                             }));
     slop::SaveParticle2D(root / "effects/dust.slop", {.Name = "Dust", .Count = 12});
     std::ofstream(root / "effects/notes.txt") << "Ignored";
+    // A 1x1 PNG. The image is removed before the pending GPU upload.
+    constexpr char pixel[] =
+        "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\x08\x04\0\0\0\xb5\x1c\x0c\x02"
+        "\0\0\0\x0bIDAT\x78\xda\x63\x64\xf8\x0f\0\x01\x05\x01\x01\x27\x18\xe3\x66"
+        "\0\0\0\0IEND\xae\x42\x60\x82";
+    for (auto directory : {"ui", "pieces"}) {
+        fs::create_directory(root / directory);
+        std::ofstream(root / directory / "icon.png", std::ios::binary).write(pixel, sizeof(pixel) - 1);
+    }
     std::ofstream(root / "game.slop")
         << R"({"version":1,"type":"project","name":"Example","data":{"assets":".",)"
-           R"("animations":"clips","particles":"effects",)"
+           R"("animations":"clips","particles":"effects","textures":["ui","pieces"],"audio":"sounds",)"
            R"("module":"game","scenes":{"start":"scenes/example.slop"},"startup_scene":"start"}})";
     auto project = slop::LoadProject(root / "game.slop");
     slop::AssetManager assets(device, project, false);
-    if (!fs::equivalent(assets.GetBasePath(), root))
+    if (!fs::equivalent(assets.GetBasePath(), root) || project.AudioDirectory != "sounds")
         return false;
     // A getter must not load a file even if it exists on disk.
     try {
@@ -67,6 +76,11 @@ bool CheckSceneLoad(slop::Device& device) {
     }
     assets.Preload(project);
     fs::remove_all(root);
+    assets.UploadPending();
+    const auto& sprite = assets.GetSprite("ui/./icon.png");
+    if (sprite.Texture != &assets.GetTexture("ui/icon.png") ||
+        sprite.Texture == assets.GetSprite("pieces/icon.png").Texture || sprite.PixelSize != glm::vec2(1))
+        return false;
     if (assets.GetParticle("effects/./dust.slop").Count != 12 ||
         assets.GetAnimationClip("clips/pieces/jump.slop").Duration != 1)
         return false;

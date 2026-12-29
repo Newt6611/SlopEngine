@@ -43,6 +43,10 @@ public:
     // Getters only access memory and throw if an asset was not preloaded.
     [[nodiscard]] const ParticleDefinition2D& GetParticle(const std::filesystem::path& path) const;
     [[nodiscard]] const AnimationClip& GetAnimationClip(const std::filesystem::path& path) const;
+    [[nodiscard]] const Texture& GetTexture(const std::filesystem::path& path,
+                                            TextureOptions options = {}) const;
+    [[nodiscard]] const Sprite& GetSprite(const std::filesystem::path& path,
+                                          TextureOptions options = {}) const;
     [[nodiscard]] const SceneDefinition& GetScene(const std::string& name) const;
 
     // Pass the project registry for scenes with game-defined fields.

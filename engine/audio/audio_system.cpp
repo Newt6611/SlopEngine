@@ -1,4 +1,5 @@
 #include "engine/audio/audio_system.h"
+#include "engine/app/project.h"
 #include "engine/components/audio_source.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
@@ -51,6 +52,7 @@ struct AudioSystem::Impl {
     float DuckRemaining = 0.f;
 
     std::map<std::filesystem::path, AudioClip> Clips;
+    std::map<std::string, const AudioClip*, std::less<>> ProjectClips;
     OneShotLimits Limits;
     std::list<Voice> Voices;
 
@@ -169,6 +171,24 @@ AudioSystem::AudioSystem(OneShotLimits limits) : impl_(std::make_unique<Impl>())
 }
 
 AudioSystem::~AudioSystem() = default;
+
+void AudioSystem::Preload(const ProjectDefinition& project) {
+    if (!impl_->Ready || project.AudioDirectory.empty())
+        return;
+    const auto root = project.Assets / project.AudioDirectory;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        if (entry.path().extension() != ".wav" || !entry.is_regular_file())
+            continue;
+        auto name = entry.path().lexically_relative(root);
+        name.replace_extension();
+        impl_->ProjectClips[name.generic_string()] = LoadClip(entry.path());
+    }
+}
+
+const AudioClip* AudioSystem::GetClip(std::string_view name) const {
+    auto it = impl_->ProjectClips.find(name);
+    return it == impl_->ProjectClips.end() ? nullptr : it->second;
+}
 
 const AudioClip* AudioSystem::LoadClip(const std::filesystem::path& path) {
     if (!impl_->Ready)

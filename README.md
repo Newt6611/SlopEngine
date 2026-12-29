@@ -200,6 +200,8 @@ library suffix. The game can link its components directly.
     "assets": "assets",
     "animations": "animations",
     "particles": "particles",
+    "textures": ["pieces", "logo"],
+    "audio": "sounds",
     "startup_scene": "menu",
     "scenes": { "menu": "scenes/menu.slop" },
     "window": { "title": "My Game", "width": 1280, "height": 720, "resizable": true }
@@ -237,7 +239,24 @@ assets.Preload(project, types);
 const auto& menu = assets.GetScene("menu");
 const auto& jump = assets.GetAnimationClip("animations/jump.slop");
 const auto& dust = assets.GetParticle("particles/dust.slop");
+const auto& knight = assets.GetSprite("pieces/knight.png");
+
+// After importing AudioModule
+auto& audio = world.get_mut<slop::AudioSystem>();
+audio.Preload(project);
+const auto* click = audio.GetClip("ui/click");
 ```
+
+The optional `textures` array lists directories under the asset root.
+Preloading recursively decodes `.png`, `.jpg` and `.jpeg` files as sRGB
+textures without mipmaps and caches a full-image sprite for each one.
+`App` submits pending uploads before drawing. A custom loop should call
+`assets.UploadPending()` before the first draw.
+
+The optional `audio` folder belongs to the audio system. Clip names are
+relative paths without the `.wav` extension, so `sounds/ui/click.wav`
+is available as `ui/click`. Missing clips and unavailable audio devices
+yield a null pointer.
 
 These getters only read memory and throw if the asset is absent. The game
 can choose its own entry point or use `*project.StartupScene` when set.

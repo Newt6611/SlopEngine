@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace slop {
 
@@ -18,6 +19,8 @@ struct ProjectDefinition {
     std::optional<std::string> StartupScene;
     std::filesystem::path AnimationDirectory;
     std::filesystem::path ParticleDirectory;
+    std::vector<std::filesystem::path> TextureDirectories;
+    std::filesystem::path AudioDirectory;
     WindowConfig Window{.Title = {}, .Width = 1280, .Height = 720, .Resizable = true};
 };
 

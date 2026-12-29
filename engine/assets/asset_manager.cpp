@@ -37,16 +37,30 @@ AssetManager::AssetManager(Device& device, const ProjectDefinition& project, boo
 AssetManager::~AssetManager() = default;
 
 void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry& types) {
-    const auto preload_directory = [&](const std::filesystem::path& directory, auto load) {
+    const auto for_each_file = [&](const std::filesystem::path& directory, auto load) {
         if (directory.empty())
             return;
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(project.Assets / directory)) {
-            if (entry.path().extension() == ".slop" && entry.is_regular_file())
-                (this->*load)(entry.path().lexically_relative(project.Assets));
+        const auto root = project.Assets / directory;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+            if (entry.is_regular_file())
+                load(entry.path().lexically_relative(project.Assets));
         }
     };
-    preload_directory(project.AnimationDirectory, &AssetManager::LoadAnimationClip);
-    preload_directory(project.ParticleDirectory, &AssetManager::LoadParticle);
+    for_each_file(project.AnimationDirectory, [&](const auto& path) {
+        if (path.extension() == ".slop")
+            (void)LoadAnimationClip(path);
+    });
+    for_each_file(project.ParticleDirectory, [&](const auto& path) {
+        if (path.extension() == ".slop")
+            (void)LoadParticle(path);
+    });
+    for (const auto& directory : project.TextureDirectories) {
+        for_each_file(directory, [&](const auto& path) {
+            const auto ext = path.extension();
+            if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
+                (void)LoadSprite(path);
+        });
+    }
     for (const auto& [name, path] : project.Scenes) {
         if (!scenes_.contains(name))
             scenes_.emplace(name, LoadScene(path, types));
@@ -163,6 +177,19 @@ const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
     auto& model = models_.try_emplace(key, device_, data).first->second;
     pending_models_.push_back({model, std::move(data)});
     return model;
+}
+
+const Texture& AssetManager::GetTexture(const std::filesystem::path& path,
+                                        TextureOptions options) const {
+    const auto key = (base_path_ / path).lexically_normal();
+    auto it = textures_.find({key, options.GenerateMipmaps});
+    if (it == textures_.end())
+        throw std::runtime_error("Texture was not preloaded: " + path.string());
+    return *it->second;
+}
+
+const Sprite& AssetManager::GetSprite(const std::filesystem::path& path, TextureOptions options) const {
+    return sprites_.at(&GetTexture(path, options));
 }
 
 const Texture& AssetManager::LoadTexture(const std::filesystem::path& path,

@@ -1,3 +1,4 @@
+#include "engine/app/project.h"
 #include "engine/audio/audio_system.h"
 #include "engine/components/audio_source.h"
 #include "engine/ecs/pipeline.h"
@@ -43,15 +44,21 @@ int main() {
                               "\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00"
                               "data\x40\x06\x00\x00";
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto path =
-        std::filesystem::temp_directory_path() / ("slop_audio_" + std::to_string(stamp) + ".wav");
+    slop::ProjectDefinition project;
+    project.Assets = std::filesystem::temp_directory_path() / ("slop_audio_" + std::to_string(stamp));
+    project.AudioDirectory = "sounds";
+    const auto path = project.Assets / "sounds/ui/click.wav";
+    std::filesystem::create_directories(path.parent_path());
     {
         std::ofstream file(path, std::ios::binary);
         file.write(header, sizeof(header) - 1);
         file << std::string(1600, '\0');
         CHECK(file.good());
     }
-    const auto* clip = audio.LoadClip(path);
+    CHECK(!audio.GetClip("ui/click"));
+    audio.Preload(project);
+    const auto* clip = audio.GetClip("ui/click");
+    CHECK(clip && !audio.GetClip("click"));
     auto load_copy = [&](const char* suffix) {
         auto copy = path;
         copy += suffix;
@@ -63,8 +70,8 @@ int main() {
     const auto* other = load_copy(".other.wav");
     const auto* alert = load_copy(".alert.wav");
     CHECK(other && alert);
-    std::filesystem::remove(path);
-    CHECK(clip && audio.LoadClip(path) == clip);
+    std::filesystem::remove_all(project.Assets);
+    CHECK(audio.GetClip("ui/click") == clip && audio.LoadClip(path) == clip);
     auto frame = [&] { slop::RunFrame(world, .01f); };
     auto source = world.entity().set<slop::AudioSource>({.Clip = clip, .Loop = true});
     frame();

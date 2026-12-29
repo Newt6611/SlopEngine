@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 namespace flecs {
 struct world;
@@ -13,6 +14,7 @@ struct world;
 namespace slop {
 
 struct AudioClip;
+struct ProjectDefinition;
 
 // Set on the world before importing AudioModule. Persistent AudioSources are independent.
 struct OneShotLimits {
@@ -37,6 +39,10 @@ public:
     ~AudioSystem();
     AudioSystem(const AudioSystem&) = delete;
     AudioSystem& operator=(const AudioSystem&) = delete;
+
+    void Preload(const ProjectDefinition& project);
+    // Names are relative to the project's audio folder, without the .wav extension.
+    [[nodiscard]] const AudioClip* GetClip(std::string_view name) const;
 
     // The system owns the clips. A missing device or failed load returns nullptr.
     [[nodiscard]] const AudioClip* LoadClip(const std::filesystem::path& path);
