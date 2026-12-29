@@ -16,6 +16,8 @@ namespace slop {
 namespace {
 SceneValue FieldType(const flecs::world& view, const ecs_member_t& member) {
     if (member.count <= 1) {
+        if (member.type == view.id<std::string>())
+            return std::string{};
         if (member.type == view.id<float>())
             return 0.f;
         if (member.type == view.id<int>())

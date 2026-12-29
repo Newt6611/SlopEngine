@@ -11,19 +11,31 @@ struct PrefabSource {
     const char* Asset;
     bool (*Optional)(flecs::entity type) = nullptr;
     const char* (*Validate)(flecs::entity prefab) = nullptr;
+    const char* (*LegacyChild)(std::string_view component) = nullptr;
 };
+
+using ComponentOverrides = std::map<std::string, std::optional<SceneFields>, std::less<>>;
+
+struct PrefabNode {
+    std::string Path;
+    flecs::entity Entity;
+    SceneComponents Defaults;
+};
+using PrefabNodes = std::vector<PrefabNode>;
+PrefabNodes CapturePrefabNodes(flecs::entity root, const SceneRegistry& types);
 
 struct PrefabOverrides {
     std::string Name;
-    std::map<std::string, std::optional<SceneFields>, std::less<>> Components;
+    ComponentOverrides Components;
+    std::map<std::string, ComponentOverrides, std::less<>> Children{};
 };
 
+void RegisterPrefabComponents(flecs::world& world);
 std::vector<flecs::entity> RegisteredPrefabs(const flecs::world& world);
 void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
                           const SceneRegistry& types);
 void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
                          const SceneRegistry& types);
-PrefabOverrides CapturePrefabOverrides(flecs::entity prefab, const SceneComponents& defaults,
-                                       const SceneRegistry& types);
+PrefabOverrides CapturePrefabOverrides(const PrefabNodes& nodes, const SceneRegistry& types);
 void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverrides& changes);
 } // namespace slop

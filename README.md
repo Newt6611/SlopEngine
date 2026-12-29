@@ -214,7 +214,7 @@ keys for built-in types. Tags are empty objects.
 ```
 
 The Inspector and scene serializer use the same reflected fields. Supported
-types are `int`, `float`, `bool` and GLM float vectors of length 2–4. Omitted
+types are `int`, `float`, `bool`, reflected `std::string` and GLM float vectors of length 2–4. Omitted
 fields keep their C++ defaults on a new component. Runtime pointers, callbacks
 and derived state should stay out of the reflected data. Transform, Sprite2D,
 Camera2D and ParticleEmitter2D retain their specialized controls and formats.
@@ -240,7 +240,34 @@ the starting health at its C++ default.
 ```
 
 Use `{}` to add an optional tag and `null` to remove an optional component.
-At game startup, call `slop::LoadPrefabOverrides` after registering the defaults
+For 2D prefabs, set `Sprite2D` with a project asset path, size and tint. Drag
+an image from Assets onto **TexturePath**. An optional `SpriteEffect2D` links
+an animation clip and a particle asset. **Play effect** previews one burst
+with scale and vertical movement. Clear either effect path to disable it.
+Custom gameplay particle motion is not simulated in the editor.
+
+Named Flecs prefab children appear in **Hierarchy**. Select a node to edit
+its fields. Use **Reset** to restore a C++ default. The project defines the
+tree with `child_of` and can use `flecs::OrderedChildren` to set drawing order.
+An effect under a sprite animates that sprite. Child overrides use paths
+relative to the root, so different nodes can own the same component type.
+
+```json
+{
+    "version": 1,
+    "type": "prefab",
+    "name": "Knight",
+    "components": {},
+    "children": {
+        "Body": { "Sprite2D": { "Size": [28, 28] } },
+        "Body/Effects": { "SpriteEffect2D": { "ParticlePath": "" } },
+        "HealthBar": { "Offset2D": { "Position": [0, 14] } }
+    }
+}
+```
+
+At game startup, call `slop::RegisterPrefabComponents` before reflecting types,
+then call `slop::LoadPrefabOverrides` after registering the defaults
 and before creating instances. Restart the game to pick up saved changes.
 
 ### Editor shortcuts and layout

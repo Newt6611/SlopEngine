@@ -21,7 +21,7 @@ using namespace slop;
 Workspace::Workspace(RenderContext& context, EditorConfig config)
     : context_(context), config_(config) {
     if (config.RegisterComponents)
-        project_types_ = SceneEditor({"Scene", {}}, config).SceneTypes();
+        project_types_ = SceneEditor({"Scene", {}}, config).ProjectTypes();
     Browse(fs::current_path());
 }
 
@@ -168,10 +168,11 @@ void Workspace::Open(const fs::path& path, bool startup) {
                 paths.emplace(fs::weakly_canonical(project->Assets / source.Asset), source.Name);
             }
             prefab_paths_ = std::move(paths);
-            project_types_ = scene->SceneTypes();
+            project_types_ = scene->ProjectTypes();
             module_ = std::move(module);
             config_ = config;
             project_path_ = file;
+            project_assets_ = project->Assets;
             project_name_ = project->Name;
             Add(std::move(scene));
             Browse(project->Assets);
@@ -180,7 +181,7 @@ void Workspace::Open(const fs::path& path, bool startup) {
         if (auto* changes = std::get_if<PrefabOverrides>(&asset)) {
             if (registered == prefab_paths_.end() || registered->second != changes->Name)
                 throw std::runtime_error("Open the matching project and registered prefab path.");
-            Add(std::make_unique<PrefabEditor>(*changes, config_), file);
+            Add(std::make_unique<PrefabEditor>(*changes, config_, project_assets_), file);
             return;
         }
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {

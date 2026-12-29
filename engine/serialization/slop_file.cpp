@@ -232,6 +232,8 @@ SceneFields ReadFields(const SceneComponent& type, simdjson::ondemand::object ob
                     return static_cast<int>(number);
                 } else if constexpr (std::is_same_v<T, bool>)
                     return item.value().get_bool().value();
+                else if constexpr (std::is_same_v<T, std::string>)
+                    return std::string(item.value().get_string().value());
                 else
                     return ReadVector<T>(item.value().get_array().value());
             },
@@ -259,6 +261,8 @@ void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
                     []<typename T>(T v) {
                         if constexpr (std::is_arithmetic_v<T>)
                             return bool(std::isfinite(v));
+                        else if constexpr (std::is_same_v<T, std::string>)
+                            return true;
                         else {
                             for (int i = 0; i < v.length(); ++i)
                                 if (!std::isfinite(v[i]))
@@ -423,6 +427,8 @@ void WriteFields(Builder& out, const SceneFields& fields) {
             [&]<typename T>(T v) {
                 if constexpr (std::is_arithmetic_v<T>)
                     out.append(v);
+                else if constexpr (std::is_same_v<T, std::string>)
+                    out.escape_and_append_with_quotes(v);
                 else
                     WriteVector(out, v);
             },
@@ -482,13 +488,28 @@ SlopFile ReadFile(const std::filesystem::path& path,
         if (type == "prefab") {
             PrefabOverrides changes{std::string(root["name"].get_string().value()), {}};
             const auto& registry = types ? *types : ComponentRegistry();
-            for (auto item : root["components"].get_object()) {
-                const auto& component = FindSceneComponent(item.unescaped_key().value(), registry);
-                auto [it, inserted] = changes.Components.try_emplace(component.Name);
-                if (!inserted)
-                    throw std::runtime_error("Duplicate component: " + component.Name);
-                if (!item.value().is_null().value())
-                    it->second = ReadFields(component, item.value().get_object().value());
+            auto read_components = [&](simdjson::ondemand::object object,
+                                       ComponentOverrides& components) {
+                for (auto item : object) {
+                    const auto& component =
+                        FindSceneComponent(item.unescaped_key().value(), registry);
+                    auto [it, inserted] = components.try_emplace(component.Name);
+                    if (!inserted)
+                        throw std::runtime_error("Duplicate component: " + component.Name);
+                    if (!item.value().is_null().value())
+                        it->second = ReadFields(component, item.value().get_object().value());
+                }
+            };
+            read_components(root["components"].get_object().value(), changes.Components);
+            auto children = root["children"];
+            if (children.error() != simdjson::NO_SUCH_FIELD) {
+                for (auto child : children.get_object()) {
+                    auto [it, inserted] =
+                        changes.Children.try_emplace(std::string(child.unescaped_key().value()));
+                    if (!inserted)
+                        throw std::runtime_error("Duplicate prefab child: " + it->first);
+                    read_components(child.value().get_object().value(), it->second);
+                }
             }
             return changes;
         }
@@ -594,19 +615,36 @@ void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverride
     Builder out;
     out.append_raw(R"({"version":1,"type":"prefab",)");
     out.append_key_value("name", changes.Name);
-    out.append_raw(R"(,"components":{)");
-    bool first = true;
-    for (const auto& [name, fields] : changes.Components) {
-        if (!first)
-            out.append_comma();
-        first = false;
-        out.escape_and_append_with_quotes(name);
-        if (fields)
-            WriteFields(out, *fields);
-        else
-            out.append_raw(":null");
+    auto write_components = [&](const ComponentOverrides& components) {
+        out.append_raw(":{");
+        bool first = true;
+        for (const auto& [name, fields] : components) {
+            if (!first)
+                out.append_comma();
+            first = false;
+            out.escape_and_append_with_quotes(name);
+            if (fields)
+                WriteFields(out, *fields);
+            else
+                out.append_raw(":null");
+        }
+        out.append_raw("}");
+    };
+    out.append_raw(R"(,"components")");
+    write_components(changes.Components);
+    if (!changes.Children.empty()) {
+        out.append_raw(R"(,"children":{)");
+        bool first = true;
+        for (const auto& [key, components] : changes.Children) {
+            if (!first)
+                out.append_comma();
+            first = false;
+            out.escape_and_append_with_quotes(key);
+            write_components(components);
+        }
+        out.append_raw("}");
     }
-    out.append_raw("}}\n");
+    out.append_raw("}\n");
     WriteFile(path, out);
 }
 

@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace slop {
-using SceneValue = std::variant<float, bool, int, glm::vec2, glm::vec3, glm::vec4>;
+using SceneValue = std::variant<float, bool, int, glm::vec2, glm::vec3, glm::vec4, std::string>;
 using SceneFields = std::map<std::string, SceneValue, std::less<>>;
 using SceneComponents = std::map<std::string, SceneFields, std::less<>>;
 

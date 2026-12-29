@@ -32,9 +32,7 @@ void RegisterEditorTypes(flecs::world& world) {
     world.component<LocalizedText>().add<Inspectable>();
     world.component<ParticleEmitter2D>().add<Inspectable>();
     world.component<Camera2D>().member(&Camera2D::Size, "Size");
-    world.component<Sprite2D>()
-        .member(&Sprite2D::Size, "Size")
-        .member(&Sprite2D::Color, "Color");
+
     world.component<SpriteRenderer>()
         .member(&SpriteRenderer::PixelsPerUnit, "PixelsPerUnit")
         .member(&SpriteRenderer::Pivot, "Pivot")
@@ -67,7 +65,9 @@ bool EditField(const std::string& name, SceneValue& value) {
     const auto* label = name.c_str();
     return std::visit(
         [&]<typename T>(T& v) {
-            if constexpr (std::is_same_v<T, bool>)
+            if constexpr (std::is_same_v<T, std::string>)
+                return ImGui::InputText(label, &v);
+            else if constexpr (std::is_same_v<T, bool>)
                 return ImGui::Checkbox(label, &v);
             else if constexpr (std::is_same_v<T, int>)
                 return ImGui::DragInt(label, &v);
@@ -90,9 +90,17 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config) : na
     if (config.RegisterComponents)
         config.RegisterComponents(world_);
 
-    if (config.RegisterPrefabs)
-        config.RegisterPrefabs(world_);
+    // Scene sprites use the scene serializer and scene-relative paths. Only prefabs
+    // expose their texture path as an overridable, project-relative field.
     scene_types_ = ReflectSceneComponents(world_);
+    if (config.RegisterPrefabs) {
+        RegisterPrefabComponents(world_);
+        config.RegisterPrefabs(world_);
+    } else {
+        world_.component<Sprite2D>()
+            .member(&Sprite2D::Size, "Size")
+            .member(&Sprite2D::Color, "Color");
+    }
 
     // CoreModule reflects math types for use as fields inside other components.
     const auto core = world_.entity<CoreModule>();

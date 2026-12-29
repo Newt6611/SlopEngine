@@ -26,7 +26,7 @@ private:
     slop::EditorConfig config_;
     // Flecs may call module code during world destruction. Destroy documents first.
     std::unique_ptr<SDL_SharedObject, decltype(&SDL_UnloadObject)> module_{nullptr, SDL_UnloadObject};
-    std::filesystem::path project_path_;
+    std::filesystem::path project_path_, project_assets_;
     std::string project_name_;
     slop::SceneRegistry project_types_;
     std::map<std::filesystem::path, std::string> prefab_paths_;

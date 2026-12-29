@@ -378,29 +378,75 @@ void PrefabFile(const std::filesystem::path& path) {
     flecs::world world;
     world.component<Stats>().member(&Stats::HitPoints, "HitPoints").add<SceneData>();
     world.component<Knight>().add<SceneData>();
+    RegisterPrefabComponents(world);
     auto types = ReflectSceneComponents(world);
     auto prefab = world.prefab("Unit").set<PrefabSource>({"Unit", "unit.slop"}).add<Knight>();
-    auto defaults = CaptureSceneComponents(prefab, types);
-    Check(CapturePrefabOverrides(prefab, defaults, types).Components.empty(), "No default overrides");
+    auto defaults = CapturePrefabNodes(prefab, types);
+    Check(CapturePrefabOverrides(defaults, types).Components.empty(), "No default overrides");
     std::ofstream(path) << R"({"version":1,"type":"prefab","name":"Unit","components":)"
                            R"({"sample_game::Stats":{},"sample_game::Knight":null}})";
     LoadPrefabOverrides(prefab, path.parent_path(), types);
     Check(!prefab.has<Knight>() && prefab.get<Stats>().HitPoints == 16,
           "Add using defaults and remove tag");
     prefab.get_mut<Stats>().HitPoints = 24;
-    auto changes = CapturePrefabOverrides(prefab, defaults, types);
+    auto changes = CapturePrefabOverrides(defaults, types);
     Check(!changes.Components.at("sample_game::Knight"), "Remember tag removal");
     SavePrefabOverrides(path, changes);
     prefab.add<Knight>().remove<Stats>();
     LoadPrefabOverrides(prefab, path.parent_path(), types);
     Check(!prefab.has<Knight>() && prefab.get<Stats>().HitPoints == 24, "Saved overrides");
     prefab.add<Knight>().remove<Stats>();
-    SavePrefabOverrides(path, CapturePrefabOverrides(prefab, defaults, types));
+    SavePrefabOverrides(path, CapturePrefabOverrides(defaults, types));
     Check(std::get<PrefabOverrides>(LoadSlopFile(path, nullptr, &types)).Components.empty(),
           "Reset drops obsolete changes");
     std::filesystem::remove(path);
     LoadPrefabOverrides(prefab, path.parent_path(), types);
     Check(prefab.has<Knight>() && !prefab.has<Stats>(), "Missing file retains C++ prefab");
+
+    prefab.set<Sprite2D>({"pieces/knight.png", {26, 26}})
+        .set<SpriteEffect2D>({"animations/land.slop", "particles/dust.slop"});
+    defaults = CapturePrefabNodes(prefab, types);
+    prefab.get_mut<Sprite2D>().TexturePath = "pieces/騎士.png";
+    prefab.get_mut<SpriteEffect2D>().ParticlePath.clear();
+    changes = CapturePrefabOverrides(defaults, types);
+    Check(changes.Components.at("Sprite2D")->size() == 1, "Keep default size and tint implicit");
+    SavePrefabOverrides(path, changes);
+    ApplySceneComponents(prefab, defaults.front().Defaults, types);
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(prefab.get<Sprite2D>().TexturePath == "pieces/騎士.png" &&
+              prefab.get<SpriteEffect2D>().ParticlePath.empty() &&
+              prefab.get<SpriteEffect2D>().AnimationPath == "animations/land.slop",
+          "Round-trip texture and optional effect overrides");
+
+    auto body = world.prefab().child_of(prefab).set_name("Body");
+    body.set<Sprite2D>({"body.png", {12, 12}});
+    auto effects = world.prefab().child_of(body).set_name("Effects");
+    effects.set<SpriteEffect2D>({"land.slop", "dust.slop"});
+    auto sibling = world.prefab().child_of(prefab).set_name("Shadow");
+    sibling.set<Sprite2D>({"shadow.png", {12, 3}});
+    defaults = CapturePrefabNodes(prefab, types);
+    Check(defaults.size() == 4, "Discover all descendants");
+    body.get_mut<Sprite2D>().Size.x = 42;
+    effects.get_mut<SpriteEffect2D>().ParticlePath.clear();
+    changes = CapturePrefabOverrides(defaults, types);
+    Check(changes.Components.empty() && changes.Children.size() == 2 &&
+              changes.Children.at("Body").at("Sprite2D")->size() == 1 &&
+              changes.Children.contains("Body/Effects"),
+          "Only changed descendants and fields");
+    SavePrefabOverrides(path, changes);
+    for (const auto& node : defaults)
+        ApplySceneComponents(node.Entity, node.Defaults, types);
+    Check(CapturePrefabOverrides(defaults, types).Children.empty(), "Restored child defaults");
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(body.get<Sprite2D>().Size.x == 42 && sibling.get<Sprite2D>().Size.x == 12 &&
+              effects.get<SpriteEffect2D>().ParticlePath.empty(),
+          "Independent child overrides");
+    changes.Children["Missing"] = {};
+    ExpectFailure<std::runtime_error>([&] { ApplyPrefabOverrides(prefab, changes, types); });
+    changes.Children.clear();
+    changes.Children["Body"]["Sprite2D"] = std::nullopt;
+    ExpectFailure<std::runtime_error>([&] { ApplyPrefabOverrides(prefab, changes, types); });
+    std::filesystem::remove(path);
 }
 
 void SceneFile(const std::filesystem::path& path) {

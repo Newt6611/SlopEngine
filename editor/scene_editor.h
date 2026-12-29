@@ -16,7 +16,7 @@ bool EditField(const std::string& name, slop::SceneValue& value);
 class SceneEditor final : public Document {
 public:
     explicit SceneEditor(const slop::SceneDefinition& scene, slop::EditorConfig config = {});
-    const slop::SceneRegistry& SceneTypes() const { return scene_types_; }
+    slop::SceneRegistry ProjectTypes() { return slop::ReflectSceneComponents(world_); }
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;

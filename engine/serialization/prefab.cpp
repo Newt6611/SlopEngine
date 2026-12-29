@@ -1,4 +1,6 @@
 #include "prefab.h"
+#include "engine/components/scene_2d.h"
+#include "engine/modules/modules.h"
 #include "slop_file.h"
 
 #include <algorithm>
@@ -7,12 +9,54 @@
 namespace slop {
 namespace {
 void Validate(flecs::entity prefab) {
+    const auto check_path = [](const std::filesystem::path& path) {
+        if (path.has_root_path() || std::ranges::find(path, "..") != path.end())
+            throw std::runtime_error("Expected a project-relative asset path: " + path.string());
+    };
+    if (const auto* sprite = prefab.try_get<Sprite2D>())
+        check_path(sprite->TexturePath);
+    if (const auto* effect = prefab.try_get<SpriteEffect2D>()) {
+        check_path(effect->AnimationPath);
+        check_path(effect->ParticlePath);
+    }
+    if (auto* bar = prefab.try_get<Bar2D>(); bar && (bar->Size.x <= 0 || bar->Size.y <= 0))
+        throw std::runtime_error("Bar size must be positive");
+    if (auto* sprite = prefab.try_get<Sprite2D>();
+        sprite && (sprite->Size.x <= 0 || sprite->Size.y <= 0))
+        throw std::runtime_error("Sprite size must be positive");
+    if (!prefab.has<PrefabSource>())
+        return;
     const auto& source = prefab.get<PrefabSource>();
     if (source.Validate)
         if (const auto* error = source.Validate(prefab))
             throw std::runtime_error(std::string(source.Name) + ": " + error);
 }
 } // namespace
+
+void RegisterPrefabComponents(flecs::world& world) {
+    world.import<CoreModule>();
+    world.component<std::string>()
+        .opaque(flecs::String)
+        .serialize([](const flecs::serializer* out, const std::string* value) {
+            const char* text = value->c_str();
+            return out->value(flecs::String, &text);
+        })
+        .assign_string([](std::string* value, const char* text) { *value = text; });
+    world.component<Offset2D>().member(&Offset2D::Position, "Position").add<SceneData>();
+    world.component<Bar2D>()
+        .member(&Bar2D::Size, "Size")
+        .member(&Bar2D::Color, "Color")
+        .add<SceneData>();
+    world.component<Sprite2D>()
+        .member(&Sprite2D::TexturePath, "TexturePath")
+        .member(&Sprite2D::Size, "Size")
+        .member(&Sprite2D::Color, "Color")
+        .add<SceneData>();
+    world.component<SpriteEffect2D>()
+        .member(&SpriteEffect2D::AnimationPath, "AnimationPath")
+        .member(&SpriteEffect2D::ParticlePath, "ParticlePath")
+        .add<SceneData>();
+}
 
 std::vector<flecs::entity> RegisteredPrefabs(const flecs::world& world) {
     std::vector<flecs::entity> result;
@@ -23,23 +67,59 @@ std::vector<flecs::entity> RegisteredPrefabs(const flecs::world& world) {
     return result;
 }
 
+PrefabNodes CapturePrefabNodes(flecs::entity root, const SceneRegistry& types) {
+    PrefabNodes nodes;
+    const auto visit = [&](auto&& self, flecs::entity e, std::string path) -> void {
+        nodes.push_back({path, e, CaptureSceneComponents(e, types)});
+        e.children([&](flecs::entity child) {
+            if (!child.has(flecs::Prefab))
+                return;
+            std::string name = child.name().c_str() ? child.name().c_str() : "";
+            if (name.empty() || name.contains('/'))
+                throw std::runtime_error("Expected a named prefab child without '/'");
+            self(self, child, path.empty() ? name : path + "/" + name);
+        });
+    };
+    visit(visit, root, {});
+    return nodes;
+}
+
 void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
                           const SceneRegistry& types) {
     const auto source = prefab.get<PrefabSource>();
     if (changes.Name != source.Name)
         throw std::runtime_error("Unexpected prefab name: " + changes.Name);
-    for (const auto& [name, fields] : changes.Components) {
+    const auto nodes = CapturePrefabNodes(prefab, types);
+    const auto find = [&](std::string_view path) {
+        auto node = std::ranges::find(nodes, path, &PrefabNode::Path);
+        if (node == nodes.end() || path.empty())
+            throw std::runtime_error("Unknown prefab child: " + std::string(path));
+        return node->Entity;
+    };
+    const auto apply = [&](flecs::entity target, const auto& name, const auto& fields) {
         const auto& type = FindSceneComponent(name, types);
         auto id = type.Id(prefab.world());
-        if (source.Optional && (!fields || !prefab.owns(id)) &&
-            !source.Optional(prefab.world().entity(id)))
+        if ((!fields || !target.owns(id)) &&
+            (target != prefab || (source.Optional && !source.Optional(prefab.world().entity(id)))))
             throw std::runtime_error(changes.Name + ": cannot add or remove " + name);
         if (fields)
-            type.Write(prefab, *fields);
+            type.Write(target, *fields);
         else
-            prefab.remove(id);
+            target.remove(id);
+    };
+    for (const auto& [name, fields] : changes.Components) {
+        const auto* path = source.LegacyChild ? source.LegacyChild(name) : nullptr;
+        if (path && changes.Children.contains(path) && changes.Children.at(path).contains(name))
+            throw std::runtime_error("Duplicate prefab override: " + name);
+        apply(path ? find(path) : prefab, name, fields);
     }
-    Validate(prefab);
+    for (const auto& [path, components] : changes.Children) {
+        auto target = find(path);
+        for (const auto& [name, fields] : components)
+            apply(target, name, fields);
+    }
+    for (const auto& node : nodes)
+        Validate(node.Entity);
 }
 
 void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
@@ -54,14 +134,14 @@ void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& asse
     ApplyPrefabOverrides(prefab, *changes, types);
 }
 
-PrefabOverrides CapturePrefabOverrides(flecs::entity prefab, const SceneComponents& defaults,
-                                       const SceneRegistry& types) {
-    Validate(prefab);
-    PrefabOverrides changes{prefab.get<PrefabSource>().Name, {}};
-    auto current = CaptureSceneComponents(prefab, types);
+static ComponentOverrides Diff(const PrefabNode& node, const SceneRegistry& types) {
+    Validate(node.Entity);
+    const auto& defaults = node.Defaults;
+    ComponentOverrides changes;
+    auto current = CaptureSceneComponents(node.Entity, types);
     for (const auto& [name, fields] : defaults) {
         if (!current.contains(name)) {
-            changes.Components.emplace(name, std::nullopt);
+            changes.emplace(name, std::nullopt);
             continue;
         }
         auto& values = current.at(name);
@@ -72,7 +152,18 @@ PrefabOverrides CapturePrefabOverrides(flecs::entity prefab, const SceneComponen
     }
     // Keep newly added components even when they are empty tags.
     for (auto& [name, fields] : current)
-        changes.Components.emplace(name, std::move(fields));
+        changes.emplace(name, std::move(fields));
     return changes;
+}
+PrefabOverrides CapturePrefabOverrides(const PrefabNodes& nodes, const SceneRegistry& types) {
+    PrefabOverrides result{nodes.at(0).Entity.get<PrefabSource>().Name, {}};
+    for (const auto& node : nodes) {
+        auto changes = Diff(node, types);
+        if (node.Path.empty())
+            result.Components = std::move(changes);
+        else if (!changes.empty())
+            result.Children.emplace(node.Path, std::move(changes));
+    }
+    return result;
 }
 } // namespace slop
