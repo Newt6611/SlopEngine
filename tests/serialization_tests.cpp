@@ -64,6 +64,34 @@ void AnimationFile(const std::filesystem::path& path) {
             original.Tracks[i]);
     }
 
+    // Missing preview files must not prevent runtime playback or a Save As.
+    namespace fs = std::filesystem;
+    fs::path preview = "stale.png";
+    (void)LoadSlopFile(path, &preview);
+    Check(preview.empty(), "Legacy clip has a preview");
+    const auto sprite = fs::absolute(path).parent_path() / "pieces" / "white king.png";
+    SaveAnimationClip(path, original, sprite);
+    Check(LoadAnimationClip(path).Duration == original.Duration, "Preview changed playback");
+    (void)LoadSlopFile(path, &preview);
+    Check(preview == sprite, "Wrong preview path");
+    const auto folder = path.parent_path() / "copies";
+    fs::create_directory(folder);
+    const auto copy = folder / "copy.slop";
+    SaveAnimationClip(copy, loaded, preview);
+    preview.clear();
+    (void)LoadSlopFile(copy, &preview);
+    Check(preview == sprite, "Save As lost the preview");
+    {
+        std::ifstream input(copy);
+        const std::string text(std::istreambuf_iterator<char>{input}, {});
+        Check(text.contains("../pieces/white king.png"), "Preview path was not rebased");
+    }
+    SaveAnimationClip(copy, loaded);
+    (void)LoadSlopFile(copy, &preview);
+    Check(preview.empty(), "Reset retained the preview");
+    fs::remove(copy);
+    fs::remove(folder);
+
     std::vector<Keyframe<float>> keys;
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,

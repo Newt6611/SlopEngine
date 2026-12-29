@@ -91,6 +91,11 @@ void Workspace::New(bool scene) {
         Add(std::make_unique<ParticleEditor>(context_));
 }
 
+void Workspace::DropImage(const fs::path& path) {
+    if (auto* animation = dynamic_cast<AnimationEditor*>(active_))
+        animation->LoadPreviewImage(context_.Assets, path);
+}
+
 void Workspace::Open(const fs::path& path) {
     try {
         auto file = fs::canonical(path);
@@ -99,7 +104,8 @@ void Workspace::Open(const fs::path& path) {
                 active_ = focus_ = doc.get();
                 return;
             }
-        auto asset = LoadSlopFile(file);
+        fs::path preview_sprite;
+        auto asset = LoadSlopFile(file, &preview_sprite);
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
             Add(std::make_unique<SceneEditor>(*scene), file);
         } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
@@ -107,7 +113,10 @@ void Workspace::Open(const fs::path& path) {
             particle->SetParticle(std::move(*definition));
             Add(std::move(particle), file);
         } else {
-            Add(std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset)), file);
+            auto animation = std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset));
+            if (!preview_sprite.empty())
+                animation->LoadPreviewImage(context_.Assets, preview_sprite, true);
+            Add(std::move(animation), file);
         }
         if (file.parent_path() != directory_)
             Browse(file.parent_path());

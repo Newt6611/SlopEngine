@@ -32,7 +32,9 @@ struct SceneDefinition {
 
 using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip>;
 
-[[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path);
+// Tools can request the resolved preview path without adding it to runtime clips.
+[[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path,
+                                    std::filesystem::path* preview_sprite = nullptr);
 void ReloadParticleAsset(ParticleEmitter2D& emitter);
 void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene);
 } // namespace slop

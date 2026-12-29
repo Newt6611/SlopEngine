@@ -153,7 +153,7 @@ AnimationEditor::AnimationEditor(const slop::AnimationClip& clip) : clip_(clip) 
 }
 
 void AnimationEditor::Save(const std::filesystem::path& path) const {
-    slop::SaveAnimationClip(path, *clip_);
+    slop::SaveAnimationClip(path, *clip_, image_path_);
 }
 
 void AnimationEditor::Scrub(double time) {

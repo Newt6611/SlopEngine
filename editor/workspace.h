@@ -8,6 +8,7 @@ class ImGuiLayer;
 class Workspace {
 public:
     explicit Workspace(slop::RenderContext& context);
+    void DropImage(const std::filesystem::path& path);
     void Open(const std::filesystem::path& path);
     void FinishFrame() {
         if (closing_ && !closing_->Dirty)

@@ -8,10 +8,16 @@
 #include <map>
 #include <optional>
 
+namespace slop {
+struct Sprite;
+}
+
 namespace editor {
 class AnimationEditor final : public Document {
 public:
     explicit AnimationEditor(const slop::AnimationClip& clip);
+    void LoadPreviewImage(slop::AssetManager& assets, const std::filesystem::path& path,
+                          bool restoring = false);
     void Save(const std::filesystem::path& path) const override;
 
 private:
@@ -20,6 +26,7 @@ private:
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
     void Timeline();
     void BuildPreview();
+    void ApplyPreviewImage();
     void UpdatePreview(float delta);
     void DrawPreview(slop::RenderContext&, slop::CommandBuffer&);
     slop::AnimationPlayer& Player() { return root_.get_mut<slop::AnimationPlayer>(); }
@@ -37,6 +44,11 @@ private:
     std::map<std::string, flecs::entity> targets_;
     std::string target_path_;
     std::string preview_error_;
+    flecs::entity image_target_;
+    std::vector<flecs::entity> placeholder_eyes_;
+    const slop::Sprite* preview_image_ = nullptr;
+    std::filesystem::path image_path_;
+    std::string image_error_;
     slop::SpritePass sprites_;
     std::unique_ptr<slop::Texture> target_;
     glm::vec2 center_{};

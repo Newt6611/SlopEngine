@@ -425,7 +425,24 @@ void WriteFile(const std::filesystem::path& path, Builder& out) {
     }
 }
 
-SlopFile ReadFile(const std::filesystem::path& path) {
+std::filesystem::path ReadPreviewSprite(simdjson::ondemand::object& root,
+                                        const std::filesystem::path& path) {
+    auto editor = root["editor"];
+    if (editor.error() == simdjson::NO_SUCH_FIELD)
+        return {};
+    auto sprite = editor["preview_sprite"];
+    if (sprite.error() == simdjson::NO_SUCH_FIELD)
+        return {};
+    const std::filesystem::path relative{sprite.get_string().value()};
+    if (relative.empty() || relative.has_root_path())
+        throw std::runtime_error("Expected a clip-relative preview sprite path");
+    return (std::filesystem::absolute(path).parent_path() / relative).lexically_normal();
+}
+
+SlopFile ReadFile(const std::filesystem::path& path,
+                  std::filesystem::path* preview_sprite = nullptr) {
+    if (preview_sprite)
+        preview_sprite->clear();
     try {
         auto input = simdjson::padded_string::load(path.native()).value();
         simdjson::ondemand::parser parser;
@@ -436,8 +453,11 @@ SlopFile ReadFile(const std::filesystem::path& path) {
         if (root["version"].get_uint64().value() != 1)
             throw std::runtime_error("Unsupported .slop version");
         const auto type = root["type"].get_string().value();
-        if (type == "animation_clip")
+        if (type == "animation_clip") {
+            if (preview_sprite)
+                *preview_sprite = ReadPreviewSprite(root, path);
             return ReadAnimation(root);
+        }
         if (type == "particle2d")
             return ReadParticle(root);
         if (type == "scene")
@@ -463,8 +483,8 @@ void ReloadParticleAsset(ParticleEmitter2D& emitter) {
     }
 }
 
-SlopFile LoadSlopFile(const std::filesystem::path& path) {
-    auto file = ReadFile(path);
+SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* preview_sprite) {
+    auto file = ReadFile(path, preview_sprite);
     if (auto* scene = std::get_if<SceneDefinition>(&file)) {
         for (auto& node : scene->Entities)
             if (node.Emitter)
@@ -488,9 +508,22 @@ AnimationClip LoadAnimationClip(const std::filesystem::path& path) {
     throw std::runtime_error("Expected an animation_clip file: " + path.string());
 }
 
-void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& clip) {
+void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& clip,
+                       const std::filesystem::path& preview_sprite) {
     Builder out;
-    out.append_raw(R"({"version":1,"type":"animation_clip","data":{"tracks":[)");
+    out.append_raw(R"({"version":1,"type":"animation_clip",)");
+    if (!preview_sprite.empty()) {
+        const auto directory = std::filesystem::absolute(path).lexically_normal().parent_path();
+        const auto relative = std::filesystem::absolute(preview_sprite)
+                                  .lexically_normal()
+                                  .lexically_relative(directory);
+        if (relative.empty() || !simdjson::validate_utf8(relative.generic_string()))
+            throw std::runtime_error("Cannot save a relative preview sprite path");
+        out.append_raw(R"("editor":{)");
+        out.append_key_value("preview_sprite", relative.generic_string());
+        out.append_raw("},");
+    }
+    out.append_raw(R"("data":{"tracks":[)");
     bool first = true;
     for (const auto& track : clip.Tracks) {
         if (!first)

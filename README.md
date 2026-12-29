@@ -262,8 +262,15 @@ Open the six-track jump example in the editor from the repository root.
 Play, pause, stop or loop the clip. Drag empty space to pause and scrub.
 Select a track to see its sampled values and curves in Inspector.
 
-The sprite preview runs the clip in a separate ECS world. It uses solid
-sprites for targets of `Transform` and `SpriteRenderer.Color` tracks.
+The sprite preview runs the clip in a separate ECS world. Drag a PNG or
+JPEG from Assets onto the preview, or drop a file from your desktop into
+the editor with the animation tab active. The image replaces the main
+placeholder sprite and keeps its aspect ratio. Save to remember the image
+in `editor.preview_sprite`, relative to the clip. Save As recalculates the
+path. **Reset image** restores the placeholder and clears the link on save.
+A missing image leaves the clip editable. Runtime playback ignores this field.
+
+The preview supports `Transform` and `SpriteRenderer.Color` tracks.
 Clips with both `Body` and `Shadow` children use the jump example's
 placeholder character. Scroll over the preview to zoom and middle-drag
 to pan. Clips with other components still open for timeline editing.
