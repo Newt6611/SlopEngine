@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/app/project.h"
 #include "engine/assets/animation_clip.h"
 #include "engine/assets/particle_definition_2d.h"
 #include "engine/assets/scene.h"
@@ -9,11 +10,6 @@
 #include <variant>
 
 namespace slop {
-struct ProjectDefinition {
-    std::string Name;
-    std::filesystem::path Module;
-    std::filesystem::path Assets;
-};
 
 using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip,
                               ProjectDefinition, PrefabOverrides>;

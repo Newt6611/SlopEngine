@@ -23,6 +23,7 @@
 namespace slop {
 
 class Device;
+struct ProjectDefinition;
 class ShaderCompiler;
 
 struct TextureOptions {
@@ -33,6 +34,7 @@ class AssetManager final {
 public:
     // An optional source root enables hot reload for editable assets during development.
     explicit AssetManager(Device& device, std::filesystem::path source_root = {});
+    AssetManager(Device& device, const ProjectDefinition& project, bool hot_reload);
     ~AssetManager();
 
     [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
@@ -41,7 +43,7 @@ public:
     [[nodiscard]] SceneDefinition LoadScene(const std::filesystem::path& path,
                                             const SceneRegistry& types = ComponentRegistry()) const;
 
-    // Relative paths start beside the executable. Models live as long as this manager.
+    // Relative paths start at the project asset directory or beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
     // The returned definition stays at the same address across reloads.
     [[nodiscard]] const ParticleDefinition2D& LoadParticle(const std::filesystem::path& path);

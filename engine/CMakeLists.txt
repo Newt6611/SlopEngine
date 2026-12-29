@@ -1,4 +1,5 @@
 add_library(engine STATIC
+    app/project.h
     app/app.h
     app/app.cpp
     audio/audio_bus.h

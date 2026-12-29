@@ -18,6 +18,29 @@ namespace slop {
 namespace {
 using Builder = simdjson::builder::string_builder;
 
+void ReadWindow(simdjson::ondemand::object& data, WindowConfig& config) {
+    auto field = data["window"];
+    if (field.error() == simdjson::NO_SUCH_FIELD)
+        return;
+
+    auto window = field.get_object().value();
+    if (auto title = window["title"]; title.error() != simdjson::NO_SUCH_FIELD)
+        config.Title = title.get_string().value();
+    auto dimension = [&](const char* key, int fallback) {
+        auto field = window[key];
+        if (field.error() == simdjson::NO_SUCH_FIELD)
+            return fallback;
+        auto size = field.get_int64().value();
+        if (size <= 0 || !std::in_range<int>(size))
+            throw std::runtime_error(std::string("Invalid window ") + key);
+        return static_cast<int>(size);
+    };
+    config.Width = dimension("width", config.Width);
+    config.Height = dimension("height", config.Height);
+    if (auto resize = window["resizable"]; resize.error() != simdjson::NO_SUCH_FIELD)
+        config.Resizable = resize.get_bool().value();
+}
+
 void Validate(const ParticleDefinition2D& p) {
     if (p.Name.empty() || !simdjson::validate_utf8(p.Name))
         throw std::runtime_error("Expected a nonempty UTF-8 particle name");
@@ -537,6 +560,8 @@ SlopFile ReadFile(const std::filesystem::path& path,
             };
             project.Module = relative("module");
             project.Assets = relative("assets");
+            project.Window.Title = project.Name;
+            ReadWindow(data, project.Window);
             return project;
         }
         if (type == "animation_clip") {
@@ -577,6 +602,16 @@ SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* 
                 ReloadParticleAsset(*node.Emitter);
     }
     return file;
+}
+
+ProjectDefinition LoadProject(const std::filesystem::path& path) {
+    auto file = ReadFile(path);
+    auto* project = std::get_if<ProjectDefinition>(&file);
+    if (!project)
+        throw std::runtime_error("Expected a project file: " + path.string());
+    if (!std::filesystem::is_directory(project->Assets))
+        throw std::runtime_error("Missing asset directory: " + project->Assets.string());
+    return std::move(*project);
 }
 
 ParticleDefinition2D LoadParticle2D(const std::filesystem::path& path) {

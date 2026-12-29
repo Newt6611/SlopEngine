@@ -42,7 +42,11 @@ bool CheckSceneLoad(slop::Device& device) {
     slop::SceneDefinition source{"Example", {{"root", "Root", "", {}}}};
     source.Entities.front().Local.Position = {2, 3, 0};
     slop::SaveScene(root / "scenes/example.slop", source);
-    slop::AssetManager assets(device, root);
+    slop::ProjectDefinition project;
+    project.Assets = root;
+    slop::AssetManager assets(device, project, false);
+    if (assets.GetBasePath() != root)
+        return false;
     auto scene = assets.LoadScene("scenes/example.slop");
     flecs::world world;
     auto instance = scene.Instantiate(world);

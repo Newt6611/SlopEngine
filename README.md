@@ -183,6 +183,39 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
   to 16 by 9 units at the origin. Stop restores the editor view. Edits during
   preview persist. Play does not launch game scripts.
 
+### Project files
+
+Open a project in the editor or read the same file at game startup with
+`slop::LoadProject` from `engine/app/project.h`. Paths are relative to the
+project file. The editor loads the component module using the platform's
+library suffix. The game can link its components directly.
+
+```json
+{
+  "version": 1,
+  "type": "project",
+  "name": "Game",
+  "data": {
+    "module": "build/game_components",
+    "assets": "assets",
+    "window": { "title": "My Game", "width": 1280, "height": 720, "resizable": true }
+  }
+}
+```
+
+```cpp
+const auto project = slop::LoadProject(manifest_path);
+slop::SDLWindow window(project.Window);
+// After creating the GPU device
+slop::AssetManager assets(*device, project, hot_reload);
+```
+
+The optional game window settings default to the project name, 1280 × 720
+and resizing enabled. The editor keeps its own window settings. For a
+packaged game, copy the manifest and its asset directory together and
+disable hot reload. Shared engine shaders live beside the executable in
+`shaders/`. Project shaders take precedence.
+
 ### Reflected scene components
 
 Select an entity and use + Add Component to edit PointLight, DirectionalLight,

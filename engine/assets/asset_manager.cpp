@@ -28,6 +28,12 @@ AssetManager::AssetManager(Device& device, std::filesystem::path source_root)
     base_path_ = base;
 }
 
+AssetManager::AssetManager(Device& device, const ProjectDefinition& project, bool hot_reload)
+    : device_(device), base_path_(project.Assets) {
+    if (hot_reload)
+        source_root_ = base_path_;
+}
+
 AssetManager::~AssetManager() = default;
 
 SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
@@ -179,7 +185,13 @@ const Shader& AssetManager::LoadShader(const std::string& name, ShaderStage stag
     if (!compiler_) {
         compiler_ = std::make_unique<ShaderCompiler>(device_);
     }
-    const auto path = base_path_ / "shaders" / (name + ".slang");
+    const auto relative = std::filesystem::path("shaders") / (name + ".slang");
+    auto path = base_path_ / relative;
+    // slop_configure_game installs shared engine shaders beside the executable.
+    if (!std::filesystem::exists(path)) {
+        if (const auto* base = SDL_GetBasePath())
+            path = base / relative;
+    }
     auto shader = compiler_->Compile(path, stage, resources);
     if (!shader) {
         log::Fatal("Cannot create shader from {}", path.string());

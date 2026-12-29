@@ -604,10 +604,30 @@ int main() {
     auto project = dir / "game.slop";
     std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
                               R"("data":{"module":"build/components","assets":"assets"}})";
-    auto definition = std::get<ProjectDefinition>(LoadSlopFile(project));
+    ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
+    std::filesystem::create_directory(dir / "assets");
+    auto definition = LoadProject(project);
     Check(definition.Name == "Game" && definition.Module == dir / "build/components" &&
               definition.Assets == dir / "assets",
           "Resolve project paths relative to the manifest without loading native code");
+    Check(definition.Window.Title == "Game" && definition.Window.Width == 1280 &&
+              definition.Window.Height == 720 && definition.Window.Resizable,
+          "Old manifests inherit the project name and default window");
+    auto write_window = [&](const char* json) {
+        std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
+                                  R"("data":{"window":)" << json
+                               << R"(,"module":"components","assets":"assets"}})";
+    };
+    write_window(R"({"width":1284,"title":"King Hunt","height":1020,"resizable":false})");
+    auto window = LoadProject(project).Window;
+    Check(window.Title == "King Hunt" && window.Width == 1284 && window.Height == 1020 &&
+              !window.Resizable, "Read game window settings independent of field order");
+    for (auto invalid : {"false", R"({"width":0})", R"({"height":-1})", R"({"width":2147483648})",
+                         R"({"resizable":1})"}) {
+        write_window(invalid);
+        ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
+    }
+    std::filesystem::remove(dir / "assets");
     std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
                               R"("data":{"module":"../components","assets":"assets"}})";
     ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(project); });
@@ -617,6 +637,7 @@ int main() {
     std::filesystem::remove(dir / "animation.slop");
     ParticleFile(dir / "firework.slop");
     SceneFile(dir / "scene.slop");
+    ExpectFailure<std::runtime_error>([&] { (void)LoadProject(dir / "scene.slop"); });
     ParticleLinks(dir);
     ReflectedScene(dir / "scene.slop");
     GameComponents(dir / "scene.slop");
