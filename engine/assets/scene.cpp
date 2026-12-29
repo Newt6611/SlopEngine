@@ -7,6 +7,14 @@
 #include <unordered_map>
 
 namespace slop {
+bool IsSceneVisible(flecs::entity entity) {
+    for (auto current = entity; current; current = current.parent()) {
+        if (auto* node = current.try_get<SceneIdentity>(); node && !node->Visible)
+            return false;
+    }
+    return true;
+}
+
 flecs::entity SceneInstance::Find(std::string_view id) const {
     for (auto entity : Entities) {
         if (!entity.is_alive())
@@ -54,7 +62,7 @@ SceneInstance SceneDefinition::Instantiate(
                 result.Entities.push_back(entity);
             }
             ids.emplace(node.Id, entity);
-            entity.set<SceneIdentity>({node.Id, node.Name}).set<Transform>(node.Local);
+            entity.set<SceneIdentity>({node.Id, node.Name, node.Visible}).set<Transform>(node.Local);
             if (node.Emitter)
                 entity.set<ParticleEmitter2D>(*node.Emitter);
             if (node.Sprite)

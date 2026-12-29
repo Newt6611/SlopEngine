@@ -408,6 +408,9 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
         auto object = item.get_object().value();
         node.Id = object["id"].get_string().value();
         node.Name = object["name"].get_string().value();
+        auto visible = object["visible"];
+        if (visible.error() != simdjson::NO_SUCH_FIELD)
+            node.Visible = visible.get_bool().value();
         auto prefab = object["prefab"];
         if (prefab.error() != simdjson::NO_SUCH_FIELD) {
             auto data = prefab.get_object().value();
@@ -746,6 +749,8 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene, 
         out.append_key_value("id", node.Id);
         out.append_comma();
         out.append_key_value("name", node.Name);
+        if (!node.Visible)
+            out.append_raw(R"(,"visible":false)");
         if (!node.Parent.empty()) {
             out.append_comma();
             out.append_key_value("parent", node.Parent);

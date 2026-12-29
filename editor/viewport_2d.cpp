@@ -164,7 +164,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             for (auto it = entities_.rbegin(); it != entities_.rend(); ++it) {
                 const auto* button = it->try_get<Button>();
                 const auto* rect = it->try_get<Rectangle2D>();
-                if (!button || !rect)
+                if (!button || !rect || !IsSceneVisible(*it))
                     continue;
                 const glm::mat2 basis(it->get<Transform>().WorldMatrix);
                 if (std::abs(glm::determinant(basis)) < 1e-8f)
@@ -199,7 +199,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             for (auto i = entities_.rbegin(); i != entities_.rend(); ++i) {
                 auto it = instances_.find(i->id());
                 const auto* nodes = it == instances_.end() ? nullptr : &it->second.Nodes;
-                if (Hit(*i, world, pixels, nodes)) {
+                if (IsSceneVisible(*i) && Hit(*i, world, pixels, nodes)) {
                     selected_ = *i;
                     break;
                 }
@@ -262,6 +262,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         return it->second;
     };
     for (auto e : entities_) {
+        if (!IsSceneVisible(e))
+            continue;
         auto model = view * e.get<Transform>().WorldMatrix;
         if (auto it = instances_.find(e.id());
             it != instances_.end() && UsesPrefabLayers(&it->second.Nodes)) {
@@ -368,6 +370,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             draw->AddText({a.x + 6, a.y + 5}, IM_COL32(98, 166, 247, 255), "Camera2D");
         }
         for (auto e : entities_) {
+            if (!IsSceneVisible(e))
+                continue;
             auto pos = screen(Position(e));
             if (e == selected_) {
                 auto outline = [&](Vec extent) {

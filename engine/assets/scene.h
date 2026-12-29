@@ -16,7 +16,11 @@ namespace slop {
 // Scene-local IDs remain stable across loads. Display names need not be unique.
 struct SceneIdentity {
     std::string Id, Name;
+    bool Visible = true;
 };
+
+// Hidden groups retain their layout and transforms so they can be shown immediately.
+[[nodiscard]] bool IsSceneVisible(flecs::entity entity);
 
 struct SceneNode {
     std::string Id;
@@ -28,6 +32,7 @@ struct SceneNode {
     std::optional<Camera2D> Camera{};
     SceneComponents Components{};
     std::optional<PrefabOverrides> Prefab{};
+    bool Visible = true;
 };
 
 // The world owns the entities. This result only borrows handles.

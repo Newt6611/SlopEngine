@@ -139,6 +139,7 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
         const auto parent = e.parent();
         scene.Entities.push_back(
             {id.Id, id.Name, parent ? parent.get<SceneIdentity>().Id : "", e.get<Transform>()});
+        scene.Entities.back().Visible = id.Visible;
         if (auto it = instances_.find(e.id()); it != instances_.end()) {
             if (!it->second.Visual.Error.empty())
                 throw std::runtime_error(it->second.Visual.Error);
@@ -297,6 +298,8 @@ void SceneEditor::Inspector() {
     if (part_ == 0) {
         auto& identity = selected_.get_mut<SceneIdentity>();
         Dirty |= ImGui::InputText("Name", &identity.Name);
+        if (view2d_)
+            Dirty |= ImGui::Checkbox("Visible", &identity.Visible);
         const bool managed = view2d_ && selected_.has<Control>() && selected_.has<Rectangle2D>();
         if (managed)
             ImGui::TextDisabled("Control layout sets the 2D bounds.");

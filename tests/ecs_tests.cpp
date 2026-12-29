@@ -1,4 +1,5 @@
 #include "engine/assets/animation_clip.h"
+#include "engine/assets/scene.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/animation_player.h"
 #include "engine/components/button_motion.h"
@@ -257,6 +258,11 @@ void CanvasButtons() {
     CHECK(items[2].ModelToWorld[3] == glm::vec4(22, -28, 0, 1));
     CHECK(entity.get<Control>().Position == glm::vec2(10, 20));
     CHECK(entity.get<Text2D>().Color == glm::vec4(1));
+    auto group = world.entity().set<SceneIdentity>({"status", "Status", false});
+    entity.child_of(group);
+    renderer.DrawButtons(buttons, 20, resolve);
+    CHECK(resolved == 1 && items.size() == 3);
+    group.get_mut<SceneIdentity>().Visible = true;
     entity.get_mut<Control>().Size = {};
     renderer.DrawButtons(buttons, 20, resolve);
     CHECK(resolved == 1 && items.size() == 3);

@@ -1,5 +1,6 @@
 #include "engine/systems/ui_input_system.h"
 
+#include "engine/assets/scene.h"
 #include "engine/components/button.h"
 #include "engine/input/input.h"
 #include "engine/renderer/canvas_2d.h"
@@ -14,7 +15,7 @@ namespace {
 std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point) {
     std::optional<flecs::entity> hit;
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
-        if (!entity.has<Button>() && !entity.has<Draggable>()) {
+        if ((!entity.has<Button>() && !entity.has<Draggable>()) || !IsSceneVisible(entity)) {
             return;
         }
         const auto local = point - rect.Position;
@@ -32,7 +33,8 @@ std::optional<flecs::entity> HitTest(flecs::world& world, glm::vec2 point) {
 } // namespace
 
 bool UIInputSystem::HasActivePress() const {
-    if (!pressed_ || !pressed_->is_alive() || !pressed_->has<Control>()) {
+    if (!pressed_ || !pressed_->is_alive() || !pressed_->has<Control>() ||
+        !IsSceneVisible(*pressed_)) {
         return false;
     }
     if (button_source_ && (!pressed_->has<Button>() || !pressed_->get<Button>().Down ||

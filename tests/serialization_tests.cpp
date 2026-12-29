@@ -573,6 +573,7 @@ void SceneFile(const std::filesystem::path& path) {
     sprite.Size = {4, 2};
     sprite.Color = {1, .5f, .3f, 1};
     scene.Entities[1].Camera = Camera2D{{12, 8}};
+    scene.Entities[1].Visible = false;
     auto& local = scene.Entities[0].Local;
     local.Position = {1, 2, 3};
     local.Scale = {2, 1, 1};
@@ -584,6 +585,10 @@ void SceneFile(const std::filesystem::path& path) {
     result.Entities[0].Components["Button"] = SceneFields{{"Disabled", true}};
     auto instance = result.Instantiate(world);
     auto entity = instance.Find("child");
+    Check(!IsSceneVisible(entity) && entity.get<SceneIdentity>().Visible,
+          "A hidden scene parent hides its children without changing their visibility");
+    entity.parent().get_mut<SceneIdentity>().Visible = true;
+    Check(IsSceneVisible(entity), "Showing the parent restores its children");
     Check(entity.parent() == instance.Find("root") && !instance.Find("unknown") &&
               entity.get<SceneIdentity>().Name == "Child" && entity.get<Button>().Disabled &&
               entity.get<Transform>().Position == local.Position &&

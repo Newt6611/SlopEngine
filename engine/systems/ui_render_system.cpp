@@ -1,6 +1,7 @@
 #include "engine/systems/ui_render_system.h"
 
 #include "engine/assets/font.h"
+#include "engine/assets/scene.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
@@ -50,7 +51,8 @@ void DrawControl(Canvas2D& canvas, const flecs::entity& entity, const Control& r
 
 void UIRenderSystem::Update(flecs::world& world) {
     detail::ForEachControlInPaintOrder(world, [&](flecs::entity entity, const Control& rect) {
-        DrawControl(canvas_, entity, rect);
+        if (IsSceneVisible(entity))
+            DrawControl(canvas_, entity, rect);
     });
 }
 
@@ -84,6 +86,8 @@ void UIRenderSystem::DrawPanel(flecs::entity entity, const Rectangle2D& panel,
 void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float pixels_per_unit,
                                  const ResolveLabel& resolve) const {
     for (auto entity : buttons) {
+        if (!IsSceneVisible(entity))
+            continue;
         const auto& bounds = entity.get<Control>();
         const auto& button = entity.get<Button>();
         const auto& style = entity.get<ButtonStyle>();
