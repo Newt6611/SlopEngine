@@ -188,9 +188,11 @@ void PrefabVisual::Load(RenderContext& context, const PrefabNodes& nodes,
                             &context.Assets.LoadFont(resolve(text->FontPath), preview_font_height,
                                                      {.PixelMetrics = true, .LightOnDark = true});
                 }
-                if (auto* sprite = entity.try_get<Sprite2D>())
-                    layers_[entity.id()].Image =
-                        &context.Assets.LoadSprite(resolve(sprite->TexturePath));
+                if (auto* sprite = entity.try_get<Sprite2D>()) {
+                    auto& layer = layers_[entity.id()];
+                    if (!sprite->TexturePath.empty())
+                        layer.Image = &context.Assets.LoadSprite(resolve(sprite->TexturePath));
+                }
                 if (auto* effect = entity.try_get<SpriteEffect2D>()) {
                     // An effect node animates its parent sprite, leaving siblings stationary.
                     auto target = entity.has<Sprite2D>() ? entity : entity.parent();
@@ -226,7 +228,10 @@ glm::vec2 Offset(const PrefabNode& node, flecs::entity root) {
     return result;
 }
 
-float HalfHeight(const PrefabNode& node, const Sprite2D& sprite) {
+float HalfHeight(const PrefabNode& node, const Sprite2D& sprite, flecs::entity root) {
+    // Panel layers are centered. Character layers keep their feet fixed when resized.
+    if (root.has<Rectangle2D>())
+        return sprite.Size.y * .5f;
     return (node.Defaults.contains("Sprite2D")
                 ? std::get<glm::vec2>(node.Defaults.at("Sprite2D").at("Size")).y
                 : sprite.Size.y) *
@@ -237,8 +242,11 @@ float HalfHeight(const PrefabNode& node, const Sprite2D& sprite) {
 bool PrefabVisual::Hit(const PrefabNodes& nodes, glm::vec2 point) {
     for (const auto& node : nodes) {
         auto local = point - Offset(node, nodes.front().Entity);
+        if (auto* rect = node.Entity.try_get<Rectangle2D>();
+            rect && glm::all(glm::lessThanEqual(glm::abs(local), rect->Size * .5f)))
+            return true;
         if (auto* sprite = node.Entity.try_get<Sprite2D>()) {
-            local.y -= HalfHeight(node, *sprite) - sprite->Size.y * .5f;
+            local.y -= HalfHeight(node, *sprite, nodes.front().Entity) - sprite->Size.y * .5f;
             if (sprite->Color.a > 0 &&
                 glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f)))
                 return true;
@@ -273,9 +281,9 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
             continue;
         const auto& layer = layers_.at(entity.id());
         const auto first = canvas.GetScene().SpriteItems.size();
-        const auto feet = center + glm::vec2{0, HalfHeight(node, *sprite)};
-        canvas.DrawSprite(*layer.Image, feet - sprite->Size * glm::vec2{.5f, 1.f}, sprite->Size,
-                          sprite->Color);
+        const auto feet = center + glm::vec2{0, HalfHeight(node, *sprite, nodes.front().Entity)};
+        canvas.DrawSprite(layer.Image ? *layer.Image : Sprite{},
+                          feet - sprite->Size * glm::vec2{.5f, 1.f}, sprite->Size, sprite->Color);
         if (time < 0)
             continue;
         if (layer.Clip && (layer.Loop || time < layer.Clip->Duration)) {
@@ -347,7 +355,7 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
             extent = std::max({extent, base.x, base.y});
         }
     }
-    if (auto* rect = prefab_.try_get<Rectangle2D>(); rect && nodes_.size() == 1)
+    if (auto* rect = prefab_.try_get<Rectangle2D>())
         extent = .65f * std::max({.01f, rect->Size.x * height / width, rect->Size.y});
     Canvas2D canvas({2 * extent * width / height, 2 * extent});
     canvas.Begin({int(width), int(height)});
