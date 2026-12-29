@@ -63,11 +63,13 @@ void UIRenderSystem::DrawText(const Text2D& text, glm::vec2 anchor, float pixels
     auto label = resolve(text, text.Size * pixels_per_unit);
     if (!label.Font || label.Text.empty() || label.Scale <= 0)
         return;
+    const float width = text.WrapWidth * pixels_per_unit;
     auto position = anchor + text.Offset * glm::vec2(pixels_per_unit, -pixels_per_unit);
     if (text.Centered)
-        position -= label.Font->MeasureText(label.Text, label.Scale) * .5f;
+        position -= label.Font->MeasureText(label.Text, label.Scale, width) * .5f;
     position = glm::roundEven(position / label.Scale) * label.Scale;
-    canvas_.DrawText(*label.Font, label.Text, position, label.Color, label.Scale);
+    canvas_.DrawText(*label.Font, label.Text, position, label.Color, label.Scale, TextAlign::LEFT,
+                     width);
 }
 
 void UIRenderSystem::DrawPanel(flecs::entity entity, const Rectangle2D& panel,

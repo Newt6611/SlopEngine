@@ -26,9 +26,9 @@ void DrawPreviewText(Canvas2D& canvas, const Text2D& text, Font& font, const glm
     const float scale = text.Size / preview_font_height;
     auto position = text.Offset * glm::vec2(1, -1);
     if (text.Centered)
-        position -= font.MeasureText(text.Text, scale) * .5f;
+        position -= font.MeasureText(text.Text, scale, text.WrapWidth) * .5f;
     const auto first = canvas.GetScene().SpriteItems.size();
-    canvas.DrawText(font, text.Text, position, color, scale);
+    canvas.DrawText(font, text.Text, position, color, scale, TextAlign::LEFT, text.WrapWidth);
     canvas.TransformSprites(first, model);
 }
 

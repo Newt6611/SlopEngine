@@ -75,6 +75,7 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&Text2D::Offset, "Offset")
         .member(&Text2D::Color, "Color")
         .member(&Text2D::Centered, "Centered")
+        .member(&Text2D::WrapWidth, "WrapWidth")
         .add<SceneData>();
     world.component<PointLight>()
         .member(&PointLight::Position, "Position")

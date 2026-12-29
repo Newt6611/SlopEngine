@@ -297,7 +297,7 @@ void ReflectedScene(const std::filesystem::path& path) {
                              {"Thickness", .125f}, {"Color", glm::vec4(.5f)}}},
                  {"Text2D", {{"Text", std::string("訓練")}, {"Key", std::string("TRAIN")},
                              {"FontPath", std::string("fonts/ui.ttf")}, {"Size", .35f},
-                             {"Offset", glm::vec2(1, 2)}, {"Centered", false}}},
+                             {"Offset", glm::vec2(1, 2)}, {"Centered", false}, {"WrapWidth", 4.65f}}},
                  {"StackLayout", {{"Direction", std::string("HORIZONTAL")}, {"Spacing", 7.f}}},
                  {"Control", {{"OffsetMin", glm::vec2(5, 6)}, {"MarginBefore", 3.f}}},
                  {"UIImage", {{"Color", glm::vec4(1, .5f, .2f, 1)}}}});
@@ -318,6 +318,7 @@ void ReflectedScene(const std::filesystem::path& path) {
     auto restored = second.entity();
     ApplySceneComponents(restored, loaded.Entities.front().Components);
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
+              restored.get<Text2D>().WrapWidth == 4.65f &&
               restored.get<ButtonMotion>().HoverY == .1f &&
               restored.get<ButtonMotion>().CurrentY == 0 &&
               restored.get<ButtonStyle>().UseHoverTextColor &&

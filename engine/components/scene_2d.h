@@ -24,6 +24,7 @@ struct Text2D {
     glm::vec2 Offset{};
     glm::vec4 Color{1};
     bool Centered = true;
+    float WrapWidth = 0; // Local units. Zero keeps each paragraph on one line.
 };
 
 // Local endpoints use world units with +Y up. Thickness scales with the entity.
