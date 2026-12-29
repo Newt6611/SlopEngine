@@ -175,6 +175,10 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 - Rectangle2D uses `Size`, `Color`, `CornerRadius`, `BorderWidth` and `BorderColor`.
   The border sits inside the rectangle. Radius and width are in local units
   and clamp to half the shorter side. Set the fill alpha to zero for an outline.
+- Add `Button` and `ButtonStyle` to a `Rectangle2D` to preview hover, pressed
+  and disabled colors. In scene **Play**, press inside the rectangle to capture
+  it. Dragging outside restores its normal colors until the pointer returns.
+  The editor never fires the button callback or saves pointer state.
 - Circle2D draws a disk centered on the entity. Set `Radius` and `Color`.
   A positive `Thickness` draws a ring inward from the outer edge. Both distances
   use local units. Unequal X and Y scales produce an ellipse.

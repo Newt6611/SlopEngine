@@ -1,6 +1,7 @@
 #include "engine/assets/animation_clip.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/button_style.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
@@ -146,6 +147,33 @@ void AnimationPlayback() {
     b.Play("Idle", true);
     b.Advance(0.1);
     CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
+}
+
+void ButtonRendering() {
+    flecs::world world;
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    Rectangle2D rect;
+    rect.BorderWidth = .05f;
+    ButtonStyle style;
+    style.PressedBorderColor = glm::vec4(.3f);
+    auto entity = world.entity().add<Transform>().set(rect).add<Button>().set(style);
+    auto& button = entity.get_mut<Button>();
+    auto check = [&](glm::vec4 color, glm::vec4 border) {
+        RunFrame(world, 0);
+        CHECK(scene.SpriteItems.size() == 1);
+        CHECK(scene.SpriteItems.front().Color == color);
+        CHECK(scene.SpriteItems.front().Effect.ExtraParameters == border);
+        CHECK(entity.get<Rectangle2D>().Color == rect.Color);
+    };
+    check(rect.Color, rect.BorderColor);
+    button.Hovered = true;
+    check(style.HoverColor, style.HoverBorderColor);
+    button.Down = true;
+    check(style.PressedColor, style.PressedBorderColor);
+    button.Hovered = false;
+    check(rect.Color, rect.BorderColor);
+    button.Hovered = button.Disabled = true;
+    check(style.DisabledColor, style.DisabledBorderColor);
 }
 
 void RectangleRendering() {
@@ -783,6 +811,7 @@ int main() {
     AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
+    ButtonRendering();
     RectangleRendering();
     CircleRendering();
     LineRendering();

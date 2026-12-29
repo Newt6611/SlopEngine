@@ -2,6 +2,7 @@
 #include "imgui_layer.h"
 
 #include "engine/assets/asset_manager.h"
+#include "engine/components/button_style.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/renderer/canvas_2d.h"
@@ -84,6 +85,7 @@ void Grid(Canvas2D& canvas, Vec origin, float pixels) {
 void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     if (ImGui::Button(playing_ ? "Stop" : "Play")) {
         playing_ = !playing_;
+        pressed_button_ = 0;
         playback_ = 0;
         dragging_ = {};
     }
@@ -124,6 +126,32 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const auto& io = ImGui::GetIO();
     Vec middle = start + size * .5f;
+    // Preview interaction without mutating the authored Button or firing game callbacks.
+    flecs::entity_t hovered_button = 0;
+    if (playing_) {
+        if (ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(Point(start), Point(start + size))) {
+            const Vec point = center + (Vec{io.MousePos.x, io.MousePos.y} - middle) * flip / pixels;
+            for (auto it = entities_.rbegin(); it != entities_.rend(); ++it) {
+                const auto* button = it->try_get<Button>();
+                const auto* rect = it->try_get<Rectangle2D>();
+                if (!button || !rect)
+                    continue;
+                const glm::mat2 basis(it->get<Transform>().WorldMatrix);
+                if (std::abs(glm::determinant(basis)) < 1e-8f)
+                    continue;
+                const Vec local = glm::inverse(basis) * (point - Position(*it));
+                if (glm::all(glm::lessThanEqual(glm::abs(local), rect->Size * .5f))) {
+                    if (!button->Disabled)
+                        hovered_button = it->id();
+                    break;
+                }
+            }
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || !ImGui::IsItemActive())
+            pressed_button_ = 0;
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+            pressed_button_ = hovered_button;
+    }
     if (!playing_) {
         Vec offset = (Vec{io.MousePos.x, io.MousePos.y} - middle) * flip;
         if (ImGui::IsItemHovered() && io.MouseWheel != 0) {
@@ -219,8 +247,18 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                               sprite->Color);
             canvas.TransformSprites(first, model);
         }
-        if (auto* rect = e.try_get<Rectangle2D>())
-            canvas.DrawRectangle(*rect, model);
+        if (auto* rect = e.try_get<Rectangle2D>()) {
+            auto* style = e.try_get<ButtonStyle>();
+            if (style && e.has<Button>()) {
+                Button preview;
+                preview.Disabled = e.get<Button>().Disabled;
+                preview.Hovered = hovered_button == e.id();
+                preview.Down = pressed_button_ == e.id();
+                canvas.DrawRectangle(style->Resolve(*rect, preview), model);
+            } else {
+                canvas.DrawRectangle(*rect, model);
+            }
+        }
         if (auto* line = e.try_get<Line2D>())
             canvas.DrawLine(*line, model);
         if (auto* circle = e.try_get<Circle2D>())

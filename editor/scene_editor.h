@@ -51,6 +51,7 @@ private:
     float pixels_ = 40;
     glm::vec2 center_{};
     flecs::entity dragging_;
+    flecs::entity_t pressed_button_ = 0;
     glm::vec2 grab_{};
     slop::SpritePass sprites_;
     std::unique_ptr<slop::Texture> target_;

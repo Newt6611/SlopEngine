@@ -1,6 +1,6 @@
 #include "component_registry.h"
 
-#include "engine/components/button.h"
+#include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/draggable.h"
 #include "engine/components/fly_camera_controller.h"
@@ -102,6 +102,14 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&Control::AnchorMax, "AnchorMax")
         .member(&Control::OffsetMin, "OffsetMin")
         .member(&Control::OffsetMax, "OffsetMax")
+        .add<SceneData>();
+    world.component<ButtonStyle>()
+        .member(&ButtonStyle::HoverColor, "HoverColor")
+        .member(&ButtonStyle::HoverBorderColor, "HoverBorderColor")
+        .member(&ButtonStyle::PressedColor, "PressedColor")
+        .member(&ButtonStyle::PressedBorderColor, "PressedBorderColor")
+        .member(&ButtonStyle::DisabledColor, "DisabledColor")
+        .member(&ButtonStyle::DisabledBorderColor, "DisabledBorderColor")
         .add<SceneData>();
     world.component<Button>().member(&Button::Disabled, "Disabled").add<SceneData>();
     world.component<Draggable>().member(&Draggable::Threshold, "Threshold").add<SceneData>();

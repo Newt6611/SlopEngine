@@ -1,4 +1,4 @@
-#include "engine/components/button.h"
+#include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/light.h"
 #include "engine/components/ui_image.h"
@@ -284,6 +284,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
+                 {"ButtonStyle", {{"HoverColor", glm::vec4(.43f)},
+                                  {"PressedBorderColor", glm::vec4(.4f)}}},
                  {"Rectangle2D", {{"Size", glm::vec2(4, 2)}, {"CornerRadius", .5f},
                                   {"BorderWidth", .125f}, {"BorderColor", glm::vec4(.25f)}}},
                  {"Circle2D", {{"Radius", 1.5f}, {"Thickness", .25f}, {"Color", glm::vec4(.2f)}}},
@@ -309,6 +311,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     auto restored = second.entity();
     ApplySceneComponents(restored, loaded.Entities.front().Components);
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
+              restored.get<ButtonStyle>().HoverColor == glm::vec4(.43f) &&
+              restored.get<ButtonStyle>().PressedBorderColor == glm::vec4(.4f) &&
               restored.get<Rectangle2D>().BorderWidth == .125f &&
               restored.get<Rectangle2D>().CornerRadius == .5f &&
               restored.get<Circle2D>().Radius == 1.5f &&

@@ -70,7 +70,7 @@ bool EditField(const std::string& name, SceneValue& value) {
             else if constexpr (std::is_same_v<T, float>)
                 return ImGui::DragFloat(label, &v, .01f);
             else {
-                if (name == "Color" && v.length() >= 3)
+                if (name.ends_with("Color") && v.length() >= 3)
                     return v.length() == 3 ? ImGui::ColorEdit3(label, &v.x)
                                            : ImGui::ColorEdit4(label, &v.x);
                 return ImGui::DragScalarN(label, ImGuiDataType_Float, &v.x, v.length(), .01f);
