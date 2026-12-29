@@ -1,7 +1,11 @@
 #include "engine/serialization/slop_file.h"
+#include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
+#include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include <simdjson.h>
 
@@ -53,6 +57,137 @@ void WriteVector(Builder& out, const auto& vector) {
         out.append(vector[i]);
     }
     out.end_array();
+}
+
+// These strings are the on-disk format, independent of the underlying enum values.
+constexpr std::pair<Interpolation, std::string_view> modes[] = {{Interpolation::STEP, "step"},
+                                                                {Interpolation::LINEAR, "linear"}};
+constexpr std::pair<Easing, std::string_view> curves[] = {{Easing::LINEAR, "linear"},
+                                                          {Easing::IN_QUAD, "in_quad"},
+                                                          {Easing::OUT_QUAD, "out_quad"},
+                                                          {Easing::IN_OUT_QUAD, "in_out_quad"},
+                                                          {Easing::IN_CUBIC, "in_cubic"},
+                                                          {Easing::OUT_CUBIC, "out_cubic"},
+                                                          {Easing::IN_OUT_CUBIC, "in_out_cubic"},
+                                                          {Easing::IN_SINE, "in_sine"},
+                                                          {Easing::OUT_SINE, "out_sine"},
+                                                          {Easing::IN_OUT_SINE, "in_out_sine"},
+                                                          {Easing::SMOOTHSTEP, "smoothstep"}};
+
+auto ReadEnum(const auto& entries, std::string_view name) {
+    for (auto [value, label] : entries)
+        if (label == name)
+            return value;
+    throw std::runtime_error("Unknown animation setting: " + std::string(name));
+}
+
+std::string_view EnumName(const auto& entries, auto value) {
+    for (auto [key, label] : entries)
+        if (key == value)
+            return label;
+    throw std::runtime_error("Invalid animation setting");
+}
+
+template <class T> constexpr std::string_view TrackType() {
+    if constexpr (std::is_same_v<T, float>)
+        return "float";
+    else if constexpr (std::is_same_v<T, glm::vec2>)
+        return "vec2";
+    else if constexpr (std::is_same_v<T, glm::vec3>)
+        return "vec3";
+    else if constexpr (std::is_same_v<T, glm::vec4>)
+        return "vec4";
+    else {
+        static_assert(std::is_same_v<T, glm::quat>);
+        return "quat";
+    }
+}
+
+template <class T> void CheckValue(const T& value) {
+    if constexpr (std::is_same_v<T, float>) {
+        if (!std::isfinite(value))
+            throw std::runtime_error("Expected a finite keyframe value");
+    } else {
+        for (int i = 0; i < value.length(); ++i)
+            CheckValue(value[i]);
+    }
+}
+
+template <class T> AnimationTrack<T> ReadTrack(simdjson::ondemand::object& track) {
+    std::string path(track["path"].get_string().value());
+    std::vector<Keyframe<T>> keys;
+    for (auto entry : track["keys"].get_array()) {
+        auto key = entry.get_object().value();
+        const double time = key["time"].get_double().value();
+        T value;
+        if constexpr (std::is_same_v<T, float>)
+            value = key["value"].get_float().value();
+        else if constexpr (std::is_same_v<T, glm::quat>) {
+            const auto q = ReadVector<glm::vec4>(key["value"].get_array().value());
+            value = glm::quat(q.w, q.x, q.y, q.z);
+        } else
+            value = ReadVector<T>(key["value"].get_array().value());
+        CheckValue(value);
+        const auto mode = ReadEnum(modes, key["interpolation"].get_string().value());
+        const auto curve = ReadEnum(curves, key["easing"].get_string().value());
+        keys.push_back({time, value, mode, curve});
+    }
+    return AnimationTrack<T>(std::move(path), std::move(keys));
+}
+
+AnimationClip ReadAnimation(simdjson::ondemand::object& root) {
+    std::vector<AnimationClip::Track> tracks;
+    auto data = root["data"].get_object().value();
+    for (auto entry : data["tracks"].get_array()) {
+        auto track = entry.get_object().value();
+        const auto type = track["type"].get_string().value();
+        if (type == TrackType<float>())
+            tracks.emplace_back(ReadTrack<float>(track));
+        else if (type == TrackType<glm::vec2>())
+            tracks.emplace_back(ReadTrack<glm::vec2>(track));
+        else if (type == TrackType<glm::vec3>())
+            tracks.emplace_back(ReadTrack<glm::vec3>(track));
+        else if (type == TrackType<glm::vec4>())
+            tracks.emplace_back(ReadTrack<glm::vec4>(track));
+        else if (type == TrackType<glm::quat>())
+            tracks.emplace_back(ReadTrack<glm::quat>(track));
+        else
+            throw std::runtime_error("Unknown animation track type: " + std::string(type));
+    }
+    return AnimationClip(std::move(tracks));
+}
+
+template <class T> void WriteTrack(Builder& out, const AnimationTrack<T>& track) {
+    if (!simdjson::validate_utf8(track.GetPath()))
+        throw std::runtime_error("Expected a UTF-8 animation track path");
+    out.append_raw("\n    {");
+    out.append_key_value("type", TrackType<T>());
+    out.append_comma();
+    out.append_key_value("path", track.GetPath());
+    out.append_raw(R"(,"keys":[)");
+    bool first = true;
+    for (const auto& key : track.GetKeys()) {
+        if (!first)
+            out.append_comma();
+        first = false;
+        out.append_raw("\n      {");
+        out.append_key_value("time", key.Time);
+        out.append_raw(R"(,"value":)");
+        const auto& v = key.Value;
+        CheckValue(v);
+        if constexpr (std::is_same_v<T, float>)
+            out.append(v);
+        else if constexpr (std::is_same_v<T, glm::quat>)
+            WriteVector(out, glm::vec4{v.x, v.y, v.z, v.w});
+        else
+            WriteVector(out, v);
+        out.append_comma();
+        out.append_key_value("interpolation", EnumName(modes, key.Mode));
+        out.append_comma();
+        out.append_key_value("easing", EnumName(curves, key.Curve));
+        out.end_object();
+    }
+    out.append_raw("\n    ]}");
 }
 
 ParticleDefinition2D ReadParticle(simdjson::ondemand::object& root) {
@@ -301,6 +436,8 @@ SlopFile ReadFile(const std::filesystem::path& path) {
         if (root["version"].get_uint64().value() != 1)
             throw std::runtime_error("Unsupported .slop version");
         const auto type = root["type"].get_string().value();
+        if (type == "animation_clip")
+            return ReadAnimation(root);
         if (type == "particle2d")
             return ReadParticle(root);
         if (type == "scene")
@@ -342,6 +479,27 @@ ParticleDefinition2D LoadParticle2D(const std::filesystem::path& path) {
     if (auto* p = std::get_if<ParticleDefinition2D>(&file))
         return std::move(*p);
     throw std::runtime_error("Expected a particle2d file: " + path.string());
+}
+
+AnimationClip LoadAnimationClip(const std::filesystem::path& path) {
+    auto file = ReadFile(path);
+    if (auto* clip = std::get_if<AnimationClip>(&file))
+        return std::move(*clip);
+    throw std::runtime_error("Expected an animation_clip file: " + path.string());
+}
+
+void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& clip) {
+    Builder out;
+    out.append_raw(R"({"version":1,"type":"animation_clip","data":{"tracks":[)");
+    bool first = true;
+    for (const auto& track : clip.Tracks) {
+        if (!first)
+            out.append_comma();
+        first = false;
+        std::visit([&](const auto& value) { WriteTrack(out, value); }, track);
+    }
+    out.append_raw("\n  ]}}\n");
+    WriteFile(path, out);
 }
 
 void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene) {

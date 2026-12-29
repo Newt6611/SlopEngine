@@ -251,6 +251,32 @@ cmake --build build --target animation_example
 ./build/examples/animation/animation_example
 ```
 
+## Animation clip files
+
+Save a property animation as a version 1 `animation_clip` asset. Keep the loaded
+clip alive while an animation library or player references it.
+
+```cpp
+#include "engine/serialization/animation_serializer.h"
+
+slop::AnimationClip jump({
+    slop::AnimationTrack<glm::vec3>("Body/Transform.Position", {
+        {0.0, {0, 0, 0}, slop::Interpolation::LINEAR, slop::Easing::OUT_QUAD},
+        {0.4, {0, 2, 0}, slop::Interpolation::LINEAR, slop::Easing::IN_QUAD},
+        {0.8, {0, 0, 0}},
+    }),
+});
+slop::SaveAnimationClip("jump.slop", jump);
+auto loaded = slop::LoadAnimationClip("jump.slop");
+```
+
+Each entry in `data.tracks` has a property `path`, a `type` and an ordered
+`keys` array. Supported types are `float`, `vec2`, `vec3`, `vec4` and `quat`.
+Quaternion components use `[x, y, z, w]` order. Each key stores `time` in seconds,
+`value`, `interpolation` and `easing`. The last two fields control the segment
+to the next key. Duration comes from the latest key across all tracks.
+The library supplies the clip name and the player controls speed and looping.
+
 ## Particle asset files
 
 A version 1 `particle2d` asset is a UTF-8 JSON document with a `.slop`

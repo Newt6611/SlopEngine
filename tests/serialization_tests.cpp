@@ -7,10 +7,12 @@
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
+#include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
 #include "engine/serialization/slop_file.h"
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -31,6 +33,77 @@ template <class Error> void ExpectFailure(auto operation) {
         return;
     }
     throw std::runtime_error("Expected invalid data to be rejected");
+}
+
+void AnimationFile(const std::filesystem::path& path) {
+    const AnimationClip original({
+        AnimationTrack<float>("Body/Glow.Strength", {{0, 0, Interpolation::STEP}, {.75, 1}}),
+        AnimationTrack<glm::vec2>("UI.Size", {{0, {1, 3}}, {1, {3, 5}}}),
+        AnimationTrack<glm::vec3>(
+            "Body/Transform.Position",
+            {{0, {0, 0, 0}, Interpolation::LINEAR, Easing::OUT_QUAD}, {1.0000000001, {2, 3, 4}}}),
+        AnimationTrack<glm::vec4>("Sprite.Color", {{0, {1, .5f, .25f, 1}}, {1, {0, 0, 1, 0}}}),
+        AnimationTrack<glm::quat>("角色/Transform.Rotation",
+                                  {{0, {1, 0, 0, 0}}, {1, {0, 0, 1, 0}}}),
+    });
+    SaveAnimationClip(path, original);
+    Check(std::holds_alternative<AnimationClip>(LoadSlopFile(path)), "Clip dispatch");
+    ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
+    const auto loaded = LoadAnimationClip(path);
+    Check(loaded.Duration == original.Duration && loaded.Tracks.size() == original.Tracks.size(),
+          "Clip duration or track count changed");
+    for (std::size_t i = 0; i < original.Tracks.size(); ++i) {
+        std::visit(
+            [&]<class T>(const AnimationTrack<T>& before) {
+                const auto& after = std::get<AnimationTrack<T>>(loaded.Tracks[i]);
+                Check(before.GetPath() == after.GetPath(), "Track path changed");
+                Check(before.GetKeys().size() == after.GetKeys().size(), "Missing keys");
+                for (double t : {0., .25, .5, .75, 1., 2.})
+                    Check(before.Sample(t) == after.Sample(t), "Animation sample changed");
+            },
+            original.Tracks[i]);
+    }
+
+    std::vector<Keyframe<float>> keys;
+    for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
+                       Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
+                       Easing::OUT_SINE, Easing::IN_OUT_SINE, Easing::SMOOTHSTEP})
+        keys.push_back({double(keys.size()), 1.f, Interpolation::LINEAR, curve});
+    SaveAnimationClip(path, AnimationClip({AnimationTrack<float>("Glow.Strength", keys)}));
+    const auto eased = LoadAnimationClip(path);
+    const auto& round_trip = std::get<AnimationTrack<float>>(eased.Tracks.at(0)).GetKeys();
+    Check(round_trip.size() == keys.size(), "Easing key count changed");
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        Check(round_trip[i].Curve == keys[i].Curve, "Easing changed");
+
+    // A hand-authored file checks quaternion order independently of the writer.
+    const auto write = [&](std::string_view type, std::string_view keys) {
+        std::ofstream(path)
+            << R"({"version":1,"type":"animation_clip","data":{"tracks":[{"path":"Root.Rotation","type":")"
+            << type << R"(","keys":[)" << keys << "]}]}}";
+    };
+    write("quat", R"({"time":0,"value":[0,0,0,1],"interpolation":"linear","easing":"linear"})");
+    const auto rotation = LoadAnimationClip(path);
+    Check(std::get<AnimationTrack<glm::quat>>(rotation.Tracks[0]).Sample(0).w == 1.f,
+          "Quaternion order must be xyzw");
+
+    const auto reject = [&](std::string_view type, std::string_view keys) {
+        write(type, keys);
+        ExpectFailure<std::runtime_error>([&] { (void)LoadAnimationClip(path); });
+    };
+    reject("unknown", "");
+    reject("float", "");
+    reject("vec3", R"({"time":0,"value":[1,2],"interpolation":"linear","easing":"linear"})");
+    reject("quat", R"({"time":0,"value":[0,0,0,0],"interpolation":"linear","easing":"linear"})");
+    reject("float", R"({"time":0,"value":1,"interpolation":"bad","easing":"linear"})");
+    reject("float", R"({"time":0,"value":1,"interpolation":"step","easing":"bad"})");
+    reject("float", R"({"time":1,"value":1,"interpolation":"linear","easing":"in_quad"},
+                       {"time":1,"value":2,"interpolation":"linear","easing":"in_quad"})");
+
+    SaveAnimationClip(path, original);
+    const AnimationClip invalid({AnimationTrack<float>("Value", {{0, INFINITY}})});
+    ExpectFailure<std::runtime_error>([&] { SaveAnimationClip(path, invalid); });
+    Check(LoadAnimationClip(path).Duration == original.Duration, "Failed save replaced valid clip");
 }
 
 void Translations(const std::filesystem::path& path) {
@@ -282,6 +355,8 @@ int main() {
         std::filesystem::temp_directory_path() / ("slop_json_" + std::to_string(stamp));
     std::filesystem::create_directory(dir);
     Translations(dir / "strings.json");
+    AnimationFile(dir / "animation.slop");
+    std::filesystem::remove(dir / "animation.slop");
     ParticleFile(dir / "firework.slop");
     SceneFile(dir / "scene.slop");
     ParticleLinks(dir);

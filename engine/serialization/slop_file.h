@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/assets/animation_clip.h"
 #include "engine/assets/particle_definition_2d.h"
 #include "engine/components/particle_emitter_2d.h"
 #include "engine/components/scene_2d.h"
@@ -29,7 +30,7 @@ struct SceneDefinition {
     std::vector<SceneNode> Entities;
 };
 
-using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition>;
+using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip>;
 
 [[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path);
 void ReloadParticleAsset(ParticleEmitter2D& emitter);

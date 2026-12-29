@@ -101,10 +101,12 @@ void Workspace::Open(const fs::path& path) {
         auto asset = LoadSlopFile(file);
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
             Add(std::make_unique<SceneEditor>(*scene), file);
-        } else {
+        } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
             auto particle = std::make_unique<ParticleEditor>(context_);
-            particle->SetParticle(std::get<ParticleDefinition2D>(std::move(asset)));
+            particle->SetParticle(std::move(*definition));
             Add(std::move(particle), file);
+        } else {
+            throw std::runtime_error("Animation clips cannot be edited yet.");
         }
         if (file.parent_path() != directory_)
             Browse(file.parent_path());

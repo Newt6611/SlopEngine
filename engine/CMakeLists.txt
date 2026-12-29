@@ -6,6 +6,7 @@ add_library(engine STATIC
     audio/audio_system.cpp
     assets/easing.h
     assets/particle_definition_2d.h
+    serialization/animation_serializer.h
     serialization/particle_serializer.h
     serialization/component_registry.cpp
     serialization/component_registry.h

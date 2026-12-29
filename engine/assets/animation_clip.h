@@ -28,6 +28,7 @@ public:
     AnimationTrack(std::string path, std::vector<Keyframe<T>> keys);
 
     [[nodiscard]] const std::string& GetPath() const { return path_; }
+    [[nodiscard]] const std::vector<Keyframe<T>>& GetKeys() const { return keys_; }
     [[nodiscard]] double GetDuration() const { return keys_.back().Time; }
     [[nodiscard]] T Sample(double time) const;
 
