@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -42,15 +43,33 @@ bool CheckSceneLoad(slop::Device& device) {
     slop::SceneDefinition source{"Example", {{"root", "Root", "", {}}}};
     source.Entities.front().Local.Position = {2, 3, 0};
     slop::SaveScene(root / "scenes/example.slop", source);
+    fs::create_directories(root / "clips/pieces");
+    fs::create_directories(root / "effects");
+    slop::SaveAnimationClip(root / "clips/pieces/jump.slop",
+                            slop::AnimationClip({
+                                slop::AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}}),
+                            }));
+    slop::SaveParticle2D(root / "effects/dust.slop", {.Name = "Dust", .Count = 12});
+    std::ofstream(root / "effects/notes.txt") << "Ignored";
     std::ofstream(root / "game.slop")
         << R"({"version":1,"type":"project","name":"Example","data":{"assets":".",)"
+           R"("animations":"clips","particles":"effects",)"
            R"("module":"game","scenes":{"start":"scenes/example.slop"},"startup_scene":"start"}})";
     auto project = slop::LoadProject(root / "game.slop");
     slop::AssetManager assets(device, project, false);
     if (!fs::equivalent(assets.GetBasePath(), root))
         return false;
-    assets.PreloadScenes(project);
+    // A getter must not load a file even if it exists on disk.
+    try {
+        (void)assets.GetParticle("effects/dust.slop");
+        return false;
+    } catch (const std::runtime_error&) {
+    }
+    assets.Preload(project);
     fs::remove_all(root);
+    if (assets.GetParticle("effects/./dust.slop").Count != 12 ||
+        assets.GetAnimationClip("clips/pieces/jump.slop").Duration != 1)
+        return false;
     const auto& scene = assets.GetScene(project.StartupScene.value());
     flecs::world world;
     auto instance = scene.Instantiate(world);
@@ -121,8 +140,12 @@ bool CheckParticleReload(slop::Device& device) {
     const auto path = root / "particles/dust.slop";
     slop::ParticleDefinition2D dust{.Name = "Dust", .Count = 20};
     slop::SaveParticle2D(path, dust);
-    slop::AssetManager assets(device, root);
-    const auto& cached = assets.LoadParticle("particles/dust.slop");
+    slop::ProjectDefinition project;
+    project.Assets = root;
+    project.ParticleDirectory = "particles";
+    slop::AssetManager assets(device, project, true);
+    assets.Preload(project);
+    const auto& cached = assets.GetParticle("particles/dust.slop");
     if (cached.Count != 20 || &assets.LoadParticle("particles/./dust.slop") != &cached)
         return false;
 

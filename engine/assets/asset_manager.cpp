@@ -36,7 +36,17 @@ AssetManager::AssetManager(Device& device, const ProjectDefinition& project, boo
 
 AssetManager::~AssetManager() = default;
 
-void AssetManager::PreloadScenes(const ProjectDefinition& project, const SceneRegistry& types) {
+void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry& types) {
+    const auto preload_directory = [&](const std::filesystem::path& directory, auto load) {
+        if (directory.empty())
+            return;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(project.Assets / directory)) {
+            if (entry.path().extension() == ".slop" && entry.is_regular_file())
+                (this->*load)(entry.path().lexically_relative(project.Assets));
+        }
+    };
+    preload_directory(project.AnimationDirectory, &AssetManager::LoadAnimationClip);
+    preload_directory(project.ParticleDirectory, &AssetManager::LoadParticle);
     for (const auto& [name, path] : project.Scenes) {
         if (!scenes_.contains(name))
             scenes_.emplace(name, LoadScene(path, types));
@@ -60,6 +70,23 @@ SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
     if (!scene)
         throw std::runtime_error("Expected scene at " + path.string());
     return std::move(*scene);
+}
+
+template <class T>
+const T& AssetManager::GetSource(const std::filesystem::path& path, const SourceCache<T>& cache) const {
+    const auto& root = source_root_.empty() ? base_path_ : source_root_;
+    auto it = cache.find((root / path).lexically_normal());
+    if (it == cache.end())
+        throw std::runtime_error("Asset was not preloaded: " + path.string());
+    return *it->second.Value;
+}
+
+const ParticleDefinition2D& AssetManager::GetParticle(const std::filesystem::path& path) const {
+    return GetSource(path, particles_);
+}
+
+const AnimationClip& AssetManager::GetAnimationClip(const std::filesystem::path& path) const {
+    return GetSource(path, animations_);
 }
 
 const ParticleDefinition2D& AssetManager::LoadParticle(const std::filesystem::path& path) {

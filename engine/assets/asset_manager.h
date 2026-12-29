@@ -39,7 +39,10 @@ public:
 
     [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
 
-    void PreloadScenes(const ProjectDefinition& project, const SceneRegistry& types = ComponentRegistry());
+    void Preload(const ProjectDefinition& project, const SceneRegistry& types = ComponentRegistry());
+    // Getters only access memory and throw if an asset was not preloaded.
+    [[nodiscard]] const ParticleDefinition2D& GetParticle(const std::filesystem::path& path) const;
+    [[nodiscard]] const AnimationClip& GetAnimationClip(const std::filesystem::path& path) const;
     [[nodiscard]] const SceneDefinition& GetScene(const std::string& name) const;
 
     // Pass the project registry for scenes with game-defined fields.
@@ -75,6 +78,8 @@ private:
     };
     template <class T> using SourceCache = std::unordered_map<std::filesystem::path, SourceAsset<T>>;
 
+    template <class T>
+    const T& GetSource(const std::filesystem::path& path, const SourceCache<T>& cache) const;
     template <class T>
     const T& LoadSource(const std::filesystem::path& path, SourceCache<T>& cache,
                         T (*load)(const std::filesystem::path&));

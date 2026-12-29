@@ -198,6 +198,8 @@ library suffix. The game can link its components directly.
   "data": {
     "module": "build/game_components",
     "assets": "assets",
+    "animations": "animations",
+    "particles": "particles",
     "startup_scene": "menu",
     "scenes": { "menu": "scenes/menu.slop" },
     "window": { "title": "My Game", "width": 1280, "height": 720, "resizable": true }
@@ -224,11 +226,23 @@ under **Assets → Scenes** and opens the startup scene after registering
 the project's components and prefabs. Without a startup scene it opens
 an empty scene.
 
-`LoadProject` checks the index without reading scene files. Call
-`assets.PreloadScenes(project, types)` once at startup to parse every listed
-scene. Later, `assets.GetScene(name)` returns a cached definition and throws
-if the name was never preloaded. A game can choose its own entry point or
-use `*project.StartupScene` when set.
+`LoadProject` reads the manifest. Call `assets.Preload(project, types)`
+once at startup to parse each listed scene and every `.slop` file under
+the optional `animations` and `particles` directories, including subdirectories.
+Both paths start at the asset root. Keep each directory dedicated to its
+asset type. A missing configured directory or invalid file fails startup.
+
+```cpp
+assets.Preload(project, types);
+const auto& menu = assets.GetScene("menu");
+const auto& jump = assets.GetAnimationClip("animations/jump.slop");
+const auto& dust = assets.GetParticle("particles/dust.slop");
+```
+
+These getters only read memory and throw if the asset is absent. The game
+can choose its own entry point or use `*project.StartupScene` when set.
+Development hot reload updates cached clips and particles in place. Restart
+to include newly added files.
 
 ### Reflected scene components
 
@@ -356,7 +370,7 @@ game::RegisterPrefabs(world);
 const auto types = slop::ReflectSceneComponents(world);
 for (auto prefab : slop::RegisteredPrefabs(world))
     slop::LoadPrefabOverrides(prefab, project.Assets, types);
-assets.PreloadScenes(project, types);
+assets.Preload(project, types);
 
 // Later, when entering a game state
 auto instance = assets.GetScene("knights").Instantiate(world);

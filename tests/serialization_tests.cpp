@@ -644,7 +644,8 @@ int main() {
     for (auto invalid : {R"("startup_scene":"missing")", R"("scenes":{"":"a.slop"})",
                          R"("scenes":{"a":"a.slop","a":"b.slop"})",
                          R"("scenes":{"a":"sub/../../a.slop"})", R"("scenes":{"a":"/a.slop"})",
-                         R"("scenes":{"a":"a.png"})", R"("scenes":[])"}) {
+                         R"("scenes":{"a":"a.png"})", R"("scenes":[])",
+                         R"("animations":"../clips")", R"("particles":"/effects")"}) {
         write_scenes(invalid);
         ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
     }

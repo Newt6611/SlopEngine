@@ -583,6 +583,10 @@ SlopFile ReadFile(const std::filesystem::path& path,
             const auto root_dir = std::filesystem::absolute(path).parent_path();
             project.Module = root_dir / ReadRelativePath(data["module"].get_string().value(), "module");
             project.Assets = root_dir / ReadRelativePath(data["assets"].get_string().value(), "assets");
+            if (auto dir = data["animations"]; dir.error() != simdjson::NO_SUCH_FIELD)
+                project.AnimationDirectory = ReadRelativePath(dir.get_string().value(), "animations");
+            if (auto dir = data["particles"]; dir.error() != simdjson::NO_SUCH_FIELD)
+                project.ParticleDirectory = ReadRelativePath(dir.get_string().value(), "particles");
             ReadProjectScenes(data, project);
             project.Window.Title = project.Name;
             ReadWindow(data, project.Window);

@@ -16,6 +16,8 @@ struct ProjectDefinition {
     // Scene paths are relative to Assets, ready for AssetManager::LoadScene.
     std::map<std::string, std::filesystem::path> Scenes;
     std::optional<std::string> StartupScene;
+    std::filesystem::path AnimationDirectory;
+    std::filesystem::path ParticleDirectory;
     WindowConfig Window{.Title = {}, .Width = 1280, .Height = 720, .Resizable = true};
 };
 
