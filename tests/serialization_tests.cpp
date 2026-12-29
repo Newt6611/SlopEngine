@@ -2,6 +2,7 @@
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/light.h"
+#include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
 #include "engine/core/logger.h"
 #include "engine/localization/localization.h"
@@ -297,7 +298,8 @@ void ReflectedScene(const std::filesystem::path& path) {
                  {"Text2D", {{"Text", std::string("訓練")}, {"Key", std::string("TRAIN")},
                              {"FontPath", std::string("fonts/ui.ttf")}, {"Size", .35f},
                              {"Offset", glm::vec2(1, 2)}, {"Centered", false}}},
-                 {"Control", {{"OffsetMin", glm::vec2(5, 6)}}},
+                 {"StackLayout", {{"Direction", std::string("HORIZONTAL")}, {"Spacing", 7.f}}},
+                 {"Control", {{"OffsetMin", glm::vec2(5, 6)}, {"MarginBefore", 3.f}}},
                  {"UIImage", {{"Color", glm::vec4(1, .5f, .2f, 1)}}}});
     SceneDefinition scene{"Registry", {{"one", "Entity", "", {}}}};
     auto& components = scene.Entities.front().Components;
@@ -328,9 +330,15 @@ void ReflectedScene(const std::filesystem::path& path) {
               restored.get<Line2D>().Thickness == .125f &&
               !restored.get<Button>().Clicked && restored.get<PointLight>().Intensity == 3.5f &&
               restored.get<PointLight>().Color == glm::vec3(.2f, .4f, .6f) &&
+              restored.get<StackLayout>().Direction == LayoutDirection::HORIZONTAL &&
+              restored.get<StackLayout>().Spacing == 7 &&
+              restored.get<Control>().MarginBefore == 3 &&
               restored.get<Control>().OffsetMin == glm::vec2(5, 6) &&
               restored.get<UIImage>().Color == glm::vec4(1, .5f, .2f, 1),
           "Registry round trip across worlds");
+    ExpectFailure<std::runtime_error>([&] {
+        ApplySceneComponents(restored, {{"StackLayout", {{"Direction", std::string("SIDEWAYS")}}}});
+    });
     restored.remove<PointLight>();
     Check(!CaptureSceneComponents(restored).contains("PointLight"), "Removed reflected component");
     components["PointLight"]["Intensity"] = true;

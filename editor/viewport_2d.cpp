@@ -4,11 +4,13 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
+#include "engine/components/control.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/rhi/device.h"
+#include "engine/systems/ui_layout_system.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,13 +112,31 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     for (auto e : entities_)
         if (e.has<Camera2D>())
             camera = e;
+    // Use logical canvas coordinates even while the editor is panned or zoomed.
+    const Vec frame = camera ? camera.get<Camera2D>().Size : Camera2D{}.Size;
+    const Vec camera_center = camera ? Position(camera) : Vec{};
+    auto layout = [&] {
+        UILayoutSystem::Arrange(world_, frame * unit);
+        for (auto e : entities_) {
+            const auto* control = e.try_get<Control>();
+            const auto* rect = e.try_get<Rectangle2D>();
+            if (!control || !rect || rect->Size.x <= 0 || rect->Size.y <= 0)
+                continue;
+            const Vec midpoint = control->Position + control->Size * .5f;
+            const Vec position = camera_center + (midpoint / unit - frame * .5f) * flip;
+            const Vec scale = control->Size / (rect->Size * unit);
+            // Only the derived matrix changes. Saving preserves the authored transform.
+            e.get_mut<Transform>().WorldMatrix = glm::scale(
+                glm::translate(glm::mat4(1), glm::vec3(position, 0)), glm::vec3(scale, 1));
+        }
+    };
+    layout();
     const auto cursor = ImGui::GetCursorScreenPos();
     Vec start{cursor.x, cursor.y};
     float pixels = pixels_;
     Vec center = center_;
     if (playing_) {
-        auto frame = camera ? camera.get<Camera2D>().Size : Camera2D{}.Size;
-        center = camera ? Position(camera) : Vec{};
+        center = camera_center;
         pixels = std::min(size.x / frame.x, size.y / frame.y);
         start += (size - frame * pixels) * .5f;
         size = frame * pixels;
@@ -176,6 +196,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 }
             }
             dragging_ = selected_;
+            if (dragging_ && dragging_.has<Control>() && dragging_.has<Rectangle2D>())
+                dragging_ = {};
             if (dragging_)
                 grab_ = world - Position(dragging_);
         }
@@ -192,6 +214,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 dragging_.modified<Transform>();
                 Dirty = true;
                 RunFrame(world_, 0);
+                layout();
             }
         }
     }

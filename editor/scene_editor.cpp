@@ -9,7 +9,7 @@
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
-#include "engine/components/stack_layout.h"
+#include "engine/components/control.h"
 #include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
@@ -42,10 +42,6 @@ void RegisterEditorTypes(flecs::world& world) {
         .member(&Label::Scale, "Scale")
         .member(&Label::Align, "Align")
         .member(&Label::Wrap, "Wrap");
-    world.component<StackLayout>()
-        .member(&StackLayout::Direction, "Direction")
-        .member(&StackLayout::Spacing, "Spacing")
-        .member(&StackLayout::Padding, "Padding");
     world.component<AudioSource>()
         .member(&AudioSource::Volume, "Volume")
         .member(&AudioSource::Pitch, "Pitch")
@@ -301,6 +297,10 @@ void SceneEditor::Inspector() {
     if (part_ == 0) {
         auto& identity = selected_.get_mut<SceneIdentity>();
         Dirty |= ImGui::InputText("Name", &identity.Name);
+        const bool managed = view2d_ && selected_.has<Control>() && selected_.has<Rectangle2D>();
+        if (managed)
+            ImGui::TextDisabled("Control layout sets the 2D bounds.");
+        ImGui::BeginDisabled(managed);
         ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
         auto& t = selected_.get_mut<Transform>();
         auto angles = glm::degrees(glm::eulerAngles(t.Rotation));
@@ -326,6 +326,7 @@ void SceneEditor::Inspector() {
             selected_.modified<Transform>();
             Dirty = true;
         }
+        ImGui::EndDisabled();
     }
     if (auto it = instances_.find(selected_.id()); it != instances_.end()) {
         auto& instance = it->second;
@@ -460,10 +461,16 @@ void SceneEditor::Inspector() {
             auto fields = type.Read(selected_);
             for (const auto& field : type.Fields) {
                 auto& value = fields.at(field.Name);
-                if (EditField(field.Name, value)) {
-                    type.Write(selected_, {{field.Name, value}});
-                    Dirty = true;
+                if (type.Name == "StackLayout" && field.Name == "Direction") {
+                    int direction = std::get<std::string>(value) == "HORIZONTAL" ? 0 : 1;
+                    if (!ImGui::Combo("Direction", &direction, "Horizontal\0Vertical\0"))
+                        continue;
+                    value = std::string(direction == 0 ? "HORIZONTAL" : "VERTICAL");
+                } else if (!EditField(field.Name, value)) {
+                    continue;
                 }
+                type.Write(selected_, {{field.Name, value}});
+                Dirty = true;
             }
         }
         ImGui::PopID();

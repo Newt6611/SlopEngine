@@ -834,6 +834,13 @@ the stack axis. When short on space, the stack shrinks their lengths in
 proportion to their desired sizes. Text wraps at draw time without reflowing
 the stack.
 
+In a scene, give the parent both `Control` and `StackLayout`. Choose
+`VERTICAL` or `HORIZONTAL` in the Inspector. Give each button a child
+`Control` and a `Rectangle2D`. The camera converts the rectangle's local size
+to logical canvas pixels for measurement. Set `Control.MarginBefore` to add
+space before one child. This margin shrinks with the child when space is tight.
+The 2D editor previews these bounds without saving them into the transform.
+
 A stack overrides its direct child controls' anchors and offsets without
 changing the stored values. Detaching a child restores its anchored layout.
 Children without a control consume no space. See the horizontal preview

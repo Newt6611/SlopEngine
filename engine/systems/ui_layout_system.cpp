@@ -3,6 +3,7 @@
 #include "engine/assets/font.h"
 #include "engine/components/control.h"
 #include "engine/components/label.h"
+#include "engine/components/scene_2d.h"
 #include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
 #include "engine/renderer/canvas_2d.h"
@@ -17,11 +18,13 @@
 namespace slop {
 namespace {
 
-glm::vec2 MeasureContent(const flecs::entity& entity) {
+glm::vec2 MeasureContent(const flecs::entity& entity, glm::vec2 pixels_per_unit) {
     glm::vec2 size{0};
+    if (const auto* rect = entity.try_get<Rectangle2D>())
+        size = glm::max(size, rect->Size * pixels_per_unit);
     if (entity.has<UIImage>()) {
         if (const auto* sprite = entity.get<UIImage>().Sprite) {
-            size = sprite->PixelSize;
+            size = glm::max(size, sprite->PixelSize);
         }
     }
     if (entity.has<Label>()) {
@@ -48,7 +51,9 @@ StackMetrics MeasureStack(const flecs::entity& entity, const StackLayout& stack)
         if (!child.has<Control>()) {
             return;
         }
-        const auto size = child.get<Control>().DesiredSize;
+        const auto& control = child.get<Control>();
+        auto size = control.DesiredSize;
+        size[axis] += std::max(0.f, control.MarginBefore);
         metrics.Content[axis] += size[axis];
         metrics.Content[1 - axis] = std::max(metrics.Content[1 - axis], size[1 - axis]);
         ++metrics.Count;
@@ -73,6 +78,7 @@ void ArrangeStack(const flecs::entity& entity, const Control& parent, const Stac
             return;
         }
         auto& rect = child.get_mut<Control>();
+        position[axis] += std::max(0.f, rect.MarginBefore) * shrink;
         rect.Position = position;
         rect.Size = inner;
         rect.Size[axis] = rect.DesiredSize[axis] * shrink + extra;
@@ -83,6 +89,15 @@ void ArrangeStack(const flecs::entity& entity, const Control& parent, const Stac
 } // namespace
 
 void UILayoutSystem::Update(flecs::world& world) {
+    Arrange(world, canvas_.GetLogicalSize());
+}
+
+void UILayoutSystem::Arrange(flecs::world& world, glm::vec2 canvas_size) {
+    glm::vec2 pixels_per_unit{1};
+    world.each([&](const Camera2D& camera) {
+        if (camera.Size.x > 0 && camera.Size.y > 0)
+            pixels_per_unit = canvas_size / camera.Size;
+    });
     struct Node {
         flecs::entity Handle;
         Control& Rect;
@@ -103,7 +118,7 @@ void UILayoutSystem::Update(flecs::world& world) {
     // Measure children first so nested stacks can report their natural size.
     for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
         auto& node = *it;
-        node.Rect.DesiredSize = MeasureContent(node.Handle);
+        node.Rect.DesiredSize = MeasureContent(node.Handle, pixels_per_unit);
         if (node.Handle.has<StackLayout>()) {
             node.Stack = MeasureStack(node.Handle, node.Handle.get<StackLayout>());
             auto size = node.Stack->Content + 2 * node.Stack->Padding;
@@ -117,7 +132,7 @@ void UILayoutSystem::Update(flecs::world& world) {
         auto& rect = node.Rect;
         if (!node.Managed) {
             const auto position = node.Parent ? node.Parent->Position : glm::vec2{0};
-            const auto size = node.Parent ? node.Parent->Size : canvas_.GetLogicalSize();
+            const auto size = node.Parent ? node.Parent->Size : canvas_size;
             const auto start = size * rect.AnchorMin + rect.OffsetMin;
             const auto end = size * rect.AnchorMax + rect.OffsetMax;
             rect.Position = position + start;

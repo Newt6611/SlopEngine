@@ -7,6 +7,7 @@
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/light.h"
 #include "engine/components/scene_2d.h"
+#include "engine/components/stack_layout.h"
 #include "engine/components/ui_image.h"
 
 #include "engine/modules/modules.h"
@@ -18,7 +19,7 @@ namespace slop {
 namespace {
 SceneValue FieldType(const flecs::world& view, const ecs_member_t& member) {
     if (member.count <= 1) {
-        if (member.type == view.id<std::string>())
+        if (member.type == view.id<std::string>() || member.type == view.id<LayoutDirection>())
             return std::string{};
         if (member.type == view.id<float>())
             return 0.f;
@@ -98,11 +99,17 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&FlyCameraController::Sensitivity, "Sensitivity")
         .member(&FlyCameraController::EnableLightPreview, "EnableLightPreview")
         .add<SceneData>();
+    world.component<StackLayout>()
+        .member(&StackLayout::Direction, "Direction")
+        .member(&StackLayout::Spacing, "Spacing")
+        .member(&StackLayout::Padding, "Padding")
+        .add<SceneData>();
     world.component<Control>()
         .member(&Control::AnchorMin, "AnchorMin")
         .member(&Control::AnchorMax, "AnchorMax")
         .member(&Control::OffsetMin, "OffsetMin")
         .member(&Control::OffsetMax, "OffsetMax")
+        .member(&Control::MarginBefore, "MarginBefore")
         .add<SceneData>();
     world.component<RectangleShadow>()
         .member(&RectangleShadow::Offset, "Offset")
@@ -187,7 +194,14 @@ SceneFields SceneComponent::Read(flecs::entity entity) const {
         throw std::logic_error("Entity lacks " + Name);
     SceneFields fields;
     for (const auto& field : Fields) {
-        auto* ptr = bytes + Meta(world, id, field).offset;
+        const auto& member = Meta(world, id, field);
+        auto* ptr = bytes + member.offset;
+        if (member.type == world.id<LayoutDirection>()) {
+            const auto direction = *reinterpret_cast<const LayoutDirection*>(ptr);
+            fields.emplace(field.Name, std::string(direction == LayoutDirection::HORIZONTAL
+                                                      ? "HORIZONTAL" : "VERTICAL"));
+            continue;
+        }
         std::visit(
             [&](auto value) {
                 fields.emplace(field.Name, *reinterpret_cast<const decltype(value)*>(ptr));
@@ -211,7 +225,16 @@ void SceneComponent::Write(flecs::entity entity, const SceneFields& fields) cons
         const auto& field = Field(name);
         if (field.Type.index() != value.index())
             throw std::runtime_error("Invalid field: " + Name + "." + name);
-        auto* ptr = bytes + Meta(world, id, field).offset;
+        const auto& member = Meta(world, id, field);
+        auto* ptr = bytes + member.offset;
+        if (member.type == world.id<LayoutDirection>()) {
+            const auto& direction = std::get<std::string>(value);
+            if (direction != "HORIZONTAL" && direction != "VERTICAL")
+                throw std::runtime_error("Invalid StackLayout direction: " + direction);
+            *reinterpret_cast<LayoutDirection*>(ptr) = direction == "HORIZONTAL"
+                ? LayoutDirection::HORIZONTAL : LayoutDirection::VERTICAL;
+            continue;
+        }
         std::visit([&](auto v) { *reinterpret_cast<decltype(v)*>(ptr) = v; }, value);
     }
     ecs_modified_id(world, entity, id);

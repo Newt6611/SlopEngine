@@ -3,12 +3,14 @@
 #include "engine/components/animation_player.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
+#include "engine/components/control.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
 #include "engine/components/scene_2d.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
+#include "engine/components/stack_layout.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
@@ -18,6 +20,7 @@
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
+#include "engine/systems/ui_layout_system.h"
 
 #include <cmath>
 #include <cstdio>
@@ -148,6 +151,29 @@ void AnimationPlayback() {
     b.Play("Idle", true);
     b.Advance(0.1);
     CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
+}
+
+void SceneStackLayout() {
+    flecs::world world;
+    world.entity().set<Camera2D>({{10, 10}});
+    auto stack = world.entity()
+                     .set<Control>({.AnchorMax = {0, 0}, .OffsetMin = {10, 20}, .OffsetMax = {54, 64}})
+                     .set<StackLayout>({LayoutDirection::VERTICAL, 4, 2});
+    auto first = AddChild(stack).add<Control>().set<Rectangle2D>({.Size = {1, 1}});
+    auto second = AddChild(stack).set<Control>({.MarginBefore = 6}).set<Rectangle2D>({.Size = {2, 2}});
+    UILayoutSystem::Arrange(world, {100, 100});
+    CHECK(first.get<Control>().Position == glm::vec2(12, 22));
+    CHECK(first.get<Control>().Size == glm::vec2(40, 10));
+    CHECK(second.get<Control>().Position == glm::vec2(12, 42));
+    CHECK(second.get<Control>().Size == glm::vec2(40, 20));
+
+    stack.get_mut<StackLayout>().Direction = LayoutDirection::HORIZONTAL;
+    stack.get_mut<Control>().OffsetMax.x -= 18;
+    UILayoutSystem::Arrange(world, {100, 100});
+    CHECK(first.get<Control>().Size == glm::vec2(5, 40));
+    CHECK(second.get<Control>().Position == glm::vec2(24, 22));
+    CHECK(second.get<Control>().Size == glm::vec2(10, 40));
+    CHECK(second.get<Control>().MarginBefore == 6);
 }
 
 void ButtonRendering() {
@@ -830,6 +856,7 @@ int main() {
     AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
+    SceneStackLayout();
     ButtonRendering();
     RectangleRendering();
     CircleRendering();
