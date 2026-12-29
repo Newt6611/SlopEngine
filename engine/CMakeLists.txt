@@ -1,3 +1,11 @@
+# Component modules sample clips without linking a second Flecs runtime.
+add_library(slop_animation STATIC assets/animation_clip.cpp core/logger.cpp)
+slop_configure_target(slop_animation)
+set_target_properties(slop_animation PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(slop_animation PUBLIC "${PROJECT_SOURCE_DIR}")
+target_compile_features(slop_animation PUBLIC cxx_std_23)
+target_link_libraries(slop_animation PUBLIC glm::glm PRIVATE spdlog::spdlog)
+
 add_library(engine STATIC
     app/project.h
     app/app.h
@@ -17,7 +25,6 @@ add_library(engine STATIC
     serialization/slop_file.cpp
     serialization/slop_file.h
     assets/animation_clip.h
-    assets/animation_clip.cpp
     assets/animation_library.h
     assets/animation_library.cpp
     assets/sprite_animation_clip.h
@@ -37,7 +44,6 @@ add_library(engine STATIC
     assets/sprite_sheet.h
     assets/sprite_sheet.cpp
     core/logger.h
-    core/logger.cpp
     core/timer.h
     ecs/hierarchy.h
     ecs/hierarchy.cpp
@@ -162,5 +168,5 @@ if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR)
 else()
     target_link_libraries(engine PUBLIC flecs::flecs_static)
 endif()
-target_link_libraries(engine PUBLIC glm::glm PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm slop_animation PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

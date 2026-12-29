@@ -326,6 +326,20 @@ an animation clip and a particle asset. **Play effect** previews one burst
 with scale and vertical movement. Clear either effect path to disable it.
 Custom gameplay particle motion is not simulated in the editor.
 
+In a scene's 2D **Play** mode the project module can sample a prefab root
+that has both a sprite and an animation clip. Export this optional function
+and link the module to `slop_animation` if it samples animation tracks.
+
+```cpp
+extern "C" bool SampleSprite(std::string_view id, const slop::AnimationClip& clip,
+                             float seconds, slop::SpritePreview& pose);
+```
+
+Use the scene entity ID to select a role. Return `true` to supply a temporary
+pose with pixel offsets, scale, tint, rotation in radians and visibility.
+Return `false` for the regular effect preview. The editor never saves the
+sampled pose to the scene.
+
 Named Flecs prefab children appear in **Hierarchy**. Select a node to edit
 its fields. Use **Reset** to restore a C++ default. The project defines the
 tree with `child_of` and can use `flecs::OrderedChildren` to set drawing order.
