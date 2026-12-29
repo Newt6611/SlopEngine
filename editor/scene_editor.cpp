@@ -367,7 +367,10 @@ void SceneEditor::Inspector() {
         edited |= ImGui::InputText("Texture", &sprite.TexturePath);
         if (ImGui::BeginDragDropTarget()) {
             if (auto* payload = ImGui::AcceptDragDropPayload("TEXTURE_PATH")) {
-                sprite.TexturePath = static_cast<const char*>(payload->Data);
+                std::filesystem::path path = static_cast<const char*>(payload->Data);
+                if (!assets_.empty())
+                    path = std::filesystem::absolute(path).lexically_normal().lexically_relative(assets_);
+                sprite.TexturePath = path.generic_string();
                 edited = true;
             }
             ImGui::EndDragDropTarget();

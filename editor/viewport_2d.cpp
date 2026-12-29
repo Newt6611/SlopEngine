@@ -176,7 +176,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             if (!sprite->TexturePath.empty()) {
                 auto [it, added] = textures_.try_emplace(sprite->TexturePath, nullptr);
                 if (added) {
-                    auto path = std::filesystem::current_path() / sprite->TexturePath;
+                    const auto root = assets_.empty() ? std::filesystem::current_path() : assets_;
+                    auto path = root / sprite->TexturePath;
                     std::error_code ec;
                     if (std::filesystem::is_regular_file(path, ec)) {
                         try {
