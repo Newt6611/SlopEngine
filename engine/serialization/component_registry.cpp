@@ -3,6 +3,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/dropdown.h"
 #include "engine/components/slider.h"
 #include "engine/components/draggable.h"
 #include "engine/components/fly_camera_controller.h"
@@ -112,6 +113,16 @@ void RegisterSceneComponents(flecs::world& world) {
         .member(&Control::OffsetMin, "OffsetMin")
         .member(&Control::OffsetMax, "OffsetMax")
         .member(&Control::MarginBefore, "MarginBefore")
+        .add<SceneData>();
+    world.component<Dropdown>()
+        .member(&Dropdown::RowHeight, "RowHeight")
+        .member(&Dropdown::Gap, "Gap")
+        .member(&Dropdown::Padding, "Padding")
+        .member(&Dropdown::OpenAbove, "OpenAbove")
+        .member(&Dropdown::Background, "Background")
+        .member(&Dropdown::Border, "Border")
+        .member(&Dropdown::Highlight, "Highlight")
+        .member(&Dropdown::Accent, "Accent")
         .add<SceneData>();
     world.component<Slider>()
         .member(&Slider::Min, "Min")

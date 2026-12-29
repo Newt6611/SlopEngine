@@ -22,7 +22,8 @@ SDL_Scancode Scancode(Key key) {
                                SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F6,    SDL_SCANCODE_SPACE,
                                SDL_SCANCODE_1,      SDL_SCANCODE_2,     SDL_SCANCODE_3,
                                SDL_SCANCODE_4,      SDL_SCANCODE_5,     SDL_SCANCODE_6,
-                               SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT, SDL_SCANCODE_F11};
+                               SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT, SDL_SCANCODE_F11,
+                               SDL_SCANCODE_TAB, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT};
     return codes.at(std::to_underlying(key));
 }
 

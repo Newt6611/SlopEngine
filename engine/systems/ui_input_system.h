@@ -23,6 +23,7 @@ public:
 private:
     bool HasActivePress() const;
     void CancelPress();
+    void UpdateDropdown(flecs::entity target, std::optional<glm::vec2> point);
     bool UpdateDrag(flecs::entity target, glm::vec2 point, bool released);
 
     const Canvas2D& canvas_;

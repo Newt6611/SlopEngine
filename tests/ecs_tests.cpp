@@ -5,6 +5,7 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/dropdown.h"
 #include "engine/components/slider.h"
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
@@ -682,6 +683,8 @@ class TestInput final : public Input {
 public:
     glm::vec2 Pointer{};
     float Wheel = 0;
+    bool Shift = false;
+    std::optional<Key> KeyPress;
     bool Held = false;
     bool Press = false;
     bool Release = false;
@@ -693,9 +696,11 @@ public:
     glm::vec2 Delta{};
 
     bool GetKeyDown(Key key) const override {
+        if (key == Key::LEFT_SHIFT)
+            return Shift;
         return (key == Key::W && Forward) || (key == Key::L && Preview) || (key == Key::R && Reset);
     }
-    bool GetKeyPressed(Key) const override { return false; }
+    bool GetKeyPressed(Key key) const override { return KeyPress == key; }
     bool GetKeyReleased(Key) const override { return false; }
     bool GetMouseButtonDown(MouseButton button) const override {
         return (Look && button == MouseButton::RIGHT) || ((Press || Held) && button == MouseButton::LEFT);
@@ -713,6 +718,57 @@ public:
     bool IsMouseCaptured() const override { return Captured; }
     void SetMouseCapture(bool captured) override { Captured = captured; }
 };
+
+void DropdownInput() {
+    Canvas2D canvas({120, 100});
+    canvas.Begin({120, 100});
+    TestInput input;
+    flecs::world world;
+    world.emplace<UIResources>(canvas, &input);
+    world.import<UIModule>();
+    auto background = world.entity().set<Control>({.OffsetMax = {0, -40}}).add<Button>();
+    auto trigger = world.entity().set<Control>({.OffsetMin = {10, 60}, .OffsetMax = {-10, -20}})
+                       .add<Button>().add<Dropdown>();
+    auto& menu = trigger.get_mut<Dropdown>();
+    menu.OpenAbove = true;
+    menu.Options = {"One", "Two"};
+    menu.Selected = 0;
+    auto click = [&](float y) {
+        input.Pointer = {30, y};
+        input.Press = input.Release = true;
+        RunFrame(world, 0);
+        input.Press = input.Release = false;
+    };
+    click(70);
+    CHECK(menu.Open);
+    click(50);
+    CHECK(!menu.Open && menu.Changed && menu.Confirmed && menu.Selected == 1);
+    CHECK(!background.get<Button>().Clicked);
+    click(70);
+    click(5);
+    CHECK(!menu.Open && !menu.Changed && !menu.Confirmed && !background.get<Button>().Clicked);
+
+    click(70);
+    input.KeyPress = Key::TAB;
+    RunFrame(world, 0);
+    CHECK(menu.Focused == 0);
+    input.KeyPress = Key::ENTER;
+    RunFrame(world, 0);
+    CHECK(menu.Changed && menu.Selected == 0 && !menu.Open);
+    menu.SetOpen(true);
+    input.KeyPress = Key::TAB;
+    input.Shift = true;
+    RunFrame(world, 0);
+    CHECK(menu.Focused == 1);
+    input.KeyPress = Key::ESCAPE;
+    RunFrame(world, 0);
+    CHECK(!menu.Open && !menu.Changed && menu.Selected == 0);
+    input.KeyPress.reset();
+    menu.OpenAbove = false;
+    click(70);
+    click(90);
+    CHECK(menu.Confirmed && !menu.Changed && menu.Selected == 0);
+}
 
 void SliderInput() {
     Canvas2D canvas({120, 40});
@@ -1002,6 +1058,7 @@ int main() {
     SceneStackLayout();
     ButtonRendering();
     CanvasButtons();
+    DropdownInput();
     SliderInput();
     ModalInput();
     RectangleRendering();

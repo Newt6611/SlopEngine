@@ -5,8 +5,9 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
-#include "engine/components/slider.h"
+#include "engine/components/dropdown.h"
 #include "engine/components/label.h"
+#include "engine/components/slider.h"
 #include "engine/components/ui_image.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/systems/ui_traversal.h"
@@ -113,6 +114,7 @@ void UIRenderSystem::DrawPanel(flecs::entity entity, const Rectangle2D& panel,
 
 void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float pixels_per_unit,
                                  const ResolveLabel& resolve) const {
+    flecs::entity popup;
     for (auto entity : buttons) {
         if (!IsSceneVisible(entity))
             continue;
@@ -145,13 +147,51 @@ void UIRenderSystem::DrawButtons(std::span<const flecs::entity> buttons, float p
         });
         if (auto* text = entity.try_get<Text2D>()) {
             const auto color = style.ResolveTextColor(*text, button);
-            if (color != text->Color) {
+            const auto* menu = entity.try_get<Dropdown>();
+            if (menu && menu->Open)
+                popup = entity;
+            if (menu && menu->Selected >= 0 && menu->Selected < int(menu->Options.size())) {
+                auto selected = *text;
+                selected.Key.clear();
+                selected.Text = menu->Options[menu->Selected];
+                selected.Color = color;
+                DrawText(selected, center, pixels_per_unit, resolve);
+            } else if (color != text->Color) {
                 auto highlighted = *text;
                 highlighted.Color = color;
                 DrawText(highlighted, center, pixels_per_unit, resolve);
             } else {
                 DrawText(*text, center, pixels_per_unit, resolve);
             }
+        }
+    }
+    // Rows must cover buttons later in the same paint list.
+    if (!popup)
+        return;
+    const auto& menu = popup.get<Dropdown>();
+    const auto& bounds = popup.get<Control>();
+    auto text = popup.get<Text2D>();
+    text.Key.clear();
+    const glm::vec2 size{bounds.Size.x, menu.RowHeight};
+    for (int i = 0; i < int(menu.Options.size()); ++i) {
+        const auto pos = menu.RowPosition(bounds, i);
+        const bool highlight = menu.Hovered == i || menu.Focused == i;
+        canvas_.FillRect(pos, size, highlight ? menu.Highlight : menu.Background);
+        canvas_.DrawRect(pos, size, highlight ? menu.Accent : menu.Border);
+        text.Text = menu.Options[i];
+        const auto label = resolve(text, text.Size * pixels_per_unit);
+        if (label.Font && label.Scale > 0) {
+            auto anchor =
+                pos +
+                glm::vec2(menu.Padding, (size.y - label.Font->GetLineHeight() * label.Scale) * .5f);
+            anchor = glm::roundEven(anchor / label.Scale) * label.Scale;
+            canvas_.DrawText(*label.Font, label.Text, anchor,
+                             i == menu.Selected ? menu.Accent : label.Color, label.Scale);
+        }
+        if (i == menu.Selected && menu.Check) {
+            const float side = size.y * .6875f;
+            const auto center = pos + glm::vec2(size.x - menu.Padding - side * .5f, size.y * .5f);
+            canvas_.DrawSprite(*menu.Check, center - side * .5f, glm::vec2(side), menu.Accent);
         }
     }
 }

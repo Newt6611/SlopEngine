@@ -2,6 +2,7 @@
 
 #include "engine/assets/scene.h"
 #include "engine/components/button.h"
+#include "engine/components/dropdown.h"
 #include "engine/components/slider.h"
 #include "engine/input/input.h"
 #include "engine/renderer/canvas_2d.h"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace slop {
 namespace {
@@ -89,6 +91,27 @@ void UIInputSystem::Update(flecs::world& world) {
         slider.Hovered = slider.Dragging = slider.Changed = slider.Committed = false;
     });
 
+    flecs::entity popup;
+    world.query_builder<Dropdown>().each([&](flecs::entity entity, Dropdown& menu) {
+        menu.Changed = menu.Confirmed = false;
+        if (!menu.Open)
+            return;
+        if (popup || !entity.has<Control>() || !entity.has<Button>() ||
+            entity.get<Button>().Disabled || !IsSceneVisible(entity) ||
+            !InModal(entity, modal_root_) || menu.Options.empty() || menu.RowHeight <= 0 ||
+            input_.IsMouseCaptured()) {
+            menu.SetOpen(false);
+            return;
+        }
+        popup = entity;
+    });
+    // Consume the entire dismissal frame, even if the pointer is over another control.
+    if (popup) {
+        CancelPress();
+        UpdateDropdown(popup, input_.HasMouseFocus() ? canvas_.ToCanvas(input_.GetMousePosition())
+                                                     : std::nullopt);
+        return;
+    }
     if (!input_.HasMouseFocus() || input_.IsMouseCaptured()) {
         CancelPress();
         return;
@@ -166,11 +189,70 @@ void UIInputSystem::Update(flecs::world& world) {
         if (target == hovered && button_source_) {
             auto& button = target.get_mut<Button>();
             button.Clicked = true;
+            if (auto* menu = target.try_get_mut<Dropdown>())
+                menu->SetOpen(true);
             if (auto callback = button.on_click_) {
                 (*callback)();
             }
         }
     }
+}
+
+void UIInputSystem::UpdateDropdown(flecs::entity target, std::optional<glm::vec2> point) {
+    auto& menu = target.get_mut<Dropdown>();
+    const auto& rect = target.get<Control>();
+    const int count = int(menu.Options.size());
+    menu.Hovered = -1;
+    if (input_.GetKeyPressed(Key::ESCAPE)) {
+        menu.SetOpen(false);
+        return;
+    }
+
+    auto& button = target.get_mut<Button>();
+    if (point) {
+        const auto local = *point - menu.RowPosition(rect, 0);
+        if (local.x >= 0 && local.x < rect.Size.x) {
+            if (local.y >= 0 && local.y < count * menu.RowHeight)
+                menu.Hovered = int(local.y / menu.RowHeight);
+            button.Hovered =
+                point->y >= rect.Position.y && point->y < rect.Position.y + rect.Size.y;
+        }
+    }
+
+    if (input_.GetKeyPressed(Key::TAB)) {
+        const bool reverse =
+            input_.GetKeyDown(Key::LEFT_SHIFT) || input_.GetKeyDown(Key::RIGHT_SHIFT);
+        // Include the trigger itself (-1) in the keyboard focus cycle.
+        menu.Focused = reverse ? (menu.Focused <= -1 ? count - 1 : menu.Focused - 1)
+                               : (menu.Focused + 1 >= count ? -1 : menu.Focused + 1);
+    }
+    if (input_.GetMouseButtonPressed(MouseButton::LEFT)) {
+        menu.Focused = -1;
+        if (menu.Hovered < 0 && !button.Hovered) {
+            menu.SetOpen(false);
+            return;
+        }
+        menu.pressed_ = button.Hovered ? count : menu.Hovered;
+    }
+    const bool enter = input_.GetKeyPressed(Key::ENTER);
+    const int index = enter ? menu.Focused : (button.Hovered ? count : menu.Hovered);
+    if (!enter) {
+        if (!input_.GetMouseButtonReleased(MouseButton::LEFT)) {
+            if (!input_.GetMouseButtonDown(MouseButton::LEFT) || !input_.HasMouseFocus())
+                menu.pressed_ = -1;
+            button.Down = button.Hovered && menu.pressed_ == count;
+            return;
+        }
+        const int pressed = std::exchange(menu.pressed_, -1);
+        if (pressed < 0 || pressed != index)
+            return;
+    }
+    if (index >= 0 && index < count) {
+        menu.Changed = index != menu.Selected;
+        menu.Selected = index;
+    }
+    menu.Confirmed = true;
+    menu.SetOpen(false);
 }
 
 bool UIInputSystem::UpdateDrag(flecs::entity target, glm::vec2 point, bool released) {
