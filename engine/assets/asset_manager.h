@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/assets/font.h"
+#include "engine/assets/particle_definition_2d.h"
 #include "engine/assets/sprite.h"
 #include "engine/renderer/model.h"
 #include "engine/rhi/shader.h"
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -27,13 +29,18 @@ struct TextureOptions {
 
 class AssetManager final {
 public:
-    explicit AssetManager(Device& device);
+    // An optional source root enables hot reload for editable assets during development.
+    explicit AssetManager(Device& device, std::filesystem::path source_root = {});
     ~AssetManager();
 
     [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
 
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);
+    // The returned definition stays at the same address across reloads.
+    [[nodiscard]] const ParticleDefinition2D& LoadParticle(const std::filesystem::path& path);
+    void PollChanges(float delta_time);
+
     // Color textures use sRGB. The manager owns the returned texture.
     [[nodiscard]] const Texture& LoadTexture(const std::filesystem::path& path,
                                              TextureOptions options = {});
@@ -50,6 +57,12 @@ public:
                                            ShaderResources resources = {});
 
 private:
+    struct ParticleAsset {
+        ParticleDefinition2D Definition;
+        std::optional<std::filesystem::file_time_type> Modified;
+    };
+    void RefreshParticle(const std::filesystem::path& source, ParticleAsset& asset);
+
     struct PendingModel {
         const Model& Destination;
         ModelData Data;
@@ -71,6 +84,9 @@ private:
 
     Device& device_;
     std::filesystem::path base_path_;
+    std::filesystem::path source_root_;
+    float poll_delay_ = 0;
+    std::unordered_map<std::filesystem::path, ParticleAsset> particles_;
     // References to elements survive unordered_map rehashes.
     std::unordered_map<std::filesystem::path, Model> models_;
     std::map<std::pair<std::filesystem::path, bool>, std::unique_ptr<Texture>> textures_;

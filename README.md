@@ -274,6 +274,22 @@ starting playback. Call `particles.Emit(edited, origin, start)` on a
 `ParticleSystem2D` to emit one cycle. The caller controls looping. Custom C++
 samplers remain runtime-only.
 
+### Particle hot reload
+
+Pass your source asset directory to the asset manager during development.
+Keep the returned reference so edits are visible on subsequent frames.
+
+```cpp
+slop::AssetManager assets(device, source_directory);
+const auto& dust = assets.LoadParticle("particles/dust.slop");
+```
+
+`App` checks loaded particle files every 0.25 seconds before gameplay.
+A custom loop can call `assets.PollChanges(delta_seconds)` before updating.
+If a save is incomplete or the file disappears, the last valid definition
+stays active. On initial load, the manager falls back to the copy beside
+the executable. Omit the source directory to use packaged assets only.
+
 ## 2D particle example
 
 The [Cosmic Particle Playground](examples/particles/main.cpp) uses timed

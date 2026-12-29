@@ -10,6 +10,7 @@
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
+#include "engine/serialization/particle_serializer.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,6 +27,46 @@
 #include <string_view>
 
 namespace {
+
+bool CheckParticleReload(slop::Device& device) {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = fs::temp_directory_path() / ("slop_reload_" + std::to_string(stamp));
+    fs::create_directories(root / "particles");
+    const auto path = root / "particles/dust.slop";
+    slop::ParticleDefinition2D dust{.Name = "Dust", .Count = 20};
+    slop::SaveParticle2D(path, dust);
+    slop::AssetManager assets(device, root);
+    const auto& cached = assets.LoadParticle("particles/dust.slop");
+    if (cached.Count != 20 || &assets.LoadParticle("particles/./dust.slop") != &cached)
+        return false;
+
+    // Set timestamps explicitly so this also works on coarse-resolution filesystems.
+    const auto initial = fs::last_write_time(path);
+    dust.Count = 31;
+    slop::SaveParticle2D(path, dust);
+    fs::last_write_time(path, initial + std::chrono::seconds(4));
+    assets.PollChanges(.25f);
+    if (cached.Count != 31)
+        return false;
+
+    std::ofstream(path) << "{";
+    fs::last_write_time(path, initial + std::chrono::seconds(8));
+    assets.PollChanges(.25f);
+    if (cached.Count != 31)
+        return false;
+    fs::remove(path);
+    assets.PollChanges(.25f);
+    if (cached.Count != 31)
+        return false;
+
+    dust.Count = 17;
+    slop::SaveParticle2D(path, dust);
+    fs::last_write_time(path, initial + std::chrono::seconds(8));
+    assets.PollChanges(.25f);
+    fs::remove_all(root);
+    return cached.Count == 17 && &cached == &assets.LoadParticle("particles/dust.slop");
+}
 
 bool CheckPixels(const slop::Texture& texture, std::span<const std::byte> expected) {
     const auto& dawn = dynamic_cast<const slop::DawnTexture&>(texture);
@@ -391,6 +432,8 @@ int main() try {
             return 1;
 #endif
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
+            return 1;
+        if (i == 0 && !CheckParticleReload(*device))
             return 1;
         slop::AssetManager assets(*device);
         if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||

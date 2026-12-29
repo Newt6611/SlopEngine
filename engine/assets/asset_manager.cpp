@@ -5,6 +5,7 @@
 #include "engine/renderer/gltf.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
+#include "engine/serialization/particle_serializer.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
@@ -13,7 +14,8 @@
 
 namespace slop {
 
-AssetManager::AssetManager(Device& device) : device_(device) {
+AssetManager::AssetManager(Device& device, std::filesystem::path source_root)
+    : device_(device), source_root_(std::move(source_root)) {
     const char* base = SDL_GetBasePath();
     if (!base) {
         log::Fatal("Cannot locate assets: {}", SDL_GetError());
@@ -22,6 +24,51 @@ AssetManager::AssetManager(Device& device) : device_(device) {
 }
 
 AssetManager::~AssetManager() = default;
+
+const ParticleDefinition2D& AssetManager::LoadParticle(const std::filesystem::path& path) {
+    const auto& root = source_root_.empty() ? base_path_ : source_root_;
+    const auto key = (root / path).lexically_normal();
+    if (auto it = particles_.find(key); it != particles_.end())
+        return it->second.Definition;
+
+    ParticleAsset asset;
+    if (!source_root_.empty())
+        RefreshParticle(key, asset);
+    // A valid particle definition always has a name. Fall back to the packaged copy on startup.
+    if (asset.Definition.Name.empty())
+        asset.Definition = LoadParticle2D(base_path_ / path);
+    return particles_.emplace(key, std::move(asset)).first->second.Definition;
+}
+
+void AssetManager::RefreshParticle(const std::filesystem::path& source, ParticleAsset& asset) {
+    std::error_code error;
+    const auto modified = std::filesystem::last_write_time(source, error);
+    if (error) {
+        // A save may briefly remove the file before replacing it.
+        asset.Modified.reset();
+        return;
+    }
+    if (asset.Modified == modified)
+        return;
+
+    asset.Modified = modified;
+    try {
+        asset.Definition = LoadParticle2D(source);
+    } catch (const std::runtime_error& e) {
+        log::Warn("Cannot reload particle '{}': {}", source.string(), e.what());
+    }
+}
+
+void AssetManager::PollChanges(float delta_time) {
+    if (source_root_.empty() || particles_.empty())
+        return;
+    poll_delay_ -= delta_time;
+    if (poll_delay_ > 0)
+        return;
+    poll_delay_ = .25f;
+    for (auto& [key, asset] : particles_)
+        RefreshParticle(key, asset);
+}
 
 const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
     const auto key = (base_path_ / path).lexically_normal();

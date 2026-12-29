@@ -45,6 +45,7 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
         GuardCallback(it, [&] {
             if (!active_)
                 return;
+            assets_.PollChanges(it.delta_time());
             input_.Update();
             if (active_->Canvas)
                 active_->Canvas->Begin(window_.GetDrawableSize());
