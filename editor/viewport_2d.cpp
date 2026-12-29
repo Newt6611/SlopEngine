@@ -166,8 +166,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             instance.Visual.Load(context, instance.Nodes, assets_);
             if (instance.Visual.Error.empty()) {
                 const auto first = canvas.GetScene().SpriteItems.size();
-                instance.Visual.Draw(canvas, instance.Nodes, {}, float(playback_),
-                                     playing_ ? sample_sprite_ : nullptr);
+                instance.Visual.Draw(canvas, instance.Nodes, {}, float(playback_));
                 canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
             }
             continue;

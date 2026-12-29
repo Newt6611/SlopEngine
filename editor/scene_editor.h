@@ -28,7 +28,6 @@ public:
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
 
 private:
-    slop::SampleSpriteFn sample_sprite_;
     flecs::world world_;
     slop::SceneRegistry scene_types_, project_types_;
     struct Instance {

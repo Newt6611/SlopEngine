@@ -26,7 +26,7 @@ public:
               const std::filesystem::path& assets);
     static bool Hit(const slop::PrefabNodes& nodes, glm::vec2 point);
     void Draw(slop::Canvas2D& canvas, const slop::PrefabNodes& nodes, glm::vec2 origin,
-              float time, slop::SampleSpriteFn sample = nullptr) const;
+              float time) const;
     bool Empty() const { return layers_.empty(); }
 
 private:

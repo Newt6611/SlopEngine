@@ -80,7 +80,7 @@ bool EditField(const std::string& name, SceneValue& value) {
 }
 
 SceneEditor::SceneEditor(SceneDefinition scene, EditorConfig config, std::filesystem::path assets)
-    : sample_sprite_(config.SampleSprite), assets_(std::move(assets)), name_(scene.Name) {
+    : assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
     RegisterEditorTypes(world_);

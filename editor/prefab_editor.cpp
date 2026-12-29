@@ -1,5 +1,4 @@
 #include "prefab_editor.h"
-#include "engine/assets/scene.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/components/scene_2d.h"
 #include "engine/modules/modules.h"
@@ -226,7 +225,7 @@ bool PrefabVisual::Hit(const PrefabNodes& nodes, glm::vec2 point) {
 }
 
 void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 origin,
-                        float time, SampleSpriteFn sample) const {
+                        float time) const {
     for (const auto& node : nodes) {
         const auto entity = node.Entity;
         auto center = origin + Offset(node, nodes.front().Entity);
@@ -239,17 +238,6 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
         if (!sprite)
             continue;
         const auto& layer = layers_.at(entity.id());
-        if (sample && layer.Clip && node.Path.empty()) {
-            SpritePreview pose;
-            if (sample(entity.get<SceneIdentity>().Id, *layer.Clip, time, pose)) {
-                if (pose.Visible) {
-                    const auto size = sprite->Size * pose.Scale;
-                    canvas.DrawSprite(*layer.Image, center + pose.Offset - size * .5f, size,
-                                      sprite->Color * pose.Tint, pose.Rotation);
-                }
-                continue;
-            }
-        }
         const auto first = canvas.GetScene().SpriteItems.size();
         const auto feet = center + glm::vec2{0, HalfHeight(node, *sprite)};
         canvas.DrawSprite(*layer.Image, feet - sprite->Size * glm::vec2{.5f, 1.f}, sprite->Size,

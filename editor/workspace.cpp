@@ -175,8 +175,6 @@ void Workspace::Open(const fs::path& path, bool startup) {
             EditorConfig config{reinterpret_cast<RegisterComponentsFn>(symbol)};
             config.RegisterPrefabs = reinterpret_cast<RegisterComponentsFn>(
                 SDL_LoadFunction(module.get(), "RegisterPrefabs"));
-            config.SampleSprite = reinterpret_cast<SampleSpriteFn>(
-                SDL_LoadFunction(module.get(), "SampleSprite"));
             auto scene = std::make_unique<SceneEditor>(SceneDefinition{project->Name, {}}, config,
                                                        project->Assets);
             std::map<fs::path, std::string> paths;
