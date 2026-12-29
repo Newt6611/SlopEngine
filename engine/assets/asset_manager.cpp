@@ -36,6 +36,20 @@ AssetManager::AssetManager(Device& device, const ProjectDefinition& project, boo
 
 AssetManager::~AssetManager() = default;
 
+void AssetManager::PreloadScenes(const ProjectDefinition& project, const SceneRegistry& types) {
+    for (const auto& [name, path] : project.Scenes) {
+        if (!scenes_.contains(name))
+            scenes_.emplace(name, LoadScene(path, types));
+    }
+}
+
+const SceneDefinition& AssetManager::GetScene(const std::string& name) const {
+    auto it = scenes_.find(name);
+    if (it == scenes_.end())
+        throw std::runtime_error("Scene was not preloaded: " + name);
+    return it->second;
+}
+
 SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
                                         const SceneRegistry& types) const {
     auto root = source_root_.empty() ? base_path_ : source_root_;
@@ -45,7 +59,6 @@ SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
     auto* scene = std::get_if<SceneDefinition>(&file);
     if (!scene)
         throw std::runtime_error("Expected scene at " + path.string());
-    scene->AssetRoot = std::filesystem::absolute(root);
     return std::move(*scene);
 }
 

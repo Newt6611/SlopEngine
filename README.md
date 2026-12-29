@@ -198,6 +198,8 @@ library suffix. The game can link its components directly.
   "data": {
     "module": "build/game_components",
     "assets": "assets",
+    "startup_scene": "menu",
+    "scenes": { "menu": "scenes/menu.slop" },
     "window": { "title": "My Game", "width": 1280, "height": 720, "resizable": true }
   }
 }
@@ -215,6 +217,18 @@ and resizing enabled. The editor keeps its own window settings. For a
 packaged game, copy the manifest and its asset directory together and
 disable hot reload. Shared engine shaders live beside the executable in
 `shaders/`. Project shaders take precedence.
+
+Both `scenes` and `startup_scene` are optional. Each scene name maps to a
+`.slop` path relative to the asset directory. The editor lists these names
+under **Assets → Scenes** and opens the startup scene after registering
+the project's components and prefabs. Without a startup scene it opens
+an empty scene.
+
+`LoadProject` checks the index without reading scene files. Call
+`assets.PreloadScenes(project, types)` once at startup to parse every listed
+scene. Later, `assets.GetScene(name)` returns a cached definition and throws
+if the name was never preloaded. A game can choose its own entry point or
+use `*project.StartupScene` when set.
 
 ### Reflected scene components
 
@@ -339,11 +353,17 @@ game::RegisterComponents(world);
 slop::RegisterPrefabComponents(world);
 game::RegisterPrefabs(world);
 
-auto scene = assets.LoadScene("scenes/knights.slop", slop::ReflectSceneComponents(world));
-auto instance = scene.Instantiate(world);
+const auto types = slop::ReflectSceneComponents(world);
+for (auto prefab : slop::RegisteredPrefabs(world))
+    slop::LoadPrefabOverrides(prefab, project.Assets, types);
+assets.PreloadScenes(project, types);
+
+// Later, when entering a game state
+auto instance = assets.GetScene("knights").Instantiate(world);
 auto knight = instance.Find("right");
 ```
 
+Instantiation reads only the cached scene and the prefabs in the target world.
 The world owns the entities. Each call creates independent instances, and
 discarding the result keeps them alive. Keep handles within the world's
 lifetime. The editor uses the same instantiation code for opening scenes and

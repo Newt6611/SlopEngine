@@ -492,12 +492,11 @@ void SceneInstances(const std::filesystem::path& path) {
     ExpectFailure<std::runtime_error>([&] { InstantiatePrefab(prefab, {"Missing", {}}, types); });
 
     auto definition = loaded;
-    definition.AssetRoot = path.parent_path();
-    const auto asset = definition.AssetRoot / "knight.slop";
+    const auto asset = path.parent_path() / "knight.slop";
     PrefabOverrides overrides{"Knight", {}};
     overrides.Components["sample_game::Stats"] = SceneFields{{"HitPoints", 42}};
     SavePrefabOverrides(asset, overrides);
-    auto instance = definition.Instantiate(world);
+    auto instance = definition.Instantiate(world, {{"Knight", overrides}});
     auto left = instance.Find("a");
     auto right = instance.Find("b");
     Check(left.get<Stats>().HitPoints == 11 && right.get<Stats>().HitPoints == 42 &&
@@ -507,9 +506,14 @@ void SceneInstances(const std::filesystem::path& path) {
           "Saved asset defaults are not scene overrides");
     Check(left.lookup("Body").lookup("Effects").get<SpriteEffect2D>().ParticlePath.empty(),
           "Scene keeps nested prefab overrides");
+    LoadPrefabOverrides(prefab, path.parent_path(), types);
     std::filesystem::remove(asset);
     auto next = definition.Instantiate(world);
-    Check(next.Find("b").get<Stats>().HitPoints == 30 && right.get<Stats>().HitPoints == 42,
+    Check(next.Find("b").get<Stats>().HitPoints == 42 && next.Find("a").get<Stats>().HitPoints == 11,
+          "Runtime instances use preloaded prefab defaults and local overrides without files");
+    prefab.get_mut<Stats>().HitPoints = 30;
+    Check(definition.Instantiate(world).Find("b").get<Stats>().HitPoints == 30 &&
+              right.get<Stats>().HitPoints == 42,
           "New instance uses current defaults without changing existing entities");
     const int before = world.count<SceneIdentity>();
     definition.Entities.back().Prefab->Children["Invalid"] = {};
@@ -625,6 +629,23 @@ int main() {
     for (auto invalid : {"false", R"({"width":0})", R"({"height":-1})", R"({"width":2147483648})",
                          R"({"resizable":1})"}) {
         write_window(invalid);
+        ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
+    }
+    Check(definition.Scenes.empty() && !definition.StartupScene, "Scenes are optional");
+    auto write_scenes = [&](const char* fields) {
+        std::ofstream(project) << R"({"version":1,"type":"project","name":"Game","data":{)"
+                               << fields << R"(,"module":"components","assets":"assets"}})";
+    };
+    write_scenes(R"("startup_scene":"menu","scenes":{"menu":"scenes/menu.slop","game":"game.slop"})");
+    auto game = LoadProject(project);
+    Check(game.StartupScene == "menu" && game.Scenes.at("menu") == "scenes/menu.slop" &&
+              game.Scenes.at("game") == "game.slop",
+          "Index scene paths without loading their contents");
+    for (auto invalid : {R"("startup_scene":"missing")", R"("scenes":{"":"a.slop"})",
+                         R"("scenes":{"a":"a.slop","a":"b.slop"})",
+                         R"("scenes":{"a":"sub/../../a.slop"})", R"("scenes":{"a":"/a.slop"})",
+                         R"("scenes":{"a":"a.png"})", R"("scenes":[])"}) {
+        write_scenes(invalid);
         ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
     }
     std::filesystem::remove(dir / "assets");

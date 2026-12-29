@@ -3,6 +3,8 @@
 #include "engine/window/window.h"
 
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
 
 namespace slop {
@@ -11,6 +13,9 @@ struct ProjectDefinition {
     std::string Name;
     std::filesystem::path Module;
     std::filesystem::path Assets;
+    // Scene paths are relative to Assets, ready for AssetManager::LoadScene.
+    std::map<std::string, std::filesystem::path> Scenes;
+    std::optional<std::string> StartupScene;
     WindowConfig Window{.Title = {}, .Width = 1280, .Height = 720, .Resizable = true};
 };
 

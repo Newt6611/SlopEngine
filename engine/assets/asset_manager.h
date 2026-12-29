@@ -39,6 +39,9 @@ public:
 
     [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
 
+    void PreloadScenes(const ProjectDefinition& project, const SceneRegistry& types = ComponentRegistry());
+    [[nodiscard]] const SceneDefinition& GetScene(const std::string& name) const;
+
     // Pass the project registry for scenes with game-defined fields.
     [[nodiscard]] SceneDefinition LoadScene(const std::filesystem::path& path,
                                             const SceneRegistry& types = ComponentRegistry()) const;
@@ -102,6 +105,7 @@ private:
     std::filesystem::path base_path_;
     std::filesystem::path source_root_;
     float poll_delay_ = 0;
+    std::map<std::string, SceneDefinition> scenes_;
     SourceCache<ParticleDefinition2D> particles_;
     SourceCache<AnimationClip> animations_;
     // References to elements survive unordered_map rehashes.

@@ -41,8 +41,9 @@ struct SceneInstance {
 struct SceneDefinition {
     std::string Name;
     std::vector<SceneNode> Entities;
-    std::filesystem::path AssetRoot{};
-
-    SceneInstance Instantiate(flecs::world& world) const;
+    // Runtime prefabs are already prepared in the world. The editor can preview
+    // saved overrides without modifying the registered C++ defaults.
+    SceneInstance Instantiate(flecs::world& world,
+                              const std::map<std::string, PrefabOverrides>& overrides = {}) const;
 };
 } // namespace slop

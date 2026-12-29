@@ -114,15 +114,23 @@ SceneEditor::SceneEditor(SceneDefinition scene, EditorConfig config, std::filesy
     world_.each(world_.id<Inspectable>(), [this](flecs::entity type) {
         reflected_types_.emplace(type.path("::", "").c_str(), type);
     });
-    if (!assets_.empty())
-        scene.AssetRoot = assets_;
-    else
-        assets_ = scene.AssetRoot;
     Append(scene);
 }
 
 void SceneEditor::Append(const SceneDefinition& scene) {
-    auto instance = scene.Instantiate(world_);
+    std::map<std::string, PrefabOverrides> overrides;
+    if (!assets_.empty()) {
+        for (auto prefab : Prefabs()) {
+            const auto* name = prefab.get<PrefabSource>().Name;
+            if (std::ranges::any_of(scene.Entities, [&](const SceneNode& node) {
+                    return node.Prefab && node.Prefab->Name == name;
+                })) {
+                if (auto changes = ReadPrefabOverrides(prefab, assets_, project_types_))
+                    overrides.emplace(name, std::move(*changes));
+            }
+        }
+    }
+    auto instance = scene.Instantiate(world_, overrides);
     entities_.insert(entities_.end(), instance.Entities.begin(), instance.Entities.end());
     for (auto& [id, nodes] : instance.Prefabs)
         instances_[id].Nodes = std::move(nodes);
@@ -236,7 +244,7 @@ void SceneEditor::Hierarchy() {
                 node.Prefab = PrefabOverrides{prefab, {}};
                 node.Local.Position = glm::vec3(center_, 0);
             }
-            Append({name_, {std::move(node)}, assets_});
+            Append({name_, {std::move(node)}});
             if (child)
                 SetParent(entities_.back(), selected_);
             selected_ = entities_.back();

@@ -42,18 +42,22 @@ bool CheckSceneLoad(slop::Device& device) {
     slop::SceneDefinition source{"Example", {{"root", "Root", "", {}}}};
     source.Entities.front().Local.Position = {2, 3, 0};
     slop::SaveScene(root / "scenes/example.slop", source);
-    slop::ProjectDefinition project;
-    project.Assets = root;
+    std::ofstream(root / "game.slop")
+        << R"({"version":1,"type":"project","name":"Example","data":{"assets":".",)"
+           R"("module":"game","scenes":{"start":"scenes/example.slop"},"startup_scene":"start"}})";
+    auto project = slop::LoadProject(root / "game.slop");
     slop::AssetManager assets(device, project, false);
-    if (assets.GetBasePath() != root)
+    if (!fs::equivalent(assets.GetBasePath(), root))
         return false;
-    auto scene = assets.LoadScene("scenes/example.slop");
+    assets.PreloadScenes(project);
+    fs::remove_all(root);
+    const auto& scene = assets.GetScene(project.StartupScene.value());
     flecs::world world;
     auto instance = scene.Instantiate(world);
     slop::RunFrame(world, 0);
-    fs::remove_all(root);
     auto entity = instance.Find("root");
-    return scene.AssetRoot == root && entity &&
+    auto other = assets.GetScene("start").Instantiate(world);
+    return entity && other.Find("root") != entity &&
            glm::vec3(entity.get<slop::Transform>().WorldMatrix[3]) == glm::vec3(2, 3, 0);
 }
 

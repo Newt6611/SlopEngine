@@ -1,6 +1,7 @@
 #pragma once
 #include "document.h"
 #include "editor.h"
+#include "engine/app/project.h"
 #include "engine/serialization/component_registry.h"
 #include <SDL3/SDL_loadso.h>
 #include <memory>
@@ -26,8 +27,8 @@ private:
     slop::EditorConfig config_;
     // Flecs may call module code during world destruction. Destroy documents first.
     std::unique_ptr<SDL_SharedObject, decltype(&SDL_UnloadObject)> module_{nullptr, SDL_UnloadObject};
-    std::filesystem::path project_path_, project_assets_;
-    std::string project_name_;
+    std::filesystem::path project_path_;
+    slop::ProjectDefinition project_;
     slop::SceneRegistry project_types_;
     std::map<std::filesystem::path, std::string> prefab_paths_;
     std::vector<std::unique_ptr<Document>> documents_;

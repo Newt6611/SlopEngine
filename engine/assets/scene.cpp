@@ -17,38 +17,20 @@ flecs::entity SceneInstance::Find(std::string_view id) const {
     return {};
 }
 
-SceneInstance SceneDefinition::Instantiate(flecs::world& world) const {
+SceneInstance SceneDefinition::Instantiate(
+    flecs::world& world, const std::map<std::string, PrefabOverrides>& overrides) const {
     world.import<TransformModule>();
     RegisterSceneComponents(world);
-    struct PrefabEntry {
-        flecs::entity Template;
-        std::optional<PrefabOverrides> Overrides;
-        bool Loaded = false;
-    };
-    std::map<std::string, PrefabEntry> prefabs;
+    std::map<std::string, flecs::entity> prefabs;
     for (auto prefab : RegisteredPrefabs(world)) {
         const auto* name = prefab.get<PrefabSource>().Name;
-        if (!prefabs.emplace(name, PrefabEntry{prefab, {}}).second)
+        if (!prefabs.emplace(name, prefab).second)
             throw std::runtime_error("Duplicate prefab: " + std::string(name));
     }
     if (!prefabs.empty())
         RegisterPrefabComponents(world);
     const auto types = ReflectSceneComponents(world);
     std::unordered_map<std::string, flecs::entity> ids;
-    // Resolve each referenced asset once, before creating any scene entities.
-    for (const auto& node : Entities) {
-        if (!node.Prefab)
-            continue;
-        const auto& name = node.Prefab->Name;
-        auto it = prefabs.find(name);
-        if (it == prefabs.end())
-            throw std::runtime_error("Unregistered scene prefab: " + name);
-        auto& entry = it->second;
-        if (!entry.Loaded && !AssetRoot.empty()) {
-            entry.Overrides = ReadPrefabOverrides(entry.Template, AssetRoot, types);
-            entry.Loaded = true;
-        }
-    }
     SceneInstance result;
     result.Entities.reserve(Entities.size());
     try {
@@ -57,9 +39,13 @@ SceneInstance SceneDefinition::Instantiate(flecs::world& world) const {
                 throw std::runtime_error("Missing or duplicate scene ID: " + node.Id);
             flecs::entity entity;
             if (node.Prefab) {
-                const auto& entry = prefabs.at(node.Prefab->Name);
-                auto nodes = InstantiatePrefab(entry.Template, *node.Prefab, types,
-                                               entry.Overrides ? &*entry.Overrides : nullptr);
+                const auto& name = node.Prefab->Name;
+                auto prefab = prefabs.find(name);
+                if (prefab == prefabs.end())
+                    throw std::runtime_error("Unregistered scene prefab: " + name);
+                auto changes = overrides.find(name);
+                auto nodes = InstantiatePrefab(prefab->second, *node.Prefab, types,
+                    changes == overrides.end() ? nullptr : &changes->second);
                 entity = nodes.front().Entity;
                 result.Entities.push_back(entity);
                 result.Prefabs.emplace(entity.id(), std::move(nodes));

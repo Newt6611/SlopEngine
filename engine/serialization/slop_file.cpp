@@ -18,6 +18,36 @@ namespace slop {
 namespace {
 using Builder = simdjson::builder::string_builder;
 
+std::filesystem::path ReadRelativePath(std::string_view value, const std::string& key) {
+    std::filesystem::path path{value};
+    path = path.lexically_normal();
+    if (path.empty() || path.has_root_path() || value.contains('\0') || *path.begin() == "..")
+        throw std::runtime_error("Expected relative path for " + key);
+    return path;
+}
+
+void ReadProjectScenes(simdjson::ondemand::object& data, ProjectDefinition& project) {
+    auto scenes = data["scenes"];
+    if (scenes.error() != simdjson::NO_SUCH_FIELD) {
+        for (auto item : scenes.get_object().value()) {
+            std::string name(item.unescaped_key().value());
+            if (name.empty() || name.contains('\0'))
+                throw std::runtime_error("Expected a nonempty scene name");
+            auto path = ReadRelativePath(item.value().get_string().value(), name);
+            if (path.extension() != ".slop")
+                throw std::runtime_error("Expected a .slop scene for " + name);
+            if (!project.Scenes.emplace(name, path).second)
+                throw std::runtime_error("Duplicate scene name: " + name);
+        }
+    }
+    auto startup = data["startup_scene"];
+    if (startup.error() != simdjson::NO_SUCH_FIELD) {
+        project.StartupScene = startup.get_string().value();
+        if (!project.Scenes.contains(*project.StartupScene))
+            throw std::runtime_error("Unknown startup scene: " + *project.StartupScene);
+    }
+}
+
 void ReadWindow(simdjson::ondemand::object& data, WindowConfig& config) {
     auto field = data["window"];
     if (field.error() == simdjson::NO_SUCH_FIELD)
@@ -550,16 +580,10 @@ SlopFile ReadFile(const std::filesystem::path& path,
             ProjectDefinition project;
             project.Name = root["name"].get_string().value();
             auto data = root["data"].get_object().value();
-            auto relative = [&](const char* key) {
-                auto value = data[key].get_string().value();
-                std::filesystem::path part{value};
-                if (part.empty() || part.has_root_path() || value.contains('\0') ||
-                    *part.lexically_normal().begin() == "..")
-                    throw std::runtime_error(std::string("Expected project-relative ") + key);
-                return (std::filesystem::absolute(path).parent_path() / part).lexically_normal();
-            };
-            project.Module = relative("module");
-            project.Assets = relative("assets");
+            const auto root_dir = std::filesystem::absolute(path).parent_path();
+            project.Module = root_dir / ReadRelativePath(data["module"].get_string().value(), "module");
+            project.Assets = root_dir / ReadRelativePath(data["assets"].get_string().value(), "assets");
+            ReadProjectScenes(data, project);
             project.Window.Title = project.Name;
             ReadWindow(data, project.Window);
             return project;

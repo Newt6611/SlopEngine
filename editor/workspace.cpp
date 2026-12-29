@@ -51,6 +51,15 @@ void Workspace::Browse(const fs::path& directory) {
 }
 
 void Workspace::Assets() {
+    if (!project_.Scenes.empty()) {
+        ImGui::SeparatorText("Scenes");
+        for (const auto& [name, path] : project_.Scenes) {
+            const auto file = project_.Assets / path;
+            if (ImGui::Selectable(name.c_str(), active_ && active_->Path == file))
+                Open(file);
+        }
+        ImGui::SeparatorText("Files");
+    }
     fs::path next;
     if (ImGui::Button("Up"))
         next = directory_.parent_path();
@@ -93,7 +102,7 @@ void Workspace::Add(std::unique_ptr<Document> doc, const fs::path& path) {
 
 void Workspace::New(bool scene) {
     if (scene)
-        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}, config_, project_assets_));
+        Add(std::make_unique<SceneEditor>(SceneDefinition{"Scene", {}}, config_, project_.Assets));
     else
         Add(std::make_unique<ParticleEditor>(context_));
 }
@@ -134,6 +143,11 @@ void Workspace::Open(const fs::path& path, bool startup) {
                                         project_types_.empty() ? nullptr : &project_types_);
         if (registered != prefab_paths_.end() && !std::holds_alternative<PrefabOverrides>(asset))
             throw std::runtime_error("Expected prefab at " + file.string());
+        if (!std::holds_alternative<SceneDefinition>(asset)) {
+            for (const auto& [name, path] : project_.Scenes)
+                if (project_.Assets / path == file)
+                    throw std::runtime_error("Expected scene " + name + " at " + file.string());
+        }
         if (auto* project = std::get_if<ProjectDefinition>(&asset)) {
             if (file == project_path_) {
                 Browse(project->Assets);
@@ -173,20 +187,22 @@ void Workspace::Open(const fs::path& path, bool startup) {
             module_ = std::move(module);
             config_ = config;
             project_path_ = file;
-            project_assets_ = project->Assets;
-            project_name_ = project->Name;
-            Add(std::move(scene));
-            Browse(project->Assets);
+            project_ = std::move(*project);
+            Browse(project_.Assets);
+            if (project_.StartupScene)
+                Open(project_.Assets / project_.Scenes.at(*project_.StartupScene));
+            else
+                Add(std::move(scene));
             return;
         }
         if (auto* changes = std::get_if<PrefabOverrides>(&asset)) {
             if (registered == prefab_paths_.end() || registered->second != changes->Name)
                 throw std::runtime_error("Open the matching project and registered prefab path.");
-            Add(std::make_unique<PrefabEditor>(*changes, config_, project_assets_), file);
+            Add(std::make_unique<PrefabEditor>(*changes, config_, project_.Assets), file);
             return;
         }
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
-            Add(std::make_unique<SceneEditor>(std::move(*scene), config_, project_assets_), file);
+            Add(std::make_unique<SceneEditor>(std::move(*scene), config_, project_.Assets), file);
         } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));
@@ -320,8 +336,8 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
     bool save = false, reset = false;
     if (ImGui::BeginMainMenuBar()) {
         ImGui::TextUnformatted("SLOP");
-        if (!project_name_.empty())
-            ImGui::TextDisabled("/ %s", project_name_.c_str());
+        if (!project_.Name.empty())
+            ImGui::TextDisabled("/ %s", project_.Name.c_str());
         ImGui::Separator();
         if (ImGui::BeginMenu("File")) {
             if (ImGui::BeginMenu("New")) {
