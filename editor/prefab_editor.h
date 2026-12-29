@@ -22,6 +22,7 @@ public:
     bool Reload = true;
     std::string Error;
     float Duration = 0;
+    bool HasLoop = false;
     void Load(slop::RenderContext& context, const slop::PrefabNodes& nodes,
               const std::filesystem::path& assets);
     static bool Hit(const slop::PrefabNodes& nodes, glm::vec2 point);
@@ -35,6 +36,7 @@ private:
         std::optional<slop::AnimationClip> Clip;
         std::optional<slop::ParticleDefinition2D> Particles;
         float PixelsPerUnit = 1;
+        bool Loop = false;
     };
     std::map<flecs::entity_t, Layer> layers_;
 };

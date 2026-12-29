@@ -38,6 +38,7 @@ struct SpriteEffect2D {
     std::string ParticlePath;
     // Project convention for converting animation translations to canvas coordinates.
     float PixelsPerUnit = 1.f;
+    bool Loop = false; // Repeat the animation independently of the particle burst.
 };
 
 // Axis-aligned view in world units, centered on the entity.

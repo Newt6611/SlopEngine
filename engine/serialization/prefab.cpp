@@ -55,6 +55,7 @@ void RegisterPrefabComponents(flecs::world& world) {
     world.component<SpriteEffect2D>()
         .member(&SpriteEffect2D::AnimationPath, "AnimationPath")
         .member(&SpriteEffect2D::ParticlePath, "ParticlePath")
+        .member(&SpriteEffect2D::Loop, "Loop")
         .add<SceneData>();
     world.add<Registered>();
 }

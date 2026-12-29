@@ -411,11 +411,13 @@ void PrefabFile(const std::filesystem::path& path) {
     defaults = CapturePrefabNodes(prefab, types);
     prefab.get_mut<Sprite2D>().TexturePath = "pieces/騎士.png";
     prefab.get_mut<SpriteEffect2D>().ParticlePath.clear();
+    prefab.get_mut<SpriteEffect2D>().Loop = true;
     changes = CapturePrefabOverrides(defaults, types);
     Check(changes.Components.at("Sprite2D")->size() == 1, "Keep default size and tint implicit");
     SavePrefabOverrides(path, changes);
     ApplySceneComponents(prefab, defaults.front().Defaults, types);
     LoadPrefabOverrides(prefab, path.parent_path(), types);
+    Check(prefab.get<SpriteEffect2D>().Loop, "Round-trip animation loop override");
     Check(prefab.get<Sprite2D>().TexturePath == "pieces/騎士.png" &&
               prefab.get<SpriteEffect2D>().ParticlePath.empty() &&
               prefab.get<SpriteEffect2D>().AnimationPath == "animations/land.slop",

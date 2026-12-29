@@ -11,6 +11,7 @@
 #include "scene_editor.h"
 
 #include <algorithm>
+#include <cmath>
 #include <imgui.h>
 #include <stdexcept>
 
@@ -123,7 +124,7 @@ bool EditPrefabNode(const PrefabSource& source, const PrefabNode& node, const Sc
             if (changed) {
                 type.Write(entity, {{name, value}});
                 dirty = true;
-                reload |= name.ends_with("Path");
+                reload |= name.ends_with("Path") || name == "Loop";
             }
             if (node.Defaults.contains(type.Name)) {
                 const auto& original = node.Defaults.at(type.Name).at(name);
@@ -132,7 +133,7 @@ bool EditPrefabNode(const PrefabSource& source, const PrefabNode& node, const Sc
                     if (ImGui::SmallButton("Reset")) {
                         type.Write(entity, {{name, original}});
                         dirty = true;
-                        reload |= name.ends_with("Path");
+                        reload |= name.ends_with("Path") || name == "Loop";
                     }
                 }
             }
@@ -155,6 +156,7 @@ void PrefabVisual::Load(RenderContext& context, const PrefabNodes& nodes,
         Error.clear();
         layers_.clear();
         Duration = 0;
+        HasLoop = false;
         try {
             const auto resolve = [&](const std::filesystem::path& path) {
                 const auto file = std::filesystem::weakly_canonical(assets / path);
@@ -177,6 +179,8 @@ void PrefabVisual::Load(RenderContext& context, const PrefabNodes& nodes,
                     layer.PixelsPerUnit = effect->PixelsPerUnit;
                     if (!effect->AnimationPath.empty()) {
                         layer.Clip.emplace(LoadAnimationClip(resolve(effect->AnimationPath)));
+                        layer.Loop = effect->Loop && layer.Clip->Duration > 0;
+                        HasLoop |= layer.Loop;
                         Duration = std::max(Duration, float(layer.Clip->Duration));
                     }
                     if (!effect->ParticlePath.empty()) {
@@ -244,16 +248,17 @@ void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 or
                           sprite->Color);
         if (time < 0)
             continue;
-        if (layer.Clip && time < layer.Clip->Duration) {
+        if (layer.Clip && (layer.Loop || time < layer.Clip->Duration)) {
+            const auto clip_time = layer.Loop ? std::fmod(time, layer.Clip->Duration) : time;
             glm::vec2 scale{1};
             float lift = 0;
             for (const auto& track : layer.Clip->Tracks) {
                 if (auto* t = std::get_if<AnimationTrack<glm::vec3>>(&track);
                     t && t->GetPath() == "Transform.Scale")
-                    scale = glm::vec2(t->Sample(time));
+                    scale = glm::vec2(t->Sample(clip_time));
                 if (auto* t = std::get_if<AnimationTrack<float>>(&track);
                     t && t->GetPath() == "Transform.Position.y")
-                    lift = t->Sample(time) * layer.PixelsPerUnit;
+                    lift = t->Sample(clip_time) * layer.PixelsPerUnit;
             }
             canvas.TransformSprites(first, feet, scale, 0, {0, -lift});
         }
@@ -284,8 +289,9 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
     if (visual_.Empty())
         return;
     if (visual_.Duration > 0) {
-        if (ImGui::Button("Play effect")) {
-            playing_ = true;
+        const bool stop = playing_ && visual_.HasLoop;
+        if (ImGui::Button(stop ? "Stop effect" : "Play effect")) {
+            playing_ = !stop;
             time_ = 0;
         }
         ImGui::SameLine();
@@ -317,7 +323,7 @@ void PrefabEditor::DrawSprite(RenderContext& context, CommandBuffer& commands) {
     visual_.Draw(canvas, nodes_, canvas.GetLogicalSize() * .5f, playing_ ? time_ : -1.f);
     if (playing_) {
         time_ += io.DeltaTime;
-        playing_ = time_ < visual_.Duration;
+        playing_ = visual_.HasLoop || time_ < visual_.Duration;
     }
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
