@@ -33,6 +33,7 @@ struct QuadEffect {
     BlendMode Blend = BlendMode::STRAIGHT_ALPHA;
     glm::vec3 Parameters{0.0f};
     glm::vec4 ExtraParameters{0.0f};
+    bool Rectangle = false;
 
     bool operator==(const QuadEffect&) const = default;
 };
@@ -51,6 +52,7 @@ struct SpriteRenderItem {
     std::optional<float> CircleInnerRadius{};
 };
 
+struct Rectangle2D;
 struct Circle2D;
 struct Line2D;
 
@@ -64,6 +66,7 @@ struct RenderScene {
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
 
+    void AddRectangle(const Rectangle2D& rect, const glm::mat4& model);
     void AddCircle(const Circle2D& circle, const glm::mat4& model);
     void AddLine(const Line2D& line, const glm::mat4& model);
 

@@ -47,6 +47,13 @@ void RegisterSceneComponents(flecs::world& world) {
     struct BuiltinsRegistered {};
     if (world.has<BuiltinsRegistered>())
         return;
+    world.component<Rectangle2D>()
+        .member(&Rectangle2D::Size, "Size")
+        .member(&Rectangle2D::Color, "Color")
+        .member(&Rectangle2D::CornerRadius, "CornerRadius")
+        .member(&Rectangle2D::BorderWidth, "BorderWidth")
+        .member(&Rectangle2D::BorderColor, "BorderColor")
+        .add<SceneData>();
     world.component<Circle2D>()
         .member(&Circle2D::Radius, "Radius")
         .member(&Circle2D::Thickness, "Thickness")

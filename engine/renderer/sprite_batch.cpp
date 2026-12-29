@@ -119,7 +119,10 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
     pass.reset();
 
     // A batch belongs to one pass format. Window and offscreen pipelines cannot be shared.
-    for (const auto& draw : draws_) {
+    for (auto& draw : draws_) {
+        if (draw.Effect.Rectangle)
+            draw.Effect.Fragment = &context.Assets.LoadShader(
+                "rectangle", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
         const auto* fragment = draw.Effect.Fragment;
         const auto key = std::pair{fragment, draw.Effect.Blend};
         if (!fragment || pipelines_.contains(key))

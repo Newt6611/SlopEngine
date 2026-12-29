@@ -6,6 +6,23 @@
 
 namespace slop {
 
+void RenderScene::AddRectangle(const Rectangle2D& rect, const glm::mat4& model) {
+    const float limit = .5f * std::min(rect.Size.x, rect.Size.y);
+    if (limit <= 0)
+        return;
+
+    const float radius = std::clamp(rect.CornerRadius, 0.f, limit);
+    const float border = std::clamp(rect.BorderWidth, 0.f, limit);
+    SpriteRenderItem item{model, rect.Size, rect.Color};
+    if (radius > 0 || border > 0) {
+        // Normalize distances by height so the fragment shader only needs three scalars.
+        item.Effect.Rectangle = true;
+        item.Effect.Parameters = glm::vec3(rect.Size.x, radius, border) / rect.Size.y;
+        item.Effect.ExtraParameters = rect.BorderColor;
+    }
+    SpriteItems.push_back(item);
+}
+
 void RenderScene::AddCircle(const Circle2D& circle, const glm::mat4& model) {
     if (circle.Radius <= 0 || circle.Thickness < 0)
         return;

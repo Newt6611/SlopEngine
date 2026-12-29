@@ -148,6 +148,31 @@ void AnimationPlayback() {
     CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
 }
 
+void RectangleRendering() {
+    flecs::world world;
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    auto panel = world.entity().add<Transform>().set<Rectangle2D>(
+        {{4, 2}, glm::vec4(.75f), .5f, .125f, glm::vec4(.25f)});
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.size() == 1);
+    const auto& item = scene.SpriteItems.front();
+    CHECK(item.Size == glm::vec2(4, 2) && item.Color == glm::vec4(.75f));
+    CHECK(item.Effect.Rectangle && item.Effect.Parameters == glm::vec3(2, .25f, .0625f));
+    CHECK(item.Effect.ExtraParameters == glm::vec4(.25f));
+
+    Canvas2D canvas({100, 100});
+    auto rect = panel.get<Rectangle2D>();
+    rect.CornerRadius = rect.BorderWidth = 10;
+    canvas.DrawRectangle(rect, glm::mat4(1));
+    rect.CornerRadius = rect.BorderWidth = 0;
+    canvas.DrawRectangle(rect, glm::mat4(1));
+    rect.Size.x = 0;
+    canvas.DrawRectangle(rect, glm::mat4(1));
+    const auto& items = canvas.GetScene().SpriteItems;
+    CHECK(items.size() == 2 && items[0].Effect.Parameters == glm::vec3(2, .5f, .5f));
+    CHECK(!items[1].Effect.Rectangle);
+}
+
 void CircleRendering() {
     flecs::world world;
     const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
@@ -758,6 +783,7 @@ int main() {
     AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
+    RectangleRendering();
     CircleRendering();
     LineRendering();
     PropertyAnimation();

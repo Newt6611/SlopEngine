@@ -172,6 +172,9 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 
 - Sprite2D draws a tinted rectangle. Drop a PNG or JPEG from Assets on
   Texture or type a path relative to the working directory. Size is in world units.
+- Rectangle2D uses `Size`, `Color`, `CornerRadius`, `BorderWidth` and `BorderColor`.
+  The border sits inside the rectangle. Radius and width are in local units
+  and clamp to half the shorter side. Set the fill alpha to zero for an outline.
 - Circle2D draws a disk centered on the entity. Set `Radius` and `Color`.
   A positive `Thickness` draws a ring inward from the outer edge. Both distances
   use local units. Unequal X and Y scales produce an ellipse.

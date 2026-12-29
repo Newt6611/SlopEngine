@@ -64,6 +64,10 @@ void RenderSystem::Update(const flecs::world& ecs) {
                                           sprite.Texture, sprite.UVMin, sprite.UVMax,
                                           renderer.Pivot, renderer.Sorting});
         });
+    ecs.query<const Transform, const Rectangle2D>().each(
+        [&](const Transform& transform, const Rectangle2D& rect) {
+            scene_.AddRectangle(rect, transform.WorldMatrix);
+        });
     ecs.query<const Transform, const Line2D>().each(
         [&](const Transform& transform, const Line2D& line) {
             scene_.AddLine(line, transform.WorldMatrix);

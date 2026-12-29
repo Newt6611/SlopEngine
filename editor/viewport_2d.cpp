@@ -29,7 +29,8 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     auto* sprite = e.try_get<Sprite2D>();
     auto* line = e.try_get<Line2D>();
     auto* circle = e.try_get<Circle2D>();
-    if (!sprite && !nodes && !line && !circle)
+    auto* rect = e.try_get<Rectangle2D>();
+    if (!sprite && !nodes && !line && !circle && !rect)
         return false;
     glm::mat2 basis(e.get<Transform>().WorldMatrix);
     if (std::abs(glm::determinant(basis)) < 1e-8f)
@@ -37,6 +38,13 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     auto local = glm::inverse(basis) * delta;
     if (nodes)
         return PrefabVisual::Hit(*nodes, local * flip * unit);
+    if (rect && rect->Size.x > 0 && rect->Size.y > 0) {
+        const Vec half = rect->Size * .5f;
+        const float radius = std::clamp(rect->CornerRadius, 0.f, std::min(half.x, half.y));
+        const Vec corner = glm::abs(local) - half + radius;
+        if (glm::length(glm::max(corner, Vec(0))) <= radius)
+            return true;
+    }
     if (circle && circle->Radius > 0 && circle->Thickness >= 0) {
         const auto radius = glm::length(local);
         if (radius <= circle->Radius &&
@@ -211,6 +219,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                               sprite->Color);
             canvas.TransformSprites(first, model);
         }
+        if (auto* rect = e.try_get<Rectangle2D>())
+            canvas.DrawRectangle(*rect, model);
         if (auto* line = e.try_get<Line2D>())
             canvas.DrawLine(*line, model);
         if (auto* circle = e.try_get<Circle2D>())
@@ -276,14 +286,18 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         for (auto e : entities_) {
             auto pos = screen(Position(e));
             if (e == selected_) {
-                if (auto* sprite = e.try_get<Sprite2D>()) {
+                auto outline = [&](Vec extent) {
                     auto corner = [&](float x, float y) {
                         return screen(Vec(e.get<Transform>().WorldMatrix *
-                                          glm::vec4(sprite->Size * Vec{x, y}, 0, 1)));
+                                          glm::vec4(extent * Vec{x, y}, 0, 1)));
                     };
                     draw->AddQuad(corner(-.5f, -.5f), corner(.5f, -.5f), corner(.5f, .5f),
                                   corner(-.5f, .5f), accent, 2);
-                }
+                };
+                if (auto* sprite = e.try_get<Sprite2D>())
+                    outline(sprite->Size);
+                if (auto* rect = e.try_get<Rectangle2D>())
+                    outline(rect->Size);
                 if (auto* line = e.try_get<Line2D>()) {
                     for (auto point : {line->From, line->To}) {
                         const auto end = e.get<Transform>().WorldMatrix * glm::vec4(point, 0, 1);

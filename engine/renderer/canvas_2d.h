@@ -53,6 +53,9 @@ public:
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);
     // Scene geometry uses render coordinates (+Y up), like TransformSprites.
+    void DrawRectangle(const Rectangle2D& rect, const glm::mat4& model) {
+        scene_.AddRectangle(rect, model);
+    }
     void DrawCircle(const Circle2D& circle, const glm::mat4& model) {
         scene_.AddCircle(circle, model);
     }

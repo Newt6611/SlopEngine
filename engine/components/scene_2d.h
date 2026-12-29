@@ -41,6 +41,15 @@ struct Circle2D {
     glm::vec4 Color{1};
 };
 
+// Centered on the transform. The border extends inward from the outer edge.
+struct Rectangle2D {
+    glm::vec2 Size{1};
+    glm::vec4 Color{1};
+    float CornerRadius = 0;
+    float BorderWidth = 0;
+    glm::vec4 BorderColor{0, 0, 0, 1};
+};
+
 struct Sprite2D {
     std::string TexturePath;
     glm::vec2 Size{1, 1};

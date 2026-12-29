@@ -562,6 +562,9 @@ int main() try {
         if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;
+        if (assets.LoadShader("rectangle", slop::ShaderStage::FRAGMENT, {.UniformBuffers = 1})
+                .GetStage() != slop::ShaderStage::FRAGMENT)
+            return 1;
         for (const auto* shader : {"triangle", "quad", "sprite"}) {
             for (auto stage : {slop::ShaderStage::VERTEX, slop::ShaderStage::FRAGMENT}) {
                 slop::ShaderResources resources{};
