@@ -68,6 +68,10 @@ void RenderSystem::Update(const flecs::world& ecs) {
         [&](const Transform& transform, const Line2D& line) {
             scene_.AddLine(line, transform.WorldMatrix);
         });
+    ecs.query<const Transform, const Circle2D>().each(
+        [&](const Transform& transform, const Circle2D& circle) {
+            scene_.AddCircle(circle, transform.WorldMatrix);
+        });
     scene_.SortSprites();
 
     // Without a Transform the light is already in world space.

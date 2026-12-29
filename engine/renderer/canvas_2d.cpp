@@ -170,6 +170,10 @@ void Canvas2D::DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, flo
     FillRect(position + glm::vec2{size.x - thickness, thickness}, vertical, color);
 }
 
+void Canvas2D::DrawCircle(glm::vec2 center, float radius, glm::vec4 color, float thickness) {
+    scene_.AddCircle({radius, thickness, color}, At(center));
+}
+
 void Canvas2D::DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness) {
     constexpr glm::vec2 flip{1, -1};
     scene_.AddLine({from * flip, to * flip, thickness, color}, glm::mat4{1});

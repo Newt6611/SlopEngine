@@ -6,6 +6,18 @@
 
 namespace slop {
 
+void RenderScene::AddCircle(const Circle2D& circle, const glm::mat4& model) {
+    if (circle.Radius <= 0 || circle.Thickness < 0)
+        return;
+
+    const float inner = circle.Thickness > 0 ? std::max(0.f, 1.f - circle.Thickness / circle.Radius)
+                                             : 0.f;
+    SpriteItems.push_back({.ModelToWorld = model,
+                           .Size = glm::vec2(2 * circle.Radius),
+                           .Color = circle.Color,
+                           .CircleInnerRadius = inner});
+}
+
 void RenderScene::AddLine(const Line2D& line, const glm::mat4& model) {
     const auto delta = line.To - line.From;
     const float length = glm::length(delta);

@@ -28,7 +28,8 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
         return true;
     auto* sprite = e.try_get<Sprite2D>();
     auto* line = e.try_get<Line2D>();
-    if (!sprite && !nodes && !line)
+    auto* circle = e.try_get<Circle2D>();
+    if (!sprite && !nodes && !line && !circle)
         return false;
     glm::mat2 basis(e.get<Transform>().WorldMatrix);
     if (std::abs(glm::determinant(basis)) < 1e-8f)
@@ -36,6 +37,12 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     auto local = glm::inverse(basis) * delta;
     if (nodes)
         return PrefabVisual::Hit(*nodes, local * flip * unit);
+    if (circle && circle->Radius > 0 && circle->Thickness >= 0) {
+        const auto radius = glm::length(local);
+        if (radius <= circle->Radius &&
+            (circle->Thickness == 0 || radius >= circle->Radius - circle->Thickness))
+            return true;
+    }
     if (line && line->Thickness > 0 && line->From != line->To) {
         const auto axis = glm::normalize(line->To - line->From);
         const auto offset = local - line->From;
@@ -206,6 +213,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         }
         if (auto* line = e.try_get<Line2D>())
             canvas.DrawLine(*line, model);
+        if (auto* circle = e.try_get<Circle2D>())
+            canvas.DrawCircle(*circle, model);
         if (auto* text = e.try_get<Text2D>();
             text && !text->Text.empty() && text->Size > 0 && !text->FontPath.empty()) {
             // A fixed atlas size avoids creating a new font for every zoom level.
@@ -279,6 +288,13 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                     for (auto point : {line->From, line->To}) {
                         const auto end = e.get<Transform>().WorldMatrix * glm::vec4(point, 0, 1);
                         draw->AddCircle(screen(Vec(end)), 4, accent, 12, 2);
+                    }
+                }
+                if (auto* circle = e.try_get<Circle2D>(); circle && circle->Radius > 0) {
+                    for (auto point : {Vec{1, 0}, Vec{-1, 0}, Vec{0, 1}, Vec{0, -1}}) {
+                        const auto edge = glm::vec4(point * circle->Radius, 0, 1);
+                        draw->AddCircle(screen(Vec(e.get<Transform>().WorldMatrix * edge)), 4,
+                                        accent, 12, 2);
                     }
                 }
                 draw->AddCircle(pos, 8, accent, 16, 2);

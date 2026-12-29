@@ -47,8 +47,11 @@ struct SpriteRenderItem {
     glm::vec2 Pivot{0.5f};
     int Sorting = 0;
     QuadEffect Effect{};
+    // Fraction of the outer radius. Zero draws a solid disk.
+    std::optional<float> CircleInnerRadius{};
 };
 
+struct Circle2D;
 struct Line2D;
 
 struct RenderScene {
@@ -61,6 +64,7 @@ struct RenderScene {
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
 
+    void AddCircle(const Circle2D& circle, const glm::mat4& model);
     void AddLine(const Line2D& line, const glm::mat4& model);
 
     void SortSprites() {

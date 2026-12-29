@@ -74,7 +74,8 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
             // Preserve alpha order. A full table can still draw any texture already in it.
             auto& current = draws_.back();
             std::uint32_t slot = 0;
-            while (slot < current.TextureCount && current.Textures[slot] != sprite.Texture) {
+            while (!sprite.CircleInnerRadius && slot < current.TextureCount &&
+                   current.Textures[slot] != sprite.Texture) {
                 ++slot;
             }
             if (slot == texture_slots || current.Effect != sprite.Effect) {
@@ -83,7 +84,11 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
                 slot = 0;
             }
             auto& draw = draws_.back();
-            if (slot == draw.TextureCount) {
+            if (sprite.CircleInnerRadius) {
+                // Slots 0..15 sample textures. Larger values carry a UNORM16 inner radius
+                // through the same flat vertex attribute without consuming a texture slot.
+                slot = texture_slots + static_cast<std::uint32_t>(*sprite.CircleInnerRadius * 65535.f + .5f);
+            } else if (slot == draw.TextureCount) {
                 draw.Textures[slot] = sprite.Texture;
                 ++draw.TextureCount;
             }

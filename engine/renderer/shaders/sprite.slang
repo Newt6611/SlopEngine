@@ -55,6 +55,19 @@ float LinearToSRGB(float value) {
 // Compute gradients before neighboring pixels branch to different texture slots.
 float4 SampleSprite(uint slot, float2 uv) {
     float2 dx = ddx(uv), dy = ddy(uv);
+    // SpriteBatch reserves values above the texture table for analytic circles.
+    if (slot >= 16u) {
+        float inner = float(slot - 16u) / 65535.0f;
+        float2 p = uv * 2.0f - 1.0f;
+        float radius = length(p);
+        float2 normal = p / max(radius, 1e-6f);
+        // Project the pixel footprint onto the radial direction for a one-pixel edge.
+        float width = max(2.0f * length(float2(dot(normal, dx), dot(normal, dy))), 1e-6f);
+        float alpha = saturate(0.5f + (1.0f - radius) / width);
+        if (inner > 0.0f)
+            alpha -= saturate(0.5f + (inner - radius) / width);
+        return float4(1.0f, 1.0f, 1.0f, alpha);
+    }
     switch (slot) {
 #define SAMPLE_TEXTURE(i) case i: return SpriteTexture##i.SampleGrad(uv, dx, dy);
         FOR_EACH_SLOT(SAMPLE_TEXTURE)

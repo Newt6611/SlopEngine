@@ -34,6 +34,13 @@ struct Line2D {
     glm::vec4 Color{1};
 };
 
+// Centered on the transform. Zero thickness fills the disk, positive values stroke inward.
+struct Circle2D {
+    float Radius = .5f;
+    float Thickness = 0;
+    glm::vec4 Color{1};
+};
+
 struct Sprite2D {
     std::string TexturePath;
     glm::vec2 Size{1, 1};

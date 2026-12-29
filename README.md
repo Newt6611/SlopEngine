@@ -172,6 +172,9 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 
 - Sprite2D draws a tinted rectangle. Drop a PNG or JPEG from Assets on
   Texture or type a path relative to the working directory. Size is in world units.
+- Circle2D draws a disk centered on the entity. Set `Radius` and `Color`.
+  A positive `Thickness` draws a ring inward from the outer edge. Both distances
+  use local units. Unequal X and Y scales produce an ellipse.
 - Line2D connects local points `From` and `To` with positive Y up. Set
   `Thickness` in local units and `Color` in linear RGBA. The entity transform
   scales the whole line. Coincident endpoints or nonpositive thickness hide it.

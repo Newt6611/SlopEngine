@@ -148,6 +148,31 @@ void AnimationPlayback() {
     CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
 }
 
+void CircleRendering() {
+    flecs::world world;
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    auto circle = world.entity()
+                      .set<Transform>({.Position = {2, 3, 0}, .Scale = {2, 1, 1}})
+                      .set<Circle2D>({2, .5f, glm::vec4(.75f)});
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.size() == 1);
+    const auto& item = scene.SpriteItems.front();
+    CHECK(item.Size == glm::vec2(4) && item.Color == glm::vec4(.75f));
+    CHECK(item.ModelToWorld[0].x == 2 && item.ModelToWorld[3] == glm::vec4(2, 3, 0, 1));
+    CHECK(item.CircleInnerRadius == .75f);
+    circle.get_mut<Circle2D>().Radius = 0;
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.empty());
+
+    Canvas2D canvas({100, 100});
+    canvas.DrawCircle({5, 6}, 1, glm::vec4(1));
+    canvas.DrawCircle({5, 6}, 1, glm::vec4(1), 3);
+    canvas.DrawCircle({5, 6}, 1, glm::vec4(1), -1);
+    const auto& items = canvas.GetScene().SpriteItems;
+    CHECK(items.size() == 2 && items[0].CircleInnerRadius == 0 && items[1].CircleInnerRadius == 0);
+    CHECK(items[0].ModelToWorld[3] == glm::vec4(5, -6, 0, 1));
+}
+
 void LineRendering() {
     flecs::world world;
     const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
@@ -733,6 +758,7 @@ int main() {
     AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
+    CircleRendering();
     LineRendering();
     PropertyAnimation();
     ComponentReflection();
