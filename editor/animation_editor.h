@@ -3,6 +3,7 @@
 #include "document.h"
 #include "engine/assets/animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/renderer/sprite_pass.h"
 
 #include <optional>
 
@@ -17,6 +18,10 @@ private:
     void Inspector() override;
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
     void Timeline();
+    void BuildPreview();
+    void UpdatePreview(float delta);
+    void DrawPreview(slop::RenderContext&, slop::CommandBuffer&);
+    slop::AnimationPlayer& Player() { return root_.get_mut<slop::AnimationPlayer>(); }
     void Scrub(double time);
 
     void ReplaceTrack(slop::AnimationClip::Track track, double time);
@@ -24,7 +29,14 @@ private:
 
     std::optional<slop::AnimationClip> clip_;
     slop::AnimationLibrary library_;
-    slop::AnimationPlayer player_{library_};
+    flecs::world world_;
+    flecs::entity root_;
+    std::string preview_error_;
+    slop::SpritePass sprites_;
+    std::unique_ptr<slop::Texture> target_;
+    glm::vec2 center_{};
+    float view_height_ = 6.f;
+
     std::size_t selected_ = 0;
     std::optional<double> drag_duration_;
     bool loop_ = true;

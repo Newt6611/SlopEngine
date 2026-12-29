@@ -147,8 +147,9 @@ std::optional<AnimationClip::Track> EditKey(const slop::AnimationTrack<T>& track
 
 AnimationEditor::AnimationEditor(const slop::AnimationClip& clip) : clip_(clip) {
     library_.AddClip("preview", *clip_);
-    player_.Play("preview", loop_);
-    player_.Pause();
+    BuildPreview();
+    Player().Play("preview", loop_);
+    Player().Pause();
 }
 
 void AnimationEditor::Save(const std::filesystem::path& path) const {
@@ -156,8 +157,8 @@ void AnimationEditor::Save(const std::filesystem::path& path) const {
 }
 
 void AnimationEditor::Scrub(double time) {
-    player_.Pause();
-    player_.Seek(time);
+    Player().Pause();
+    Player().Seek(time);
 }
 
 void AnimationEditor::Hierarchy() {
@@ -179,18 +180,18 @@ void AnimationEditor::ReplaceTrack(AnimationClip::Track track, double time) {
     auto tracks = clip_->Tracks;
     tracks[selected_] = std::move(track);
     clip_.emplace(std::move(tracks));
-    player_.Play("preview", loop_);
+    Player().Play("preview", loop_);
     Scrub(time);
     Dirty = true;
 }
 
 void AnimationEditor::MoveKey(double time) {
-    if (time == player_.GetTime())
+    if (time == Player().GetTime())
         return;
     auto edited = std::visit(
         [&]<class T>(const slop::AnimationTrack<T>& track) -> std::optional<AnimationClip::Track> {
             const auto& keys = track.GetKeys();
-            const auto it = std::ranges::find(keys, player_.GetTime(), &slop::Keyframe<T>::Time);
+            const auto it = std::ranges::find(keys, Player().GetTime(), &slop::Keyframe<T>::Time);
             const auto index = std::size_t(it - keys.begin());
             if (it == keys.end() || !CanMove(keys, index, time))
                 return {};
@@ -204,24 +205,24 @@ void AnimationEditor::MoveKey(double time) {
 }
 
 void AnimationEditor::Inspector() {
-    double time = player_.GetTime();
+    double time = Player().GetTime();
     ImGui::PushID(int(selected_));
     auto edited = std::visit(
         [&](const auto& track) {
             ImGui::SeparatorText("Track");
             ImGui::TextWrapped("%s", track.GetPath().c_str());
-            ImGui::BeginDisabled(player_.IsPlaying());
+            ImGui::BeginDisabled(Player().IsPlaying());
             auto edit = EditKey(track, time);
             ImGui::EndDisabled();
             ImGui::SeparatorText("Preview");
-            ShowSamples(track, player_.GetTime(), clip_->Duration);
+            ShowSamples(track, Player().GetTime(), clip_->Duration);
             ImGui::SeparatorText("Keyframes");
             int id = 0;
             for (const auto& key : track.GetKeys()) {
                 ImGui::PushID(id++);
                 char label[64];
                 std::snprintf(label, sizeof(label), "%.6g s", key.Time);
-                if (ImGui::Selectable(label, player_.GetTime() == key.Time))
+                if (ImGui::Selectable(label, Player().GetTime() == key.Time))
                     Scrub(key.Time);
                 ImGui::PopID();
             }
@@ -233,37 +234,45 @@ void AnimationEditor::Inspector() {
         ReplaceTrack(std::move(*edited), time);
 }
 
-void AnimationEditor::Preview(slop::RenderContext&, slop::CommandBuffer&) {
-    player_.Advance(ImGui::GetIO().DeltaTime);
+void AnimationEditor::Preview(slop::RenderContext& context, slop::CommandBuffer& commands) {
+    // Advance before drawing the playhead. Scrubbing can change the pose again this frame.
+    UpdatePreview(ImGui::GetIO().DeltaTime);
+    const double sampled_time = Player().GetTime();
     ImGui::BeginDisabled(clip_->Duration == 0);
-    if (ImGui::Button(player_.IsPlaying() ? "Pause" : "Play", {64, 0})) {
-        if (player_.IsPlaying())
-            player_.Pause();
+    if (ImGui::Button(Player().IsPlaying() ? "Pause" : "Play", {64, 0})) {
+        if (Player().IsPlaying())
+            Player().Pause();
         else {
-            const double time = player_.GetTime();
-            player_.Play("preview", loop_);
+            const double time = Player().GetTime();
+            Player().Play("preview", loop_);
             if (time < clip_->Duration)
-                player_.Seek(time);
+                Player().Seek(time);
         }
     }
     ImGui::SameLine();
     if (ImGui::Button("Stop"))
-        player_.Stop();
+        Player().Stop();
     ImGui::SameLine();
-    if (ImGui::Checkbox("Loop", &loop_) && player_.IsPlaying()) {
-        const double time = player_.GetTime();
-        player_.Play("preview", loop_);
-        player_.Seek(time);
+    if (ImGui::Checkbox("Loop", &loop_) && Player().IsPlaying()) {
+        const double time = Player().GetTime();
+        Player().Play("preview", loop_);
+        Player().Seek(time);
     }
     ImGui::EndDisabled();
     if (ImGui::GetContentRegionAvail().x > 360)
         ImGui::SameLine();
-    ImGui::Text("%.3f / %.3f s", player_.GetTime(), clip_->Duration);
+    ImGui::Text("%.3f / %.3f s", Player().GetTime(), clip_->Duration);
     ImGui::Separator();
     ImGui::TextDisabled("Drag a diamond to move it   /   Drag empty space to scrub");
-    if (ImGui::BeginChild("Timeline", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar))
+    const float height =
+        std::min((ImGui::GetFrameHeight() + 10) * float(clip_->Tracks.size() + 1) + 1,
+                 std::max(84.f, ImGui::GetContentRegionAvail().y * .45f));
+    if (ImGui::BeginChild("Timeline", {0, height}, 0, ImGuiWindowFlags_HorizontalScrollbar))
         Timeline();
     ImGui::EndChild();
+    if (Player().GetTime() != sampled_time)
+        UpdatePreview(0.f);
+    DrawPreview(context, commands);
 }
 
 void AnimationEditor::Timeline() {
@@ -321,6 +330,7 @@ void AnimationEditor::Timeline() {
             ImGui::GetColorU32(ImGuiCol_TextDisabled), text);
         draw->AddLine({x, origin.y + row - 5}, {x, origin.y + height}, IM_COL32(155, 180, 205, 60));
     }
+    const double playhead = Player().GetTime();
     for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
         const float y = origin.y + row * (float(i) + 1.5f);
         std::visit(
@@ -338,7 +348,7 @@ void AnimationEditor::Timeline() {
                 for (const auto& key : track.GetKeys()) {
                     const float x = position(key.Time);
                     const bool near_key = hovered && std::abs(x - mouse.x) <= 6;
-                    const bool selected = i == selected_ && key.Time == player_.GetTime();
+                    const bool selected = i == selected_ && key.Time == playhead;
                     if (near_key)
                         ImGui::SetTooltip("%.6g s", key.Time);
                     draw->AddQuadFilled({x, y - 6}, {x + 6, y}, {x, y + 6}, {x - 6, y},
@@ -347,7 +357,7 @@ void AnimationEditor::Timeline() {
             },
             clip_->Tracks[i]);
     }
-    const float cursor = position(player_.GetTime());
+    const float cursor = position(playhead);
     draw->AddLine({cursor, origin.y + row - 6}, {cursor, origin.y + height}, gold, 2);
     draw->AddTriangleFilled({cursor - 5, origin.y + row - 9}, {cursor + 5, origin.y + row - 9},
                             {cursor, origin.y + row - 2}, gold);

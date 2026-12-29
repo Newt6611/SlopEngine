@@ -262,6 +262,12 @@ Open the six-track jump example in the editor from the repository root.
 Play, pause, stop or loop the clip. Drag empty space to pause and scrub.
 Select a track to see its sampled values and curves in Inspector.
 
+The sprite preview runs the clip in a separate ECS world. It uses solid
+sprites for targets of `Transform` and `SpriteRenderer.Color` tracks.
+Clips with both `Body` and `Shadow` children use the jump example's
+placeholder character. Scroll over the preview to zoom and middle-drag
+to pan. Clips with other components still open for timeline editing.
+
 - Click a diamond to edit its value. Drag it horizontally to retime it,
   or enter a time in Seconds and press Enter. Keys cannot cross neighbors.
 - Mode and Easing control the segment from this key to the next one.
