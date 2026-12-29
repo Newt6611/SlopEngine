@@ -27,7 +27,8 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     if (glm::length(delta) * pixels <= 9)
         return true;
     auto* sprite = e.try_get<Sprite2D>();
-    if (!sprite && !nodes)
+    auto* line = e.try_get<Line2D>();
+    if (!sprite && !nodes && !line)
         return false;
     glm::mat2 basis(e.get<Transform>().WorldMatrix);
     if (std::abs(glm::determinant(basis)) < 1e-8f)
@@ -35,7 +36,17 @@ bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
     auto local = glm::inverse(basis) * delta;
     if (nodes)
         return PrefabVisual::Hit(*nodes, local * flip * unit);
-    return glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f));
+    if (line && line->Thickness > 0 && line->From != line->To) {
+        const auto axis = glm::normalize(line->To - line->From);
+        const auto offset = local - line->From;
+        const auto along = glm::dot(offset, axis);
+        const auto normal = Vec{-axis.y, axis.x};
+        const float tolerance = 3.f * glm::length(glm::transpose(glm::inverse(basis)) * normal) / pixels;
+        if (along >= 0 && along <= glm::distance(line->From, line->To) &&
+            std::abs(glm::dot(offset, normal)) <= line->Thickness * .5f + tolerance)
+            return true;
+    }
+    return sprite && glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f));
 }
 
 void Grid(Canvas2D& canvas, Vec origin, float pixels) {
@@ -193,6 +204,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                               sprite->Color);
             canvas.TransformSprites(first, model);
         }
+        if (auto* line = e.try_get<Line2D>())
+            canvas.DrawLine(*line, model);
         if (auto* text = e.try_get<Text2D>();
             text && !text->Text.empty() && text->Size > 0 && !text->FontPath.empty()) {
             // A fixed atlas size avoids creating a new font for every zoom level.
@@ -261,6 +274,12 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                     };
                     draw->AddQuad(corner(-.5f, -.5f), corner(.5f, -.5f), corner(.5f, .5f),
                                   corner(-.5f, .5f), accent, 2);
+                }
+                if (auto* line = e.try_get<Line2D>()) {
+                    for (auto point : {line->From, line->To}) {
+                        const auto end = e.get<Transform>().WorldMatrix * glm::vec4(point, 0, 1);
+                        draw->AddCircle(screen(Vec(end)), 4, accent, 12, 2);
+                    }
                 }
                 draw->AddCircle(pos, 8, accent, 16, 2);
             }

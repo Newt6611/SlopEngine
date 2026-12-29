@@ -52,6 +52,8 @@ public:
     void DrawQuad(glm::vec2 position, glm::vec2 size, glm::vec4 color, QuadEffect effect);
     void FillRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
     void DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, float thickness = 1.0f);
+    // Scene geometry uses render coordinates (+Y up), like TransformSprites.
+    void DrawLine(const Line2D& line, const glm::mat4& model) { scene_.AddLine(line, model); }
     void DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness = 1.0f);
 
     [[nodiscard]] glm::vec2 GetLogicalSize() const { return size_; }

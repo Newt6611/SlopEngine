@@ -284,6 +284,8 @@ void ReflectedScene(const std::filesystem::path& path) {
     ApplySceneComponents(
         entity, {{"PointLight", {{"Intensity", 3.5f}, {"Color", glm::vec3(.2f, .4f, .6f)}}},
                  {"Button", {{"Disabled", true}}},
+                 {"Line2D", {{"From", glm::vec2(-2, 0)}, {"To", glm::vec2(3, 4)},
+                             {"Thickness", .125f}, {"Color", glm::vec4(.5f)}}},
                  {"Text2D", {{"Text", std::string("訓練")}, {"Key", std::string("TRAIN")},
                              {"FontPath", std::string("fonts/ui.ttf")}, {"Size", .35f},
                              {"Offset", glm::vec2(1, 2)}, {"Centered", false}}},
@@ -304,6 +306,7 @@ void ReflectedScene(const std::filesystem::path& path) {
     auto restored = second.entity();
     ApplySceneComponents(restored, loaded.Entities.front().Components);
     Check(CaptureSceneComponents(restored) == components && restored.get<Button>().Disabled &&
+              restored.get<Line2D>().Thickness == .125f &&
               !restored.get<Button>().Clicked && restored.get<PointLight>().Intensity == 3.5f &&
               restored.get<PointLight>().Color == glm::vec3(.2f, .4f, .6f) &&
               restored.get<Control>().OffsetMin == glm::vec2(5, 6) &&

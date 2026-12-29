@@ -86,6 +86,7 @@ add_library(engine STATIC
     input/sdl_input.h
     input/sdl_input.cpp
     renderer/render_scene.h
+    renderer/render_scene.cpp
     renderer/render_pipeline.h
     renderer/render_pipeline_2d.h
     renderer/render_pipeline_2d.cpp

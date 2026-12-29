@@ -26,6 +26,14 @@ struct Text2D {
     bool Centered = true;
 };
 
+// Local endpoints use world units with +Y up. Thickness scales with the entity.
+struct Line2D {
+    glm::vec2 From{-.5f, 0};
+    glm::vec2 To{.5f, 0};
+    float Thickness = .05f;
+    glm::vec4 Color{1};
+};
+
 struct Sprite2D {
     std::string TexturePath;
     glm::vec2 Size{1, 1};

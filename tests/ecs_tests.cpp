@@ -4,6 +4,7 @@
 #include "engine/components/fly_camera_controller.h"
 #include "engine/components/label.h"
 #include "engine/components/localized_text.h"
+#include "engine/components/scene_2d.h"
 #include "engine/components/sprite_animator.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
@@ -145,6 +146,28 @@ void AnimationPlayback() {
     b.Play("Idle", true);
     b.Advance(0.1);
     CHECK(b.GetCurrentClip() == &idle && !b.IsPlaying() && b.GetTime() == 0.0);
+}
+
+void LineRendering() {
+    flecs::world world;
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    auto line = world.entity().set<Transform>({.Position = {2, 3, 0}, .Scale = {2, 1, 1}})
+                    .set<Line2D>({{0, 0}, {3, 4}, .25f, glm::vec4(.5f)});
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.size() == 1);
+    const auto& item = scene.SpriteItems.front();
+    CHECK(item.Size == glm::vec2(5, .25f) && item.Color == glm::vec4(.5f));
+    CHECK(item.ModelToWorld * glm::vec4(-2.5f, 0, 0, 1) == glm::vec4(2, 3, 0, 1));
+    CHECK(item.ModelToWorld * glm::vec4(2.5f, 0, 0, 1) == glm::vec4(8, 7, 0, 1));
+    line.get_mut<Line2D>().To = {};
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.empty());
+
+    Canvas2D canvas({100, 100});
+    canvas.DrawLine({1, 2}, {1, 6}, glm::vec4(1), 0);
+    canvas.DrawLine({1, 2}, {1, 6}, glm::vec4(1));
+    CHECK(canvas.GetScene().SpriteItems.size() == 1);
+    CHECK(canvas.GetScene().SpriteItems.front().ModelToWorld[3] == glm::vec4(1, -4, 0, 1));
 }
 
 void PropertyAnimation() {
@@ -710,6 +733,7 @@ int main() {
     AnimationEasing();
     AnimationSampling();
     AnimationPlayback();
+    LineRendering();
     PropertyAnimation();
     ComponentReflection();
     ComponentsAndQueries();

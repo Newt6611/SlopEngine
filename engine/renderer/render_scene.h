@@ -49,6 +49,8 @@ struct SpriteRenderItem {
     QuadEffect Effect{};
 };
 
+struct Line2D;
+
 struct RenderScene {
     std::optional<Camera> View;
     bool PreviewLight = false;
@@ -58,6 +60,8 @@ struct RenderScene {
     std::optional<DirectionalLight> Sun;
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
+
+    void AddLine(const Line2D& line, const glm::mat4& model);
 
     void SortSprites() {
         if (!std::ranges::is_sorted(SpriteItems, {}, &SpriteRenderItem::Sorting)) {

@@ -2,6 +2,7 @@
 
 #include "engine/assets/sprite.h"
 #include "engine/components/mesh_renderer.h"
+#include "engine/components/scene_2d.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
@@ -62,6 +63,10 @@ void RenderSystem::Update(const flecs::world& ecs) {
             scene_.SpriteItems.push_back({transform.WorldMatrix, size, renderer.Color,
                                           sprite.Texture, sprite.UVMin, sprite.UVMax,
                                           renderer.Pivot, renderer.Sorting});
+        });
+    ecs.query<const Transform, const Line2D>().each(
+        [&](const Transform& transform, const Line2D& line) {
+            scene_.AddLine(line, transform.WorldMatrix);
         });
     scene_.SortSprites();
 

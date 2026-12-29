@@ -166,12 +166,15 @@ views edit the same hierarchy and local transforms. Transform2D exposes
 XY position, Z rotation in degrees and XY scale. The scene stores rotations
 as XYZW quaternions. One world unit spans 40 pixels at 100% zoom.
 
-Use + Entity or + Child in Hierarchy. In 2D, click a sprite or entity origin
+Use + Entity or + Child in Hierarchy. In 2D, click a sprite, line or entity origin
 to select it, drag to move, middle-drag to pan and scroll to zoom at the
 pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 
 - Sprite2D draws a tinted rectangle. Drop a PNG or JPEG from Assets on
   Texture or type a path relative to the working directory. Size is in world units.
+- Line2D connects local points `From` and `To` with positive Y up. Set
+  `Thickness` in local units and `Color` in linear RGBA. The entity transform
+  scales the whole line. Coincident endpoints or nonpositive thickness hide it.
 - ParticleEmitter2D starts with inline settings. Drag a particle `.slop` from
   Assets onto its drop area to link it. The scene stores the path relative
   to its own directory. Click the filename to edit the particle. Saving it

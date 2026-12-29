@@ -1,6 +1,7 @@
 #include "engine/renderer/canvas_2d.h"
 
 #include "engine/assets/font.h"
+#include "engine/components/scene_2d.h"
 #include "engine/core/logger.h"
 
 #include <SDL3/SDL_stdinc.h>
@@ -170,14 +171,8 @@ void Canvas2D::DrawRect(glm::vec2 position, glm::vec2 size, glm::vec4 color, flo
 }
 
 void Canvas2D::DrawLine(glm::vec2 from, glm::vec2 to, glm::vec4 color, float thickness) {
-    const auto delta = to - from;
-    const float length = glm::length(delta);
-    if (length == 0 || thickness <= 0) {
-        return;
-    }
-    const auto transform =
-        glm::rotate(At((from + to) * 0.5f), std::atan2(-delta.y, delta.x), glm::vec3{0, 0, 1});
-    scene_.SpriteItems.push_back({transform, {length, thickness}, color});
+    constexpr glm::vec2 flip{1, -1};
+    scene_.AddLine({from * flip, to * flip, thickness, color}, glm::mat4{1});
 }
 
 } // namespace slop
