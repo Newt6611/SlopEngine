@@ -16,7 +16,7 @@ bool EditField(const std::string& name, slop::SceneValue& value);
 
 class SceneEditor final : public Document {
 public:
-    explicit SceneEditor(const slop::SceneDefinition& scene, slop::EditorConfig config = {},
+    explicit SceneEditor(slop::SceneDefinition scene, slop::EditorConfig config = {},
                          std::filesystem::path assets = {});
     const slop::SceneRegistry& ProjectTypes() const { return project_types_; }
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
@@ -34,14 +34,10 @@ private:
         PrefabVisual Visual;
     };
     std::filesystem::path assets_;
-    struct Template {
-        flecs::entity Entity;
-        bool Loaded = false;
-    };
-    std::map<std::string, Template> prefabs_;
+    std::vector<std::string> prefab_names_;
     std::map<flecs::entity_t, Instance> instances_;
     std::size_t part_ = 0;
-    flecs::entity AddInstance(const slop::PrefabOverrides& changes);
+    void Append(const slop::SceneDefinition& scene);
     std::map<std::string, flecs::entity> reflected_types_;
     ImGuiTextFilter component_filter_;
     std::vector<flecs::entity> entities_;

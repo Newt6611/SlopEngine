@@ -19,7 +19,6 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
-#include <unordered_map>
 
 namespace editor {
 using namespace slop;
@@ -56,9 +55,6 @@ void RegisterEditorTypes(flecs::world& world) {
         .member(&AudioSource::Bus, "Bus");
 }
 
-struct Identity {
-    std::string Id, Name;
-};
 } // namespace
 
 bool EditField(const std::string& name, SceneValue& value) {
@@ -83,8 +79,7 @@ bool EditField(const std::string& name, SceneValue& value) {
         value);
 }
 
-SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config,
-                         std::filesystem::path assets)
+SceneEditor::SceneEditor(SceneDefinition scene, EditorConfig config, std::filesystem::path assets)
     : assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
@@ -105,11 +100,9 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config,
     }
 
     project_types_ = ReflectSceneComponents(world_);
-    for (auto prefab : Prefabs()) {
-        const auto& source = prefab.get<PrefabSource>();
-        if (!prefabs_.emplace(source.Name, Template{prefab}).second)
-            throw std::runtime_error("Duplicate prefab: " + std::string(source.Name));
-    }
+    for (auto prefab : Prefabs())
+        prefab_names_.emplace_back(prefab.get<PrefabSource>().Name);
+    std::ranges::sort(prefab_names_);
 
     // CoreModule reflects math types for use as fields inside other components.
     const auto core = world_.entity<CoreModule>();
@@ -121,47 +114,27 @@ SceneEditor::SceneEditor(const SceneDefinition& scene, EditorConfig config,
     world_.each(world_.id<Inspectable>(), [this](flecs::entity type) {
         reflected_types_.emplace(type.path("::", "").c_str(), type);
     });
-    std::unordered_map<std::string, flecs::entity> ids;
-    for (const auto& node : scene.Entities) {
-        auto e = node.Prefab ? AddInstance(*node.Prefab) : world_.entity();
-        e.set<Identity>({node.Id, node.Name}).set<Transform>(node.Local);
-        if (node.Emitter)
-            e.set<ParticleEmitter2D>(*node.Emitter);
-        if (node.Sprite)
-            e.set<Sprite2D>(*node.Sprite);
-        if (node.Camera)
-            e.set<Camera2D>(*node.Camera);
-        ApplySceneComponents(e, node.Components, scene_types_);
-        ids.emplace(node.Id, e);
-        entities_.push_back(e);
-    }
-    for (const auto& node : scene.Entities)
-        if (!node.Parent.empty())
-            SetParent(ids.at(node.Id), ids.at(node.Parent));
+    if (!assets_.empty())
+        scene.AssetRoot = assets_;
+    else
+        assets_ = scene.AssetRoot;
+    Append(scene);
 }
 
-flecs::entity SceneEditor::AddInstance(const PrefabOverrides& changes) {
-    auto it = prefabs_.find(changes.Name);
-    if (it == prefabs_.end())
-        throw std::runtime_error("Open the project that registers prefab " + changes.Name);
-    auto& prefab = it->second;
-    if (!prefab.Loaded && !assets_.empty()) {
-        LoadPrefabOverrides(prefab.Entity, assets_, project_types_);
-        prefab.Loaded = true;
-    }
-    auto nodes = InstantiatePrefab(prefab.Entity, changes, project_types_);
-    auto root = nodes.front().Entity;
-    instances_[root.id()].Nodes = std::move(nodes);
-    return root;
+void SceneEditor::Append(const SceneDefinition& scene) {
+    auto instance = scene.Instantiate(world_);
+    entities_.insert(entities_.end(), instance.Entities.begin(), instance.Entities.end());
+    for (auto& [id, nodes] : instance.Prefabs)
+        instances_[id].Nodes = std::move(nodes);
 }
 
 void SceneEditor::Save(const std::filesystem::path& path) const {
     SceneDefinition scene{name_, {}};
     for (auto e : entities_) {
-        const auto& id = e.get<Identity>();
+        const auto& id = e.get<SceneIdentity>();
         const auto parent = e.parent();
         scene.Entities.push_back(
-            {id.Id, id.Name, parent ? parent.get<Identity>().Id : "", e.get<Transform>()});
+            {id.Id, id.Name, parent ? parent.get<SceneIdentity>().Id : "", e.get<Transform>()});
         if (auto it = instances_.find(e.id()); it != instances_.end()) {
             if (!it->second.Visual.Error.empty())
                 throw std::runtime_error(it->second.Visual.Error);
@@ -199,7 +172,7 @@ void SceneEditor::Tree(flecs::entity e, flecs::entity root) {
     if (children.empty())
         flags |= ImGuiTreeNodeFlags_Leaf;
     std::size_t index = 0;
-    const auto* identity = e.try_get<Identity>();
+    const auto* identity = e.try_get<SceneIdentity>();
     if (identity)
         root = e;
     else {
@@ -236,12 +209,12 @@ void SceneEditor::Hierarchy() {
     bool child = ImGui::Button("+ Child");
     ImGui::EndDisabled();
     std::string prefab;
-    if (!prefabs_.empty()) {
+    if (!prefab_names_.empty()) {
         ImGui::SameLine();
         if (ImGui::Button("+ Prefab"))
             ImGui::OpenPopup("Add prefab");
         if (ImGui::BeginPopup("Add prefab")) {
-            for (const auto& [name, entity] : prefabs_)
+            for (const auto& name : prefab_names_)
                 if (ImGui::MenuItem(name.c_str()))
                     prefab = name;
             ImGui::EndPopup();
@@ -251,18 +224,22 @@ void SceneEditor::Hierarchy() {
         std::string id;
         do {
             id = "entity-" + std::to_string(next_id_++);
-        } while (std::ranges::any_of(entities_,
-                                     [&](flecs::entity e) { return e.get<Identity>().Id == id; }));
+        } while (std::ranges::any_of(
+            entities_, [&](flecs::entity e) { return e.get<SceneIdentity>().Id == id; }));
         try {
-            auto e = prefab.empty() ? (child ? AddChild(selected_) : world_.entity())
-                                    : AddInstance({prefab, {}});
-            e.set<Identity>(
-                 {id, (prefab.empty() ? "Entity" : prefab) + " " + std::to_string(next_id_ - 1)})
-                .add<Transform>();
-            if (!prefab.empty())
-                e.get_mut<Transform>().Position = glm::vec3(center_, 0);
-            entities_.push_back(e);
-            selected_ = e;
+            SceneNode node{id,
+                           (prefab.empty() ? "Entity" : prefab) + " " +
+                               std::to_string(next_id_ - 1),
+                           "",
+                           {}};
+            if (!prefab.empty()) {
+                node.Prefab = PrefabOverrides{prefab, {}};
+                node.Local.Position = glm::vec3(center_, 0);
+            }
+            Append({name_, {std::move(node)}, assets_});
+            if (child)
+                SetParent(entities_.back(), selected_);
+            selected_ = entities_.back();
             part_ = 0;
             Dirty = true;
             prefab_error_.clear();
@@ -314,7 +291,7 @@ void SceneEditor::Inspector() {
     }
     ImGui::PushID(int(selected_.id()));
     if (part_ == 0) {
-        auto& identity = selected_.get_mut<Identity>();
+        auto& identity = selected_.get_mut<SceneIdentity>();
         Dirty |= ImGui::InputText("Name", &identity.Name);
         ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
         auto& t = selected_.get_mut<Transform>();
@@ -580,7 +557,7 @@ void SceneEditor::View3D() {
                 }
             }
         }
-        const auto& name = e.get<Identity>().Name;
+        const auto& name = e.get<SceneIdentity>().Name;
         const ImVec2 label{center.x + zoom_ * .71f + 8, center.y - ImGui::GetFontSize() * .5f};
         draw->AddText(label, color, name.c_str());
     }

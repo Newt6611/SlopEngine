@@ -490,6 +490,36 @@ void SceneInstances(const std::filesystem::path& path) {
               second.front().Entity.get<Stats>().HitPoints == 30,
           "New defaults preserve instance overrides");
     ExpectFailure<std::runtime_error>([&] { InstantiatePrefab(prefab, {"Missing", {}}, types); });
+
+    auto definition = loaded;
+    definition.AssetRoot = path.parent_path();
+    const auto asset = definition.AssetRoot / "knight.slop";
+    PrefabOverrides overrides{"Knight", {}};
+    overrides.Components["sample_game::Stats"] = SceneFields{{"HitPoints", 42}};
+    SavePrefabOverrides(asset, overrides);
+    auto instance = definition.Instantiate(world);
+    auto left = instance.Find("a");
+    auto right = instance.Find("b");
+    Check(left.get<Stats>().HitPoints == 11 && right.get<Stats>().HitPoints == 42 &&
+              prefab.get<Stats>().HitPoints == 30 && right.parent() == left,
+          "Scene resolves C++ defaults, prefab asset, then instance fields");
+    Check(CapturePrefabOverrides(instance.Prefabs.at(right.id()), types).Components.empty(),
+          "Saved asset defaults are not scene overrides");
+    Check(left.lookup("Body").lookup("Effects").get<SpriteEffect2D>().ParticlePath.empty(),
+          "Scene keeps nested prefab overrides");
+    std::filesystem::remove(asset);
+    auto next = definition.Instantiate(world);
+    Check(next.Find("b").get<Stats>().HitPoints == 30 && right.get<Stats>().HitPoints == 42,
+          "New instance uses current defaults without changing existing entities");
+    const int before = world.count<SceneIdentity>();
+    definition.Entities.back().Prefab->Children["Invalid"] = {};
+    ExpectFailure<std::runtime_error>([&] { definition.Instantiate(world); });
+    Check(world.count<SceneIdentity>() == before && right.is_alive(),
+          "Rollback partial scene on invalid child path");
+    definition.Entities.back().Prefab->Name = "Missing";
+    ExpectFailure<std::runtime_error>([&] { definition.Instantiate(world); });
+    Check(world.count<SceneIdentity>() == before && left.is_alive(),
+          "Rollback partial scene on missing prefab");
     std::filesystem::remove(path);
 }
 
@@ -510,6 +540,20 @@ void SceneFile(const std::filesystem::path& path) {
     SaveScene(path, scene);
     auto result = std::get<SceneDefinition>(LoadSlopFile(path));
     Check(result.Name == scene.Name && result.Entities.size() == 2, "Scene dispatch");
+    flecs::world world;
+    result.Entities[0].Components["Button"] = SceneFields{{"Disabled", true}};
+    auto instance = result.Instantiate(world);
+    auto entity = instance.Find("child");
+    Check(entity.parent() == instance.Find("root") && !instance.Find("unknown") &&
+              entity.get<SceneIdentity>().Name == "Child" && entity.get<Button>().Disabled &&
+              entity.get<Transform>().Position == local.Position &&
+              entity.get<Sprite2D>().TexturePath == sprite.TexturePath &&
+              entity.get<ParticleEmitter2D>().Particle.Count == 83 &&
+              entity.parent().has<Camera2D>(),
+          "Scene resolves later parents and built-in components");
+    result.Entities.back().Parent = "child";
+    ExpectFailure<std::runtime_error>([&] { result.Instantiate(world); });
+    Check(world.count<SceneIdentity>() == 2, "Cyclic instance does not leak entities");
     const auto& child = result.Entities.front();
     Check(child.Parent == "root" && child.Id == "child" && child.Name == "Child" &&
               child.Local.Position == local.Position && child.Local.Scale == local.Scale &&

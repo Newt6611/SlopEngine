@@ -7,6 +7,9 @@
 #include "engine/rhi/device.h"
 #include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
+#include "engine/serialization/slop_file.h"
+
+#include <stdexcept>
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_filesystem.h>
@@ -26,6 +29,19 @@ AssetManager::AssetManager(Device& device, std::filesystem::path source_root)
 }
 
 AssetManager::~AssetManager() = default;
+
+SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
+                                        const SceneRegistry& types) const {
+    auto root = source_root_.empty() ? base_path_ : source_root_;
+    if (!source_root_.empty() && !std::filesystem::exists(root / path))
+        root = base_path_;
+    auto file = LoadSlopFile(root / path, nullptr, &types);
+    auto* scene = std::get_if<SceneDefinition>(&file);
+    if (!scene)
+        throw std::runtime_error("Expected scene at " + path.string());
+    scene->AssetRoot = std::filesystem::absolute(root);
+    return std::move(*scene);
+}
 
 const ParticleDefinition2D& AssetManager::LoadParticle(const std::filesystem::path& path) {
     return LoadSource(path, particles_, LoadParticle2D);

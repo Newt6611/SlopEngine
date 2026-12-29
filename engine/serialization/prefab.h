@@ -33,11 +33,14 @@ struct PrefabOverrides {
 // The returned nodes own independent component values in the caller's world.
 // Their defaults snapshot the resolved prefab, before per-instance overrides.
 PrefabNodes InstantiatePrefab(flecs::entity prefab, const PrefabOverrides& changes,
-                              const SceneRegistry& types);
+                              const SceneRegistry& types, const PrefabOverrides* asset = nullptr);
 void RegisterPrefabComponents(flecs::world& world);
 std::vector<flecs::entity> RegisteredPrefabs(const flecs::world& world);
 void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
                           const SceneRegistry& types);
+std::optional<PrefabOverrides> ReadPrefabOverrides(flecs::entity prefab,
+                                                   const std::filesystem::path& assets,
+                                                   const SceneRegistry& types);
 void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
                          const SceneRegistry& types);
 PrefabOverrides CapturePrefabOverrides(const PrefabNodes& nodes, const SceneRegistry& types);

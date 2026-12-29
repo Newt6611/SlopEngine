@@ -186,7 +186,7 @@ void Workspace::Open(const fs::path& path, bool startup) {
             return;
         }
         if (auto* scene = std::get_if<SceneDefinition>(&asset)) {
-            Add(std::make_unique<SceneEditor>(*scene, config_, project_assets_), file);
+            Add(std::make_unique<SceneEditor>(std::move(*scene), config_, project_assets_), file);
         } else if (auto* definition = std::get_if<ParticleDefinition2D>(&asset)) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));

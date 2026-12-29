@@ -3,6 +3,7 @@
 #include "engine/assets/animation_clip.h"
 #include "engine/assets/font.h"
 #include "engine/assets/particle_definition_2d.h"
+#include "engine/assets/scene.h"
 #include "engine/assets/sprite.h"
 #include "engine/renderer/model.h"
 #include "engine/rhi/shader.h"
@@ -35,6 +36,10 @@ public:
     ~AssetManager();
 
     [[nodiscard]] const std::filesystem::path& GetBasePath() const { return base_path_; }
+
+    // Pass the project registry for scenes with game-defined fields.
+    [[nodiscard]] SceneDefinition LoadScene(const std::filesystem::path& path,
+                                            const SceneRegistry& types = ComponentRegistry()) const;
 
     // Relative paths start beside the executable. Models live as long as this manager.
     [[nodiscard]] const Model& LoadModel(const std::filesystem::path& path);

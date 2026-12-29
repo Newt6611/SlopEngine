@@ -16,6 +16,7 @@
 #include "engine/rhi/device.h"
 #include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
+#include "engine/serialization/slop_file.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -32,6 +33,25 @@
 #include <string_view>
 
 namespace {
+
+bool CheckSceneLoad(slop::Device& device) {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = fs::temp_directory_path() / ("slop_scene_" + std::to_string(stamp));
+    fs::create_directories(root / "scenes");
+    slop::SceneDefinition source{"Example", {{"root", "Root", "", {}}}};
+    source.Entities.front().Local.Position = {2, 3, 0};
+    slop::SaveScene(root / "scenes/example.slop", source);
+    slop::AssetManager assets(device, root);
+    auto scene = assets.LoadScene("scenes/example.slop");
+    flecs::world world;
+    auto instance = scene.Instantiate(world);
+    slop::RunFrame(world, 0);
+    fs::remove_all(root);
+    auto entity = instance.Find("root");
+    return scene.AssetRoot == root && entity &&
+           glm::vec3(entity.get<slop::Transform>().WorldMatrix[3]) == glm::vec3(2, 3, 0);
+}
 
 bool CheckAnimationReload(slop::Device& device) {
     namespace fs = std::filesystem;
@@ -490,7 +510,8 @@ int main() try {
 #endif
         if (!device->SupportsShaderFormat(slop::ShaderFormat::WGSL))
             return 1;
-        if (i == 0 && (!CheckParticleReload(*device) || !CheckAnimationReload(*device)))
+        if (i == 0 && (!CheckParticleReload(*device) || !CheckAnimationReload(*device) ||
+                       !CheckSceneLoad(*device)))
             return 1;
         slop::AssetManager assets(*device);
         if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||

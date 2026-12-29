@@ -284,6 +284,39 @@ a scene, the editor applies C++ defaults, then the project's saved prefab,
 then the instance differences. Reopen the scene to pick up saved prefab
 changes. Scene edits never write back to the prefab.
 
+### Instantiate a scene at runtime
+
+For a scene with built-in components, load the definition once and instantiate
+it in a Flecs world. Use the entity ID from the file for lookups.
+
+```cpp
+auto scene = assets.LoadScene("scenes/example.slop");
+auto instance = scene.Instantiate(world);
+auto root = instance.Find("root");
+```
+
+For project-specific components, register the game's types and prefabs
+in the target world before reading the file. Pass their reflected fields
+to the loader so it can parse game-specific overrides.
+
+```cpp
+world.import<slop::TransformModule>();
+slop::RegisterSceneComponents(world);
+game::RegisterComponents(world);
+slop::RegisterPrefabComponents(world);
+game::RegisterPrefabs(world);
+
+auto scene = assets.LoadScene("scenes/knights.slop", slop::ReflectSceneComponents(world));
+auto instance = scene.Instantiate(world);
+auto knight = instance.Find("right");
+```
+
+The world owns the entities. Each call creates independent instances, and
+discarding the result keeps them alive. Keep handles within the world's
+lifetime. The editor uses the same instantiation code for opening scenes and
+placing prefabs. Rendering and gameplay systems remain the application's
+responsibility.
+
 ### Editor shortcuts and layout
 
 Use File > Open, Save or Save As to enter a path. Relative paths use the

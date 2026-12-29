@@ -38,6 +38,9 @@ void Validate(flecs::entity prefab, bool root) {
 } // namespace
 
 void RegisterPrefabComponents(flecs::world& world) {
+    struct Registered {};
+    if (world.has<Registered>())
+        return;
     world.import<CoreModule>();
     world.component<std::string>()
         .opaque(flecs::String)
@@ -60,6 +63,7 @@ void RegisterPrefabComponents(flecs::world& world) {
         .member(&SpriteEffect2D::AnimationPath, "AnimationPath")
         .member(&SpriteEffect2D::ParticlePath, "ParticlePath")
         .add<SceneData>();
+    world.add<Registered>();
 }
 
 std::vector<flecs::entity> RegisteredPrefabs(const flecs::world& world) {
@@ -132,7 +136,7 @@ void ApplyPrefabOverrides(flecs::entity prefab, const PrefabOverrides& changes,
 }
 
 PrefabNodes InstantiatePrefab(flecs::entity prefab, const PrefabOverrides& changes,
-                              const SceneRegistry& types) {
+                              const SceneRegistry& types, const PrefabOverrides* asset) {
     auto nodes = CapturePrefabNodes(prefab, types);
     auto instance = prefab.world().entity().is_a(prefab);
     try {
@@ -146,6 +150,13 @@ PrefabNodes InstantiatePrefab(flecs::entity prefab, const PrefabOverrides& chang
             if (!node.Entity)
                 throw std::runtime_error("Missing instance child: " + node.Path);
         }
+        // Resolve asset defaults on this instance. Loading another scene must not
+        // change the registered C++ template or earlier instances in the same world.
+        if (asset) {
+            Apply(nodes, *asset, types);
+            for (auto& node : nodes)
+                node.Defaults = CaptureSceneComponents(node.Entity, types);
+        }
         Apply(nodes, changes, types);
     } catch (...) {
         instance.destruct();
@@ -154,16 +165,23 @@ PrefabNodes InstantiatePrefab(flecs::entity prefab, const PrefabOverrides& chang
     return nodes;
 }
 
-void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
-                         const SceneRegistry& types) {
+std::optional<PrefabOverrides> ReadPrefabOverrides(flecs::entity prefab,
+                                                   const std::filesystem::path& assets,
+                                                   const SceneRegistry& types) {
     const auto path = assets / prefab.get<PrefabSource>().Asset;
     if (!std::filesystem::exists(path))
-        return;
+        return std::nullopt;
     auto file = LoadSlopFile(path, nullptr, &types);
     auto* changes = std::get_if<PrefabOverrides>(&file);
     if (!changes)
         throw std::runtime_error("Expected prefab at " + path.string());
-    ApplyPrefabOverrides(prefab, *changes, types);
+    return std::move(*changes);
+}
+
+void LoadPrefabOverrides(flecs::entity prefab, const std::filesystem::path& assets,
+                         const SceneRegistry& types) {
+    if (auto changes = ReadPrefabOverrides(prefab, assets, types))
+        ApplyPrefabOverrides(prefab, *changes, types);
 }
 
 static ComponentOverrides Diff(const PrefabNode& node, const SceneRegistry& types) {
