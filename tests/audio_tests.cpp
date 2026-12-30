@@ -22,10 +22,9 @@
     } while (false)
 
 int main() {
-    using enum slop::AnimationEventType;
     const slop::AnimationClip timeline(
         {slop::AnimationTrack<float>("AudioSource.Volume", {{0, 1}, {1, 0}})},
-        {{0, PLAY_AUDIO, ""}, {.25, PAUSE_AUDIO, ""}, {.5, PLAY_AUDIO, ""}, {1, STOP_AUDIO, ""}});
+        {{0, "PlayAudio", ""}, {.25, "PauseAudio", ""}, {.5, "PlayAudio", ""}, {1, "StopAudio", ""}});
     slop::AnimationLibrary library;
     library.AddClip("audio", timeline);
     flecs::world world;

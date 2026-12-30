@@ -47,12 +47,11 @@ bool CheckSceneLoad(slop::Device& device) {
     slop::SaveScene(root / "scenes/example.slop", source);
     fs::create_directories(root / "clips/pieces");
     fs::create_directories(root / "effects");
-    using enum slop::AnimationEventType;
     slop::SaveAnimationClip(root / "clips/pieces/jump.slop",
                             slop::AnimationClip(
                                 {slop::AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}})},
-                                {{.25, PLAY_AUDIO_CUE, "", "effects/hit"},
-                                 {.5, PLAY_AUDIO_CUE, "", "effects/hit"}}));
+                                {{.25, "PlayAudioCue", "", {{"Cue", "effects/hit"}}},
+                                 {.5, "PlayAudioCue", "", {{"Cue", "effects/hit"}}}}));
     slop::SaveParticle2D(root / "effects/dust.slop", {.Name = "Dust", .Count = 12});
     std::ofstream(root / "effects/hit.slop")
         << "version: 1\ntype: audio_cue\nclip: effects/hit\npitch: 1.2\n";

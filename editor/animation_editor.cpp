@@ -1,4 +1,5 @@
 #include "animation_editor.h"
+#include "engine/modules/modules.h"
 #include "engine/serialization/animation_serializer.h"
 
 #include <imgui.h>
@@ -145,7 +146,11 @@ std::optional<AnimationClip::Track> EditKey(const slop::AnimationTrack<T>& track
 }
 } // namespace
 
-AnimationEditor::AnimationEditor(const slop::AnimationClip& clip) : clip_(clip) {
+AnimationEditor::AnimationEditor(const slop::AnimationClip& clip, slop::GameModule config)
+    : clip_(clip) {
+    world_.import<slop::AnimationModule>();
+    if (config.RegisterComponents)
+        config.RegisterComponents(world_);
     library_.AddClip("preview", *clip_);
     BuildPreview();
     Player().Play("preview", loop_);

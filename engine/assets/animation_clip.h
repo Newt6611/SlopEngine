@@ -8,6 +8,7 @@
 #include <glm/vec4.hpp>
 
 #include <cstddef>
+#include <map>
 #include <string>
 #include <variant>
 #include <vector>
@@ -38,13 +39,15 @@ private:
     std::vector<Keyframe<T>> keys_;
 };
 
-enum class AnimationEventType { PLAY_AUDIO, PAUSE_AUDIO, STOP_AUDIO, PLAY_AUDIO_CUE };
+// Opt in on the Flecs event type, not on the entity playing the clip.
+struct AnimationEventTag {};
 
 struct AnimationEvent {
     double Time;
-    AnimationEventType Type;
+    std::string Type;
     std::string Target{}; // Empty targets the player. Otherwise a child path such as Body/Weapon.
-    std::string Cue{}; // Extensionless asset path for PLAY_AUDIO_CUE.
+    // Scalar text is converted using the receiving world's reflected field types.
+    std::map<std::string, std::string> Data{};
 };
 
 struct AnimationClip {

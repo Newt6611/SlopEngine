@@ -19,7 +19,6 @@ using namespace slop;
 
 void AnimationEditor::BuildPreview() {
     world_.import<RenderModule>();
-    world_.import<AnimationModule>();
     preview_error_.clear();
     root_ = world_.entity().add<Transform>();
     targets_.clear();

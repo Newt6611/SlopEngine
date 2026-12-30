@@ -1,6 +1,7 @@
 #pragma once
 
 #include "document.h"
+#include "engine/app/game_module.h"
 #include "engine/assets/animation_clip.h"
 #include "engine/components/animation_player.h"
 #include "engine/renderer/sprite_pass.h"
@@ -15,7 +16,7 @@ struct Sprite;
 namespace editor {
 class AnimationEditor final : public Document {
 public:
-    explicit AnimationEditor(const slop::AnimationClip& clip);
+    explicit AnimationEditor(const slop::AnimationClip& clip, slop::GameModule config = {});
     void LoadPreviewImage(slop::AssetManager& assets, const std::filesystem::path& path,
                           bool restoring = false);
     void Save(const std::filesystem::path& path) const override;

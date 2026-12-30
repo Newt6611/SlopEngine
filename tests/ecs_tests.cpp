@@ -2,6 +2,7 @@
 #include "engine/assets/scene.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/particle_emitter_2d.h"
 #include "engine/components/audio_source.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
@@ -345,10 +346,9 @@ void LineRendering() {
 }
 
 void AnimationEvents() {
-    using enum AnimationEventType;
     const AnimationClip clip({AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 1}})},
-                             {{0, PLAY_AUDIO, ""}, {.5, PAUSE_AUDIO, "Body/Speaker"},
-                              {.5, PLAY_AUDIO, "Body/Speaker"}, {1, STOP_AUDIO, ""}});
+                             {{0, "PlayAudio", ""}, {.5, "PauseAudio", "Body/Speaker"},
+                              {.5, "PlayAudio", "Body/Speaker"}, {1, "StopAudio", ""}});
     AnimationLibrary library;
     library.AddClip("test", clip);
     std::string events;
@@ -391,6 +391,44 @@ void AnimationEvents() {
     player.Stop();
     RunFrame(world, 1);
     CHECK(events == "ABCDABCDA");
+}
+
+void ParticleEvents() {
+    const AnimationClip clip({AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 80}})},
+                             {{.25, "EmitParticles", "Dust"},
+                              {.5, "EmitParticles", "Dust"}});
+    AnimationLibrary library;
+    library.AddClip("move", clip);
+    Canvas2D canvas({100, 100});
+    flecs::world world;
+    world.emplace<ParticleModule::Resources>(canvas);
+    world.import<ParticleModule>();
+    world.import<AnimationModule>();
+    auto root = world.entity().add<Transform>().emplace<AnimationPlayer>(library);
+    auto dust = AddChild(root).set_name("Dust").set<Transform>({.Position = {3, 10, 0}});
+    ParticleEmitter2D emitter;
+    emitter.Particle.Count = 2;
+    emitter.Particle.Duration = .5f;
+    emitter.Particle.MinVelocity = emitter.Particle.MaxVelocity = 0;
+    emitter.Particle.Gravity = {};
+    dust.set<ParticleEmitter2D>(emitter);
+    auto frame = [&](float delta) {
+        canvas.Begin({100, 100});
+        RunFrame(world, delta);
+        return canvas.GetScene().SpriteItems.size();
+    };
+    root.get_mut<AnimationPlayer>().Play("move");
+    CHECK(frame(.125f) == 0);
+    CHECK(frame(.375f) == 4);
+    CHECK(canvas.GetScene().SpriteItems.front().ModelToWorld[3] == glm::vec4(43, -10, 0, 1));
+    dust.emit<EmitParticles>();
+    CHECK(frame(.25f) == 6);
+    CHECK(canvas.GetScene().SpriteItems.front().ModelToWorld[3] == glm::vec4(43, -10, 0, 1));
+    CHECK(canvas.GetScene().SpriteItems.back().ModelToWorld[3] == glm::vec4(63, -10, 0, 1));
+    dust.emit<EmitParticles>();
+    dust.destruct();
+    CHECK(frame(.25f) == 2);
+    CHECK(frame(.25f) == 0);
 }
 
 void PropertyAnimation() {
@@ -1131,6 +1169,7 @@ int main() {
     CircleRendering();
     LineRendering();
     AnimationEvents();
+    ParticleEvents();
     PropertyAnimation();
     ComponentReflection();
     ComponentsAndQueries();

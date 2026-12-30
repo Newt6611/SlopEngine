@@ -218,7 +218,7 @@ void Workspace::Open(const fs::path& path, bool startup) {
         } else if (auto* cue = std::get_if<AudioCue>(&asset)) {
             Add(std::make_unique<AudioCuePreview>(std::move(*cue), project_, preview_audio_), file);
         } else {
-            auto animation = std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset));
+            auto animation = std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset), config_);
             if (!preview_sprite.empty())
                 animation->LoadPreviewImage(context_.Assets, preview_sprite, true);
             Add(std::move(animation), file);

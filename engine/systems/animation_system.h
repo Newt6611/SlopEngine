@@ -12,6 +12,7 @@ public:
 
 private:
     static void Bind(flecs::entity root, AnimationPlayer& player);
+    static void Dispatch(flecs::entity root, const AnimationPlayer& player, double from, double to);
     static void Apply(flecs::entity root, AnimationPlayer& player);
     static void Update(flecs::iter& it);
 };

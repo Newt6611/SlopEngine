@@ -586,7 +586,7 @@ project asset directory. A target entity can emit this event without an
 ```yaml
 # Under data, alongside tracks
 events:
-  - {time: 0.3, event: PlayAudioCue, cue: audio/landing}
+  - {time: 0.3, event: PlayAudioCue, data: {Cue: audio/landing}}
 ```
 
 Call `assets.Preload(project)` and `audio.Preload(project)` before playback.
@@ -594,6 +594,70 @@ Call `assets.Preload(project)` and `audio.Preload(project)` before playback.
 `world.emplace<slop::AudioModule::Resources>(assets)` and keep the manager
 alive for the lifetime of that world. Game code can also trigger the event
 directly with `entity.emit<slop::PlayAudioCue>({"audio/landing"})`.
+
+### Custom animation events
+
+Register the event type and its fields in each playback world before the first
+frame. Put this registration in the game module's `RegisterComponents` to
+share it with the editor. Register gameplay observers in the running game.
+
+```cpp
+struct CameraShake {
+    float Strength = 1.f;
+    float Duration = .2f;
+};
+
+world.component<CameraShake>()
+    .member(&CameraShake::Strength, "Strength")
+    .member(&CameraShake::Duration, "Duration")
+    .add<slop::AnimationEventTag>();
+
+actor.observe<CameraShake>([](const CameraShake& shake) {
+    // Use shake.Strength and shake.Duration here.
+});
+```
+
+```yaml
+# Under data, alongside tracks
+events:
+  - time: 0.6
+    event: CameraShake
+    data: {Strength: 5, Duration: 0.3}
+```
+
+The player resolves tagged event types and converts scalar fields when it
+binds the clip in a world. Omitted fields keep their C++ defaults. Use a
+qualified name such as `game::CameraShake` if two registered types share a
+short name. Treat payloads as read-only and copy any data needed later.
+Unregistered events and unknown fields fail at binding. Legacy
+`PlayAudioCue` markers with a top-level `cue` still load.
+
+### Emitting particles from an animation
+
+Use an existing `ParticleEmitter2D` and `Transform` on the player or a named
+child. This marker emits one burst from the child named `Dust`.
+
+```yaml
+# Under data, alongside tracks
+events:
+  - {time: 0.6, event: EmitParticles, target: Dust}
+```
+
+Register the canvas before importing the particle module. Keep the canvas
+alive for the lifetime of the world and begin it each frame before animation.
+
+```cpp
+world.emplace<slop::ParticleModule::Resources>(canvas);
+world.import<slop::ParticleModule>();
+world.import<slop::AnimationModule>();
+```
+
+Game code can also call `dust.emit<slop::EmitParticles>()`. Each request emits
+one cycle, even for a looping preview. After transforms update, the module
+uses the emitter's accumulated XY translation as logical canvas coordinates
+from the top left, with Y increasing down. Existing bursts stay at their
+original location when the emitter moves. Markers crossed in the same frame
+use the same current pose.
 
 ## Particle asset files
 

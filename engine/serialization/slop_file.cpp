@@ -173,11 +173,6 @@ YAML::Node Vector(const auto& vector) {
 }
 
 // These strings are the on-disk format, independent of the underlying enum values.
-constexpr std::pair<AnimationEventType, std::string_view> event_types[] = {
-    {AnimationEventType::PLAY_AUDIO, "PlayAudio"},
-    {AnimationEventType::PAUSE_AUDIO, "PauseAudio"},
-    {AnimationEventType::STOP_AUDIO, "StopAudio"},
-    {AnimationEventType::PLAY_AUDIO_CUE, "PlayAudioCue"}};
 constexpr std::pair<Interpolation, std::string_view> modes[] = {{Interpolation::STEP, "step"},
                                                                 {Interpolation::LINEAR, "linear"}};
 constexpr std::pair<Easing, std::string_view> curves[] = {{Easing::LINEAR, "linear"},
@@ -277,11 +272,19 @@ AnimationClip ReadAnimation(const YAML::Node& root) {
     if (auto timeline = data["events"]) {
         for (auto entry : Sequence(timeline)) {
             const auto marker = Mapping(entry);
-            events.push_back({marker["time"].as<double>(),
-                              ReadEnum(event_types, String(marker["event"])),
-                              marker["target"] ? String(marker["target"]) : "",
-                              marker["cue"] ? ReadRelativePath(String(marker["cue"]), "cue").generic_string()
-                                            : ""});
+            AnimationEvent event{marker["time"].as<double>(), String(marker["event"])};
+            if (auto target = marker["target"])
+                event.Target = String(target);
+            if (auto data = marker["data"]) {
+                for (auto field : Mapping(data))
+                    event.Data.emplace(String(field.first), String(field.second));
+            }
+            // Version 1 originally stored PlayAudioCue's path directly on the marker.
+            if (auto cue = marker["cue"]) {
+                if (event.Type != "PlayAudioCue" || !event.Data.emplace("Cue", String(cue)).second)
+                    throw std::runtime_error("Unexpected or duplicate animation cue");
+            }
+            events.push_back(std::move(event));
         }
     }
     return AnimationClip(std::move(tracks), std::move(events));
@@ -813,11 +816,13 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
     for (const auto& event : clip.Events) {
         YAML::Node marker;
         marker["time"] = Number(event.Time);
-        marker["event"] = std::string(EnumName(event_types, event.Type));
-        if (!event.Cue.empty()) {
-            if (!simdjson::validate_utf8(event.Cue))
-                throw std::runtime_error("Expected a UTF-8 audio cue path");
-            marker["cue"] = ReadRelativePath(event.Cue, "cue").generic_string();
+        if (!simdjson::validate_utf8(event.Type))
+            throw std::runtime_error("Expected a UTF-8 animation event name");
+        marker["event"] = event.Type;
+        for (const auto& [key, value] : event.Data) {
+            if (!simdjson::validate_utf8(key) || !simdjson::validate_utf8(value))
+                throw std::runtime_error("Expected UTF-8 animation event data");
+            marker["data"][key] = value;
         }
         if (!event.Target.empty()) {
             if (!simdjson::validate_utf8(event.Target))

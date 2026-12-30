@@ -1,4 +1,7 @@
+#include "engine/components/animation_player.h"
 #include "engine/components/button_motion.h"
+#include "engine/components/transform.h"
+#include "engine/ecs/pipeline.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
 #include "engine/components/dropdown.h"
@@ -24,6 +27,18 @@
 
 namespace sample_game {
 struct Knight {};
+struct CameraShake {
+    float Strength = 1;
+    float Duration = .25f;
+    std::string Label;
+};
+namespace other {
+struct CameraShake {
+    std::string Label;
+    float Strength = 0;
+    float Duration = .75f;
+};
+} // namespace other
 struct Stats {
     int HitPoints = 16;
     int IncomingDamage = 0;
@@ -99,20 +114,23 @@ void AnimationFile(const std::filesystem::path& path) {
         AnimationTrack<glm::vec4>("Sprite.Color", {{0, {1, .5f, .25f, 1}}, {1, {0, 0, 1, 0}}}),
         AnimationTrack<glm::quat>("角色/Transform.Rotation",
                                   {{0, {1, 0, 0, 0}}, {1, {0, 0, 1, 0}}}),
-    }, {{.5, AnimationEventType::PAUSE_AUDIO, "Body/Speaker"},
-        {0, AnimationEventType::PLAY_AUDIO, ""}, {1, AnimationEventType::STOP_AUDIO, ""},
-        {1, AnimationEventType::PLAY_AUDIO_CUE, "Body", "audio/landing"}});
+    }, {{.5, "PauseAudio", "Body/Speaker"},
+        {0, "PlayAudio", ""}, {1, "StopAudio", ""},
+        {1, "PlayAudioCue", "Body", {{"Cue", "audio/landing"}}},
+        {1, "EmitParticles", "Body/Dust"}});
     SaveAnimationClip(path, original);
     Check(std::holds_alternative<AnimationClip>(LoadSlopFile(path)), "Clip dispatch");
     ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
     const auto loaded = LoadAnimationClip(path);
-    Check(loaded.Events.size() == 4 && loaded.Events[0].Type == AnimationEventType::PLAY_AUDIO &&
+    Check(loaded.Events.size() == 5 && loaded.Events[0].Type == "PlayAudio" &&
               loaded.Events[0].Target.empty() && loaded.Events[1].Time == .5 &&
               loaded.Events[1].Target == "Body/Speaker" &&
-              loaded.Events[1].Type == AnimationEventType::PAUSE_AUDIO &&
-              loaded.Events[2].Type == AnimationEventType::STOP_AUDIO &&
-              loaded.Events[3].Type == AnimationEventType::PLAY_AUDIO_CUE &&
-              loaded.Events[3].Target == "Body" && loaded.Events[3].Cue == "audio/landing",
+              loaded.Events[1].Type == "PauseAudio" &&
+              loaded.Events[2].Type == "StopAudio" &&
+              loaded.Events[3].Type == "PlayAudioCue" &&
+              loaded.Events[3].Target == "Body" && loaded.Events[3].Data.at("Cue") == "audio/landing" &&
+              loaded.Events[4].Type == "EmitParticles" &&
+              loaded.Events[4].Target == "Body/Dust",
           "Preserve animation event times, types and relative paths");
     Check(loaded.Duration == original.Duration && loaded.Tracks.size() == original.Tracks.size(),
           "Clip duration or track count changed");
@@ -196,7 +214,7 @@ void AnimationFile(const std::filesystem::path& path) {
     const AnimationClip invalid({AnimationTrack<float>("Value", {{0, INFINITY}})});
     ExpectFailure<std::runtime_error>([&] { SaveAnimationClip(path, invalid); });
     Check(LoadAnimationClip(path).Duration == original.Duration, "Failed save replaced valid clip");
-    for (auto marker : {"time: -1, event: PlayAudio", "time: 0, event: Unknown",
+    for (auto marker : {"time: -1, event: PlayAudio", "time: 0, event: ''",
                         "time: 0, event: PlayAudioCue", "time: 0, event: PlayAudioCue, cue: ../hit",
                         "time: 0, event: PlayAudioCue, cue: audio/hit.slop",
                         "time: 0, event: PlayAudio, cue: audio/hit",
@@ -208,6 +226,58 @@ data:
   events: [{)" << marker << "}]";
         ExpectFailure<std::runtime_error>([&] { (void)LoadAnimationClip(path); });
     }
+}
+
+void CustomEvents(const std::filesystem::path& path) {
+    std::ofstream(path) << R"(version: 1
+type: animation_clip
+data:
+  tracks: [{type: float, path: Transform.Position.x, keys: [{time: 1, value: 1}]}]
+  events:
+    - time: 0.5
+      event: CameraShake
+      data: {Strength: 5, Label: impact}
+    - {time: 0.75, event: PlayAudioCue, cue: audio/hit}
+)";
+    const auto source = LoadAnimationClip(path);
+    SaveAnimationClip(path, source);
+    const auto clip = LoadAnimationClip(path);
+    Check(clip.Events[1].Data.at("Cue") == "audio/hit", "Legacy cue path lost");
+    AnimationLibrary library;
+    library.AddClip("hit", clip);
+    auto run = [&]<class T>(float default_duration) {
+        flecs::world world;
+        world.import<TransformModule>();
+        world.import<AnimationModule>();
+        world.component<T>()
+            .member(&T::Strength, "Strength")
+            .member(&T::Duration, "Duration")
+            .member(&T::Label, "Label")
+            .template add<AnimationEventTag>();
+        int calls = 0;
+        auto actor = world.entity().add<Transform>().emplace<AnimationPlayer>(library);
+        actor.observe<T>([&](const T& shake) {
+            if (shake.Strength == 5 && shake.Duration == default_duration && shake.Label == "impact")
+                ++calls;
+        });
+        actor.get_mut<AnimationPlayer>().Play("hit", true);
+        RunFrame(world, 1.5f);
+        Check(calls == 2, "Custom event did not preserve world-specific type and defaults");
+    };
+    run.operator()<sample_game::CameraShake>(.25f);
+    run.operator()<sample_game::other::CameraShake>(.75f);
+
+    flecs::world world;
+    world.import<TransformModule>();
+    world.import<AnimationModule>();
+    world.component<sample_game::CameraShake>()
+        .member(&sample_game::CameraShake::Strength, "Strength");
+    auto actor = world.entity().add<Transform>().emplace<AnimationPlayer>(library);
+    actor.get_mut<AnimationPlayer>().Play("hit");
+    ExpectFailure<log::FatalError>([&] { RunFrame(world, .5f); });
+    world.component<sample_game::CameraShake>().add<AnimationEventTag>();
+    // Label is still missing from this world's reflection.
+    ExpectFailure<log::FatalError>([&] { RunFrame(world, .5f); });
 }
 
 void Translations(const std::filesystem::path& path) {
@@ -786,6 +856,7 @@ int main() {
     std::filesystem::remove(project);
     Translations(dir / "strings.json");
     AnimationFile(dir / "animation.slop");
+    CustomEvents(dir / "animation.slop");
     std::filesystem::remove(dir / "animation.slop");
     ParticleFile(dir / "firework.slop");
     YamlScene(dir / "scene.slop");

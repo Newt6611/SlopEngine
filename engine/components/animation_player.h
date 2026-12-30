@@ -5,6 +5,7 @@
 #include <flecs.h>
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace slop {
@@ -37,6 +38,11 @@ private:
     };
     Step AdvanceTime(double delta_seconds);
 
+    struct EventBinding {
+        flecs::entity_t Type;
+        std::shared_ptr<const void> Payload;
+    };
+
     struct Binding {
         flecs::entity_t Target;
         flecs::entity_t Component;
@@ -54,6 +60,8 @@ private:
     bool loop_ = false;
     bool start_pending_ = false;
     bool dirty_ = false;
+    const ecs_world_t* bound_world_ = nullptr;
+    std::vector<EventBinding> events_;
     flecs::entity_t bound_root_ = 0;
     std::vector<Binding> bindings_;
 };

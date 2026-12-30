@@ -36,6 +36,15 @@ struct AnimationModule {
     explicit AnimationModule(flecs::world& ecs);
 };
 
+struct ParticleResources {
+    Canvas2D& Canvas;
+};
+
+struct ParticleModule {
+    using Resources = ParticleResources;
+    explicit ParticleModule(flecs::world& ecs);
+};
+
 struct RenderModule {
     explicit RenderModule(flecs::world& ecs);
     RenderModule(const RenderModule&) = delete;

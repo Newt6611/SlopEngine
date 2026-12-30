@@ -1,13 +1,16 @@
 #include "engine/modules/modules.h"
 
+#include "engine/assets/animation_clip.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/audio/audio_system.h"
 #include "engine/components/audio_source.h"
+#include "engine/components/particle_emitter_2d.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
+#include "engine/renderer/particle_system_2d.h"
 #include "engine/systems/animation_system.h"
 #include "engine/systems/fly_camera_system.h"
 #include "engine/systems/localization_system.h"
@@ -42,6 +45,13 @@ CoreModule::CoreModule(flecs::world& ecs) {
         .member(&glm::quat::y, "y")
         .member(&glm::quat::z, "z")
         .member(&glm::quat::w, "w");
+
+    // Type metadata is available even in preview worlds without a mixer or canvas.
+    ecs.component<PlayAudio>().add<AnimationEventTag>();
+    ecs.component<PauseAudio>().add<AnimationEventTag>();
+    ecs.component<StopAudio>().add<AnimationEventTag>();
+    ecs.component<PlayAudioCue>().member(&PlayAudioCue::Cue, "Cue").add<AnimationEventTag>();
+    ecs.component<EmitParticles>().add<AnimationEventTag>();
 
     detail::ConfigurePipeline(ecs);
     auto begin = ecs.entity<phase::BeginFrame>().add(flecs::Phase);
@@ -113,6 +123,44 @@ AnimationModule::AnimationModule(flecs::world& ecs) {
     ecs.import<CoreModule>();
     SpriteAnimationSystem::Register(ecs);
     AnimationSystem::Register(ecs);
+}
+
+namespace {
+struct ParticlePlayback {
+    ParticleSystem2D Particles;
+    std::vector<flecs::entity_t> Pending;
+    float Time = 0;
+};
+} // namespace
+
+ParticleModule::ParticleModule(flecs::world& ecs) {
+    ecs.import<TransformModule>();
+    auto& canvas = ecs.get<Resources>().Canvas;
+    ecs.emplace<ParticlePlayback>();
+    auto& playback = ecs.get_mut<ParticlePlayback>();
+    // Animation runs before Transform. Resolve each origin after this frame's hierarchy update.
+    ecs.observer<const ParticleEmitter2D>().with(flecs::Any).event<EmitParticles>().each(
+        [&playback](flecs::entity entity, const ParticleEmitter2D&) {
+            playback.Pending.push_back(entity.id());
+        });
+    ecs.system<>().kind<phase::RenderExtract>().run([&playback, &canvas](flecs::iter& it) {
+        GuardCallback(it, [&] {
+            playback.Time += it.delta_time();
+            const auto world = it.world();
+            for (auto id : playback.Pending) {
+                if (!world.is_alive(id))
+                    continue;
+                const auto entity = world.entity(id);
+                const auto* emitter = entity.try_get<ParticleEmitter2D>();
+                const auto* pose = entity.try_get<Transform>();
+                if (emitter && pose && emitter->LoadError.empty())
+                    playback.Particles.Emit(emitter->Particle, glm::vec2(pose->WorldMatrix[3]),
+                                            playback.Time);
+            }
+            playback.Pending.clear();
+            playback.Particles.Draw(canvas, playback.Time);
+        });
+    });
 }
 
 // Both UI-only canvases and world renderers need this step after pointer input.
