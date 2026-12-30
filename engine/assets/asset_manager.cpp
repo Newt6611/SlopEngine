@@ -37,40 +37,23 @@ AssetManager::AssetManager(Device& device, const ProjectDefinition& project, boo
 AssetManager::~AssetManager() = default;
 
 void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry& types) {
-    const auto for_each_file = [&](const std::filesystem::path& directory, auto load) {
-        if (directory.empty())
-            return;
-        const auto root = project.Assets / directory;
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
-            if (entry.is_regular_file())
-                load(entry.path().lexically_relative(project.Assets));
-        }
-    };
-    for_each_file(project.AnimationDirectory, [&](const auto& path) {
-        if (path.extension() == ".slop")
-            (void)LoadAnimationClip(path);
-    });
-    for_each_file(project.ParticleDirectory, [&](const auto& path) {
-        if (path.extension() == ".slop")
-            (void)LoadParticle(path);
-    });
-    for (const auto& directory : project.TextureDirectories) {
-        for_each_file(directory, [&](const auto& path) {
-            const auto ext = path.extension();
-            if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
-                (void)LoadSprite(path);
-        });
+    for (const auto& [key, path] : project.Animations)
+        (void)LoadAnimationClip(path);
+    for (const auto& [key, path] : project.Particles)
+        (void)LoadParticle(path);
+    for (const auto& [key, path] : project.Textures) {
+        (void)LoadSprite(path);
+        texture_paths_.emplace(key, path);
     }
-    for (const auto& [name, path] : project.Scenes) {
-        if (!scenes_.contains(name))
-            scenes_.emplace(name, LoadScene(path, types));
-    }
+    for (const auto& [key, path] : project.Scenes)
+        if (!scenes_.contains(key))
+            scenes_.emplace(key, LoadScene(path, types));
 }
 
-const SceneDefinition& AssetManager::GetScene(const std::string& name) const {
-    auto it = scenes_.find(name);
+const SceneDefinition& AssetManager::GetScene(const std::filesystem::path& path) const {
+    auto it = scenes_.find(path.lexically_normal().generic_string());
     if (it == scenes_.end())
-        throw std::runtime_error("Scene was not preloaded: " + name);
+        throw std::runtime_error("Scene was not preloaded: " + path.string());
     return it->second;
 }
 
@@ -89,7 +72,10 @@ SceneDefinition AssetManager::LoadScene(const std::filesystem::path& path,
 template <class T>
 const T& AssetManager::GetSource(const std::filesystem::path& path, const SourceCache<T>& cache) const {
     const auto& root = source_root_.empty() ? base_path_ : source_root_;
-    auto it = cache.find((root / path).lexically_normal());
+    auto source = (root / path).lexically_normal();
+    if (source.extension() != ".slop")
+        source += ".slop";
+    auto it = cache.find(source);
     if (it == cache.end())
         throw std::runtime_error("Asset was not preloaded: " + path.string());
     return *it->second.Value;
@@ -181,7 +167,9 @@ const Model& AssetManager::LoadModel(const std::filesystem::path& path) {
 
 const Texture& AssetManager::GetTexture(const std::filesystem::path& path,
                                         TextureOptions options) const {
-    const auto key = (base_path_ / path).lexically_normal();
+    const auto relative = path.lexically_normal();
+    const auto found = texture_paths_.find(relative);
+    const auto key = (base_path_ / (found == texture_paths_.end() ? relative : found->second)).lexically_normal();
     auto it = textures_.find({key, options.GenerateMipmaps});
     if (it == textures_.end())
         throw std::runtime_error("Texture was not preloaded: " + path.string());

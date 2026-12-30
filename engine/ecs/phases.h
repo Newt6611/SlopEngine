@@ -12,5 +12,6 @@ struct UIInput {};
 struct Audio {};
 struct RenderExtract {};
 struct UIRender {};
+struct Overlay {};
 struct RenderSubmit {};
 } // namespace slop::phase

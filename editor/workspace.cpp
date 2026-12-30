@@ -18,7 +18,7 @@ namespace editor {
 namespace fs = std::filesystem;
 using namespace slop;
 
-Workspace::Workspace(RenderContext& context, EditorConfig config)
+Workspace::Workspace(RenderContext& context, GameModule config)
     : context_(context), config_(config) {
     if (config.RegisterComponents)
         project_types_ = SceneEditor({"Scene", {}}, config).ProjectTypes();
@@ -168,13 +168,14 @@ void Workspace::Open(const fs::path& path, bool startup) {
             decltype(module_) module(SDL_LoadObject(library.string().c_str()), SDL_UnloadObject);
             if (!module)
                 throw std::runtime_error("Cannot load " + library.string() + ": " + SDL_GetError());
-            auto symbol = SDL_LoadFunction(module.get(), "RegisterComponents");
+            auto symbol = SDL_LoadFunction(module.get(), "CreateGameModule");
             if (!symbol)
-                throw std::runtime_error("Missing RegisterComponents in " + library.string());
+                throw std::runtime_error("Missing CreateGameModule in " + library.string());
 
-            EditorConfig config{reinterpret_cast<RegisterComponentsFn>(symbol)};
-            config.RegisterPrefabs = reinterpret_cast<RegisterComponentsFn>(
-                SDL_LoadFunction(module.get(), "RegisterPrefabs"));
+            const auto create = reinterpret_cast<CreateGameModuleFn>(symbol);
+            const GameModule config = create();
+            if (!config.RegisterComponents)
+                throw std::runtime_error("Game module must provide RegisterComponents: " + library.string());
             auto scene = std::make_unique<SceneEditor>(SceneDefinition{project->Name, {}}, config,
                                                        project->Assets);
             std::map<fs::path, std::string> paths;

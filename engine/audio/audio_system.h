@@ -41,7 +41,7 @@ public:
     AudioSystem& operator=(const AudioSystem&) = delete;
 
     void Preload(const ProjectDefinition& project);
-    // Names are relative to the project's audio folder, without the .wav extension.
+    // Names are relative to the asset root, without the .wav extension.
     [[nodiscard]] const AudioClip* GetClip(std::string_view name) const;
 
     // The system owns the clips. A missing device or failed load returns nullptr.

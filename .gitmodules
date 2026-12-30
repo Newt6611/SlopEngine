@@ -36,3 +36,6 @@
 	path = submodule/dawn
 	url = https://github.com/google/dawn.git
 	shallow = true
+[submodule "submodule/yaml-cpp"]
+	path = submodule/yaml-cpp
+	url = https://github.com/jbeder/yaml-cpp.git

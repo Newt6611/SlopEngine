@@ -3,7 +3,7 @@ project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
         miniaudio/CMakeLists.txt sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
-        simdjson/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
+        simdjson/CMakeLists.txt yaml-cpp/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
         message(FATAL_ERROR "Missing submodule/${dependency}. Follow the submodule setup in README.md")
@@ -27,6 +27,18 @@ set(FLECS_SHARED ON)
 set(FLECS_STATIC ON)
 add_subdirectory(submodule/flecs EXCLUDE_FROM_ALL)
 add_subdirectory(submodule/simdjson EXCLUDE_FROM_ALL)
+
+function(slop_add_yaml)
+    # yaml-cpp 0.8 declares CMake 3.4, which CMake 4 no longer accepts.
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    set(YAML_CPP_BUILD_TOOLS OFF)
+    set(YAML_CPP_BUILD_TESTS OFF)
+    set(YAML_CPP_BUILD_CONTRIB OFF)
+    set(YAML_CPP_INSTALL OFF)
+    add_subdirectory(submodule/yaml-cpp EXCLUDE_FROM_ALL)
+endfunction()
+slop_add_yaml()
 
 function(slop_add_component_module target)
     add_library(${target} SHARED ${ARGN})

@@ -46,7 +46,6 @@ int main() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     slop::ProjectDefinition project;
     project.Assets = std::filesystem::temp_directory_path() / ("slop_audio_" + std::to_string(stamp));
-    project.AudioDirectory = "sounds";
     const auto path = project.Assets / "sounds/ui/click.wav";
     std::filesystem::create_directories(path.parent_path());
     {
@@ -55,9 +54,10 @@ int main() {
         file << std::string(1600, '\0');
         CHECK(file.good());
     }
-    CHECK(!audio.GetClip("ui/click"));
+    CHECK(!audio.GetClip("sounds/ui/click"));
+    project.IndexAssets();
     audio.Preload(project);
-    const auto* clip = audio.GetClip("ui/click");
+    const auto* clip = audio.GetClip("sounds/ui/click");
     CHECK(clip && !audio.GetClip("click"));
     auto load_copy = [&](const char* suffix) {
         auto copy = path;
@@ -71,7 +71,7 @@ int main() {
     const auto* alert = load_copy(".alert.wav");
     CHECK(other && alert);
     std::filesystem::remove_all(project.Assets);
-    CHECK(audio.GetClip("ui/click") == clip && audio.LoadClip(path) == clip);
+    CHECK(audio.GetClip("sounds/ui/click") == clip && audio.LoadClip(path) == clip);
     auto frame = [&] { slop::RunFrame(world, .01f); };
     auto source = world.entity().set<slop::AudioSource>({.Clip = clip, .Loop = true});
     frame();

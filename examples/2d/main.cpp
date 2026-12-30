@@ -284,10 +284,12 @@ int main(int, char**) {
             }
         };
 
+        world.system<>().kind<slop::phase::Overlay>().immediate().run(
+            [&](flecs::iter& it) { slop::GuardCallback(it, draw_overlay); });
+
         return app.Run({
             .Scene = rendering.GetScene(),
             .Canvas = &canvas,
-            .DrawOverlay = draw_overlay,
         });
     } catch (const slop::log::FatalError&) {
         return 1;

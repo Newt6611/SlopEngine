@@ -173,16 +173,10 @@ AudioSystem::AudioSystem(OneShotLimits limits) : impl_(std::make_unique<Impl>())
 AudioSystem::~AudioSystem() = default;
 
 void AudioSystem::Preload(const ProjectDefinition& project) {
-    if (!impl_->Ready || project.AudioDirectory.empty())
+    if (!impl_->Ready)
         return;
-    const auto root = project.Assets / project.AudioDirectory;
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
-        if (entry.path().extension() != ".wav" || !entry.is_regular_file())
-            continue;
-        auto name = entry.path().lexically_relative(root);
-        name.replace_extension();
-        impl_->ProjectClips[name.generic_string()] = LoadClip(entry.path());
-    }
+    for (const auto& [key, path] : project.Sounds)
+        impl_->ProjectClips[key] = LoadClip(project.Assets / path);
 }
 
 const AudioClip* AudioSystem::GetClip(std::string_view name) const {

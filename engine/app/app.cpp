@@ -20,9 +20,6 @@ void App::Submit() {
     if (!config) {
         return;
     }
-    if (config->DrawOverlay) {
-        config->DrawOverlay();
-    }
     const auto& scene = config->Scene;
     const auto* view = config->View ? &config->View->get() : scene.View ? &*scene.View : nullptr;
     if (!view) {
@@ -49,8 +46,6 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
             input_.Update();
             if (active_->Canvas)
                 active_->Canvas->Begin(window_.GetDrawableSize());
-            if (active_->BeforeUpdate)
-                active_->BeforeUpdate(it.delta_time());
         });
     });
     world_.system<>().kind<phase::RenderSubmit>().immediate().run(

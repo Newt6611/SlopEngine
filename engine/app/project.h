@@ -6,7 +6,6 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace slop {
 
@@ -14,13 +13,15 @@ struct ProjectDefinition {
     std::string Name;
     std::filesystem::path Module;
     std::filesystem::path Assets;
-    // Scene paths are relative to Assets, ready for AssetManager::LoadScene.
-    std::map<std::string, std::filesystem::path> Scenes;
     std::optional<std::string> StartupScene;
-    std::filesystem::path AnimationDirectory;
-    std::filesystem::path ParticleDirectory;
-    std::vector<std::filesystem::path> TextureDirectories;
-    std::filesystem::path AudioDirectory;
+    // Keys omit the extension and keep every directory below Assets.
+    using AssetPaths = std::map<std::string, std::filesystem::path>;
+    AssetPaths Scenes;
+    AssetPaths Animations;
+    AssetPaths Particles;
+    AssetPaths Textures;
+    AssetPaths Sounds;
+    void IndexAssets();
     WindowConfig Window{.Title = {}, .Width = 1280, .Height = 720, .Resizable = true};
 };
 

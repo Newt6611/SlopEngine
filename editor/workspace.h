@@ -12,7 +12,7 @@ class ImGuiLayer;
 
 class Workspace {
 public:
-    explicit Workspace(slop::RenderContext& context, slop::EditorConfig config = {});
+    explicit Workspace(slop::RenderContext& context, slop::GameModule config = {});
     void DropImage(const std::filesystem::path& path);
     void Open(const std::filesystem::path& path, bool startup = false);
     void FinishFrame() {
@@ -24,7 +24,7 @@ public:
 
 private:
     slop::RenderContext& context_;
-    slop::EditorConfig config_;
+    slop::GameModule config_;
     // Flecs may call module code during world destruction. Destroy documents first.
     std::unique_ptr<SDL_SharedObject, decltype(&SDL_UnloadObject)> module_{nullptr, SDL_UnloadObject};
     std::filesystem::path project_path_;

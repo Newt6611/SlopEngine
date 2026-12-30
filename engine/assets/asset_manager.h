@@ -47,7 +47,7 @@ public:
                                             TextureOptions options = {}) const;
     [[nodiscard]] const Sprite& GetSprite(const std::filesystem::path& path,
                                           TextureOptions options = {}) const;
-    [[nodiscard]] const SceneDefinition& GetScene(const std::string& name) const;
+    [[nodiscard]] const SceneDefinition& GetScene(const std::filesystem::path& path) const;
 
     // Pass the project registry for scenes with game-defined fields.
     [[nodiscard]] SceneDefinition LoadScene(const std::filesystem::path& path,
@@ -115,6 +115,7 @@ private:
     std::filesystem::path source_root_;
     float poll_delay_ = 0;
     std::map<std::string, SceneDefinition> scenes_;
+    std::map<std::filesystem::path, std::filesystem::path> texture_paths_;
     SourceCache<ParticleDefinition2D> particles_;
     SourceCache<AnimationClip> animations_;
     // References to elements survive unordered_map rehashes.

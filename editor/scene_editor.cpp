@@ -75,7 +75,7 @@ bool EditField(const std::string& name, SceneValue& value) {
         value);
 }
 
-SceneEditor::SceneEditor(SceneDefinition scene, EditorConfig config, std::filesystem::path assets)
+SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesystem::path assets)
     : assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);

@@ -51,7 +51,7 @@ private:
 
 class PrefabEditor final : public Document {
 public:
-    PrefabEditor(const slop::PrefabOverrides& changes, slop::EditorConfig config,
+    PrefabEditor(const slop::PrefabOverrides& changes, slop::GameModule config,
                  std::filesystem::path assets = {});
     void Save(const std::filesystem::path& path) const override;
     void Hierarchy() override;

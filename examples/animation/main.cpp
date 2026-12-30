@@ -107,20 +107,22 @@ int main(int, char**) {
             player.SetSpeed(0.5f * (i + 1));
         }
 
+        world.system<>().kind<slop::phase::BeginFrame>().immediate().run([&](flecs::iter& it) {
+            slop::GuardCallback(it, [&] {
+                if (input.GetMouseButtonPressed(slop::MouseButton::LEFT)) {
+                    world.each([](slop::AnimationPlayer& player) {
+                        if (player.IsPlaying())
+                            player.Pause();
+                        else
+                            player.Resume();
+                    });
+                }
+            });
+        });
+
         return app.Run({
             .Scene = scene,
             .MaxDeltaTime = 0.1f,
-            .BeforeUpdate =
-                [&](float) {
-                    if (input.GetMouseButtonPressed(slop::MouseButton::LEFT)) {
-                        world.each([](slop::AnimationPlayer& player) {
-                            if (player.IsPlaying())
-                                player.Pause();
-                            else
-                                player.Resume();
-                        });
-                    }
-                },
         });
     } catch (const slop::log::FatalError&) {
         return 1;

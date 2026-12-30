@@ -23,8 +23,6 @@ struct RunConfig {
     std::optional<std::reference_wrapper<const Camera>> View{};
     Canvas2D* Canvas = nullptr;
     float MaxDeltaTime = std::numeric_limits<float>::max();
-    std::function<void(float)> BeforeUpdate{};
-    std::function<void()> DrawOverlay{};
 };
 
 class App final {

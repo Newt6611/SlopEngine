@@ -261,13 +261,19 @@ int main(int, char**) {
         slop::App app(window, input, assets, renderer);
         auto& font = assets.LoadFont("fonts/nunito.ttf", 22);
         Playground playground;
+        auto& world = app.GetWorld();
+        world.system<>().kind<slop::phase::BeginFrame>().immediate().run([&](flecs::iter& it) {
+            slop::GuardCallback(it, [&] { playground.Update(input, canvas, it.delta_time()); });
+        });
+        world.system<>().kind<slop::phase::Overlay>().immediate().run([&](flecs::iter& it) {
+            slop::GuardCallback(it, [&] { playground.Draw(canvas, font); });
+        });
+
         return app.Run({
             .Scene = canvas.GetScene(),
             .View = canvas.GetCamera(),
             .Canvas = &canvas,
             .MaxDeltaTime = 0.1f,
-            .BeforeUpdate = [&](float dt) { playground.Update(input, canvas, dt); },
-            .DrawOverlay = [&] { playground.Draw(canvas, font); },
         });
     } catch (const slop::log::FatalError&) {
         return 1;

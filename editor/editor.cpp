@@ -13,7 +13,7 @@
 
 using namespace editor;
 
-int slop::RunEditor(int argc, char** argv, EditorConfig config) {
+int slop::RunEditor(int argc, char** argv, GameModule config) {
     try {
         SDLWindow window({.Title = "Slop Editor", .Width = 1280, .Height = 800, .Resizable = true});
         SDL_SetWindowMinimumSize(window.GetNativeWindow(), 760, 540);

@@ -32,7 +32,7 @@ void DrawPreviewText(Canvas2D& canvas, const Text2D& text, Font& font, const glm
     canvas.TransformSprites(first, model);
 }
 
-PrefabEditor::PrefabEditor(const PrefabOverrides& changes, EditorConfig config,
+PrefabEditor::PrefabEditor(const PrefabOverrides& changes, GameModule config,
                            std::filesystem::path assets)
     : assets_(std::move(assets)) {
     if (!config.RegisterPrefabs)

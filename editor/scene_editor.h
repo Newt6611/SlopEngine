@@ -17,7 +17,7 @@ bool EditField(const std::string& name, slop::SceneValue& value);
 
 class SceneEditor final : public Document {
 public:
-    explicit SceneEditor(slop::SceneDefinition scene, slop::EditorConfig config = {},
+    explicit SceneEditor(slop::SceneDefinition scene, slop::GameModule config = {},
                          std::filesystem::path assets = {});
     const slop::SceneRegistry& ProjectTypes() const { return project_types_; }
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }

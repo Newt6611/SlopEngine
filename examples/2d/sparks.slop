@@ -1,14 +1,22 @@
-{
-  "version": 1,
-  "type": "particle2d",
-  "name": "Golden sparks",
-  "data": {
-    "emission": {"count": 120, "duration": 1.8, "loop": true},
-    "shape": {"type": "circle", "angle": 360},
-    "velocity": {"min": 120, "max": 320},
-    "gravity": [0, 90],
-    "drag": 2.5,
-    "size": {"start": 6, "end": 1},
-    "color": {"start": [1, 0.8, 0.2, 1], "end": [1, 0.1, 0, 0]}
-  }
-}
+version: 1
+type: particle2d
+name: Golden sparks
+data:
+  emission:
+    count: 120
+    duration: 1.8
+    loop: true
+  shape:
+    type: circle
+    angle: 360
+  velocity:
+    min: 120
+    max: 320
+  gravity: [0, 90]
+  drag: 2.5
+  size:
+    start: 6
+    end: 1
+  color:
+    start: [1, 0.8, 0.2, 1]
+    end: [1, 0.1, 0, 0]

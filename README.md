@@ -52,7 +52,7 @@ dependencies under `submodule/`. SDL 3.2.30 builds as a static library,
 Flecs 4.2.0 stores entities and components, GLM 1.0.3 supplies math headers,
 stb supplies `stb_image.h` 2.34 and `stb_truetype.h`, cgltf
 reads glTF 2.0 geometry, MikkTSpace generates missing tangents, and
-simdjson 5.6.0 handles JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
+yaml-cpp 0.8.0 reads and writes YAML assets. simdjson 5.6.0 handles localization JSON and spdlog 1.17.0 provides console logging. Slang v2026.13.1 compiles shaders in process.
 
 Dawn Native builds from the pinned Git submodule and requires
 Python 3 for code generation. Dawn is the only graphics backend. SDL3
@@ -204,28 +204,30 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
 
 ### Project files
 
+Each `.slop` file contains one UTF-8 YAML document. The editor writes vectors,
+colors and quaternions on one line and skips identity transforms. A scene
+entity can use `prefab: Knight` when it has no prefab overrides. Its name
+defaults to its ID. Saving from the editor does not preserve YAML comments.
+Localization dictionaries remain JSON.
+
 Open a project in the editor or read the same file at game startup with
 `slop::LoadProject` from `engine/app/project.h`. Paths are relative to the
 project file. The editor loads the component module using the platform's
 library suffix. The game can link its components directly.
 
-```json
-{
-  "version": 1,
-  "type": "project",
-  "name": "Game",
-  "data": {
-    "module": "build/game_components",
-    "assets": "assets",
-    "animations": "animations",
-    "particles": "particles",
-    "textures": ["pieces", "logo"],
-    "audio": "sounds",
-    "startup_scene": "menu",
-    "scenes": { "menu": "scenes/menu.slop" },
-    "window": { "title": "My Game", "width": 1280, "height": 720, "resizable": true }
-  }
-}
+```yaml
+version: 1
+type: project
+name: Game
+data:
+  module: build/game_components
+  assets: assets
+  startup_scene: scenes/menu
+  window:
+    title: My Game
+    width: 1280
+    height: 720
+    resizable: true
 ```
 
 ```cpp
@@ -235,52 +237,66 @@ slop::SDLWindow window(project.Window);
 slop::AssetManager assets(*device, project, hot_reload);
 ```
 
+The editor looks up one exported function, `CreateGameModule`. Build the
+same registration sources into the game executable and the editor module.
+The game calls the factory directly, so the packaged game can omit the
+module library. Rebuild the editor and the project module together when
+the `GameModule` layout changes.
+
+```cpp
+#include "engine/app/game_module.h"
+
+// Define these callbacks in the game project.
+extern "C" slop::GameModule CreateGameModule() {
+    return {.RegisterComponents = game::RegisterComponents,
+            .RegisterPrefabs = game::RegisterPrefabs};
+}
+```
+
+The editor calls the required `RegisterComponents` callback and the optional
+`RegisterPrefabs` callback on its own Flecs worlds. Keep window creation,
+game systems and the game loop in the executable.
+
 The optional game window settings default to the project name, 1280 × 720
 and resizing enabled. The editor keeps its own window settings. For a
 packaged game, copy the manifest and its asset directory together and
 disable hot reload. Shared engine shaders live beside the executable in
 `shaders/`. Project shaders take precedence.
 
-Both `scenes` and `startup_scene` are optional. Each scene name maps to a
-`.slop` path relative to the asset directory. The editor lists these names
-under **Assets → Scenes** and opens the startup scene after registering
-the project's components and prefabs. Without a startup scene it opens
-an empty scene.
+Use the path below `assets` without its last extension as the asset key.
+For example, `knight/idle.slop` and `pawn/idle.slop` have distinct keys
+`knight/idle` and `pawn/idle`. Files of the same type with the same key,
+such as `ui/icon.jpg` and `ui/icon.png`, cause a project load error.
 
-`LoadProject` reads the manifest. Call `assets.Preload(project, types)`
-once at startup to parse each listed scene and every `.slop` file under
-the optional `animations` and `particles` directories, including subdirectories.
-Both paths start at the asset root. Keep each directory dedicated to its
-asset type. A missing configured directory or invalid file fails startup.
+`LoadProject` recursively indexes the asset directory. The editor lists
+discovered scenes under **Assets → Scenes**. It opens the optional
+`startup_scene` after registering components and prefabs. Without that
+setting it opens an empty scene. Prefab overrides still use the files
+registered by the game through `PrefabSource`.
 
 ```cpp
 assets.Preload(project, types);
-const auto& menu = assets.GetScene("menu");
-const auto& jump = assets.GetAnimationClip("animations/jump.slop");
-const auto& dust = assets.GetParticle("particles/dust.slop");
-const auto& knight = assets.GetSprite("pieces/knight.png");
+const auto& menu = assets.GetScene("scenes/menu");
+const auto& jump = assets.GetAnimationClip("animations/jump");
+const auto& dust = assets.GetParticle("particles/dust");
+const auto& knight = assets.GetSprite("pieces/knight");
 
 // After importing AudioModule
 auto& audio = world.get_mut<slop::AudioSystem>();
 audio.Preload(project);
-const auto* click = audio.GetClip("ui/click");
+const auto* click = audio.GetClip("sounds/ui/click");
 ```
 
-The optional `textures` array lists directories under the asset root.
-Preloading recursively decodes `.png`, `.jpg` and `.jpeg` files as sRGB
-textures without mipmaps and caches a full-image sprite for each one.
-`App` submits pending uploads before drawing. A custom loop should call
-`assets.UploadPending()` before the first draw.
+Preloading decodes PNG and JPEG files as sRGB textures without mipmaps
+and caches a full-image sprite for each one. `App` submits pending uploads
+before drawing. A custom loop should call `assets.UploadPending()` before
+the first draw. The audio system preloads WAV files separately.
 
-The optional `audio` folder belongs to the audio system. Clip names are
-relative paths without the `.wav` extension, so `sounds/ui/click.wav`
-is available as `ui/click`. Missing clips and unavailable audio devices
-yield a null pointer.
-
-These getters only read memory and throw if the asset is absent. The game
-can choose its own entry point or use `*project.StartupScene` when set.
-Development hot reload updates cached clips and particles in place. Restart
-to include newly added files.
+Getters only read memory. Missing assets throw, except for `GetClip`, which
+returns null for missing sounds or unavailable audio devices. Development
+hot reload updates cached animations and particles in place. Restart to
+include newly added files. Direct file loaders and serialized references
+still use filenames with extensions.
 
 ### Reflected scene components
 
@@ -305,11 +321,11 @@ Open the project before its scenes. Select an entity and use **+ Add Component**
 Scene files use the Flecs path for game types and preserve the original short
 keys for built-in types. Tags are empty objects.
 
-```json
-{
-    "game::Knight": {},
-    "game::Health": { "Current": 12, "Max": 16 }
-}
+```yaml
+game::Knight: {}
+game::Health:
+  Current: 12
+  Max: 16
 ```
 
 The Inspector and scene serializer use the same reflected fields. Supported
@@ -320,7 +336,7 @@ Camera2D and ParticleEmitter2D retain their specialized controls and formats.
 
 ### Code-first prefabs
 
-A project module can export `extern "C" void RegisterPrefabs(flecs::world& world)`
+A project can supply `GameModule::RegisterPrefabs`
 to create Flecs prefabs with C++ defaults. Attach `slop::PrefabSource` to each
 prefab to specify its menu name and asset-relative override path.
 
@@ -329,13 +345,13 @@ prefab after applying any saved overrides. **File → Save** writes only differe
 from the C++ defaults. For example, changing only the maximum health leaves
 the starting health at its C++ default.
 
-```json
-{
-    "version": 1,
-    "type": "prefab",
-    "name": "Knight",
-    "components": { "kinghunt::Health": { "Max": 24 } }
-}
+```yaml
+version: 1
+type: prefab
+name: Knight
+components:
+  kinghunt::Health:
+    Max: 24
 ```
 
 Use `{}` to add an optional tag and `null` to remove an optional component.
@@ -353,18 +369,21 @@ tree with `child_of` and can use `flecs::OrderedChildren` to set drawing order.
 An effect under a sprite animates that sprite. Child overrides use paths
 relative to the root, so different nodes can own the same component type.
 
-```json
-{
-    "version": 1,
-    "type": "prefab",
-    "name": "Knight",
-    "components": {},
-    "children": {
-        "Body": { "Sprite2D": { "Size": [28, 28] } },
-        "Body/Effects": { "SpriteEffect2D": { "ParticlePath": "" } },
-        "HealthBar": { "Offset2D": { "Position": [0, 14] } }
-    }
-}
+```yaml
+version: 1
+type: prefab
+name: Knight
+components: {}
+children:
+  Body:
+    Sprite2D:
+      Size: [28, 28]
+  Body/Effects:
+    SpriteEffect2D:
+      ParticlePath: ''
+  HealthBar:
+    Offset2D:
+      Position: [0, 14]
 ```
 
 At game startup, call `slop::RegisterPrefabComponents` before reflecting types,
@@ -402,10 +421,12 @@ to the loader so it can parse game-specific overrides.
 
 ```cpp
 world.import<slop::TransformModule>();
-slop::RegisterSceneComponents(world);
-game::RegisterComponents(world);
 slop::RegisterPrefabComponents(world);
-game::RegisterPrefabs(world);
+slop::RegisterSceneComponents(world);
+const auto module = CreateGameModule();
+module.RegisterComponents(world);
+if (module.RegisterPrefabs)
+    module.RegisterPrefabs(world);
 
 const auto types = slop::ReflectSceneComponents(world);
 for (auto prefab : slop::RegisteredPrefabs(world))
@@ -413,7 +434,7 @@ for (auto prefab : slop::RegisteredPrefabs(world))
 assets.Preload(project, types);
 
 // Later, when entering a game state
-auto instance = assets.GetScene("knights").Instantiate(world);
+auto instance = assets.GetScene("scenes/knights").Instantiate(world);
 auto knight = instance.Find("right");
 ```
 
@@ -527,13 +548,13 @@ auto loaded = slop::LoadAnimationClip("jump.slop");
 Each entry in `data.tracks` has a property `path`, a `type` and an ordered
 `keys` array. Supported types are `float`, `vec2`, `vec3`, `vec4` and `quat`.
 Quaternion components use `[x, y, z, w]` order. Each key stores `time` in seconds,
-`value`, `interpolation` and `easing`. The last two fields control the segment
+`value`, `interpolation` and `easing`. The last two fields default to `linear` and control the segment
 to the next key. Duration comes from the latest key across all tracks.
 The library supplies the clip name and the player controls speed and looping.
 
 ## Particle asset files
 
-A version 1 `particle2d` asset is a UTF-8 JSON document with a `.slop`
+A version 1 `particle2d` asset is a UTF-8 YAML document with a `.slop`
 extension. Use the same typed definition in tools and games.
 
 ```cpp
@@ -1170,7 +1191,7 @@ zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
 BeginFrame → CameraControl → Gameplay → Localization → Animation → Transform
-           → UILayout → UIInput → RenderExtract → UIRender → RenderSubmit
+           → UILayout → UIInput → Audio → RenderExtract → UIRender → Overlay → RenderSubmit
 ```
 
 ### Desktop main loop
@@ -1192,14 +1213,15 @@ return app.Run({.Scene = rendering.GetScene()});
 
 `Run()` polls events and exits on close before starting another frame.
 It measures elapsed seconds and optionally clamps them to `MaxDeltaTime`.
-The BeginFrame system updates input, begins the optional `Canvas` at the
-drawable size and calls `BeforeUpdate(dt)` before gameplay. RenderSubmit
-calls `DrawOverlay()` after UI drawing, uploads pending assets and glyphs,
-then renders the scene. A canvas supplied as the main scene is drawn once.
+The app's `BeginFrame` system updates input and begins the optional `Canvas`
+at the drawable size. Register client systems on `phase::BeginFrame` to use
+the updated input before camera control and gameplay. Systems in the same
+phase run in registration order. Use `phase::Overlay` to draw above the UI.
+`RenderSubmit` then uploads pending assets and glyphs and renders the scene. A canvas supplied as the main scene is drawn once.
 See `examples/2d/main.cpp` for a separate overlay and `examples/ui/main.cpp`
 for a canvas-only scene.
 
-Keep the scene, camera, canvas and callback captures alive throughout
+Keep the scene, camera, canvas and system captures alive throughout
 `Run()`. The loop retains the examples' 16 ms delay after each frame.
 Standalone worlds can still call `slop::RunFrame(world, seconds)` without SDL or a GPU.
 

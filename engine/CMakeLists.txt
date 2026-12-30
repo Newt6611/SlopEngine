@@ -1,5 +1,6 @@
 add_library(engine STATIC
     app/project.h
+    app/game_module.h
     app/app.h
     app/app.cpp
     audio/audio_bus.h
@@ -167,5 +168,5 @@ if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR)
 else()
     target_link_libraries(engine PUBLIC flecs::flecs_static)
 endif()
-target_link_libraries(engine PUBLIC glm::glm PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson yaml-cpp::yaml-cpp slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

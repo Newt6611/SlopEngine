@@ -60,36 +60,40 @@ bool CheckSceneLoad(slop::Device& device) {
         fs::create_directory(root / directory);
         std::ofstream(root / directory / "icon.png", std::ios::binary).write(pixel, sizeof(pixel) - 1);
     }
-    std::ofstream(root / "game.slop")
-        << R"({"version":1,"type":"project","name":"Example","data":{"assets":".",)"
-           R"("animations":"clips","particles":"effects","textures":["ui","pieces"],"audio":"sounds",)"
-           R"("module":"game","scenes":{"start":"scenes/example.slop"},"startup_scene":"start"}})";
+    std::ofstream(root / "game.slop") << R"(version: 1
+type: project
+name: Example
+data:
+  assets: .
+  module: game
+  startup_scene: scenes/example
+)";
     auto project = slop::LoadProject(root / "game.slop");
     slop::AssetManager assets(device, project, false);
-    if (!fs::equivalent(assets.GetBasePath(), root) || project.AudioDirectory != "sounds")
+    if (!fs::equivalent(assets.GetBasePath(), root) || project.Textures.size() != 2)
         return false;
     // A getter must not load a file even if it exists on disk.
     try {
-        (void)assets.GetParticle("effects/dust.slop");
+        (void)assets.GetParticle("effects/dust");
         return false;
     } catch (const std::runtime_error&) {
     }
     assets.Preload(project);
     fs::remove_all(root);
     assets.UploadPending();
-    const auto& sprite = assets.GetSprite("ui/./icon.png");
-    if (sprite.Texture != &assets.GetTexture("ui/icon.png") ||
-        sprite.Texture == assets.GetSprite("pieces/icon.png").Texture || sprite.PixelSize != glm::vec2(1))
+    const auto& sprite = assets.GetSprite("ui/./icon");
+    if (sprite.Texture != &assets.GetTexture("ui/icon") ||
+        sprite.Texture == assets.GetSprite("pieces/icon").Texture || sprite.PixelSize != glm::vec2(1))
         return false;
-    if (assets.GetParticle("effects/./dust.slop").Count != 12 ||
-        assets.GetAnimationClip("clips/pieces/jump.slop").Duration != 1)
+    if (assets.GetParticle("effects/./dust").Count != 12 ||
+        assets.GetAnimationClip("clips/pieces/jump").Duration != 1)
         return false;
     const auto& scene = assets.GetScene(project.StartupScene.value());
     flecs::world world;
     auto instance = scene.Instantiate(world);
     slop::RunFrame(world, 0);
     auto entity = instance.Find("root");
-    auto other = assets.GetScene("start").Instantiate(world);
+    auto other = assets.GetScene("scenes/./example").Instantiate(world);
     return entity && other.Find("root") != entity &&
            glm::vec3(entity.get<slop::Transform>().WorldMatrix[3]) == glm::vec3(2, 3, 0);
 }
@@ -156,10 +160,10 @@ bool CheckParticleReload(slop::Device& device) {
     slop::SaveParticle2D(path, dust);
     slop::ProjectDefinition project;
     project.Assets = root;
-    project.ParticleDirectory = "particles";
+    project.IndexAssets();
     slop::AssetManager assets(device, project, true);
     assets.Preload(project);
-    const auto& cached = assets.GetParticle("particles/dust.slop");
+    const auto& cached = assets.GetParticle("particles/dust");
     if (cached.Count != 20 || &assets.LoadParticle("particles/./dust.slop") != &cached)
         return false;
 

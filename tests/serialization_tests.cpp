@@ -48,6 +48,47 @@ template <class Error> void ExpectFailure(auto operation) {
     throw std::runtime_error("Expected invalid data to be rejected");
 }
 
+void YamlScene(const std::filesystem::path& path) {
+    std::ofstream(path) << R"(version: 1
+type: scene
+name: "Shop: 升級"
+data:
+  entities:
+    - id: hero
+      prefab: Knight
+      components:
+        Transform:
+          position: [2, 3, 0] # scale and rotation use engine defaults
+    - id: label
+      parent: hero
+      components:
+        Text2D:
+          Text: "Price: 5 #1"
+        Sprite2D: {}
+)";
+    const auto scene = std::get<SceneDefinition>(LoadSlopFile(path));
+    const auto& hero = scene.Entities.at(0);
+    Check(hero.Name == "hero" && hero.Prefab->Name == "Knight" &&
+              hero.Local.Scale == glm::vec3(1) && hero.Local.Rotation.w == 1,
+          "YAML prefab shorthand and transform defaults");
+    SaveScene(path, scene);
+    std::ifstream input(path);
+    const std::string text(std::istreambuf_iterator<char>{input}, {});
+    Check(text.starts_with("version: 1") && text.contains("position: [2, 3, 0]") &&
+              text.contains("prefab: Knight") && !text.contains("rotation:") &&
+              !text.contains("scale:"), "Write compact YAML scenes");
+    const auto copy = std::get<SceneDefinition>(LoadSlopFile(path));
+    const auto& label = copy.Entities.at(1);
+    Check(copy.Name == scene.Name && label.Sprite->Color == glm::vec4(1) &&
+              std::get<std::string>(label.Components.at("Text2D").at("Text")) == "Price: 5 #1",
+          "YAML strings and empty components round trip");
+
+    for (auto extra : {"version: 1", "---\nversion: 1", "data: {entities: []}"}) {
+        std::ofstream(path) << text << extra << '\n';
+        ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(path); });
+    }
+}
+
 void AnimationFile(const std::filesystem::path& path) {
     const AnimationClip original({
         AnimationTrack<float>("Body/Glow.Strength", {{0, 0, Interpolation::STEP}, {.75, 1}}),
@@ -658,7 +699,7 @@ void SceneFile(const std::filesystem::path& path) {
 int main() {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto dir =
-        std::filesystem::temp_directory_path() / ("slop_json_" + std::to_string(stamp));
+        std::filesystem::temp_directory_path() / ("slop_serialization_" + std::to_string(stamp));
     std::filesystem::create_directory(dir);
     auto project = dir / "game.slop";
     std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
@@ -691,21 +732,25 @@ int main() {
         std::ofstream(project) << R"({"version":1,"type":"project","name":"Game","data":{)"
                                << fields << R"(,"module":"components","assets":"assets"}})";
     };
-    write_scenes(R"("startup_scene":"menu","scenes":{"menu":"scenes/menu.slop","game":"game.slop"})");
+    for (auto folder : {"ui", "world"}) {
+        const auto directory = dir / "assets" / folder;
+        std::filesystem::create_directory(directory);
+        SaveScene(directory / "shop.slop", {"Shop", {}});
+    }
+    write_scenes(R"("startup_scene":"ui/shop")");
     auto game = LoadProject(project);
-    Check(game.StartupScene == "menu" && game.Scenes.at("menu") == "scenes/menu.slop" &&
-              game.Scenes.at("game") == "game.slop",
-          "Index scene paths without loading their contents");
-    for (auto invalid : {R"("startup_scene":"missing")", R"("scenes":{"":"a.slop"})",
-                         R"("scenes":{"a":"a.slop","a":"b.slop"})",
-                         R"("scenes":{"a":"sub/../../a.slop"})", R"("scenes":{"a":"/a.slop"})",
-                         R"("scenes":{"a":"a.png"})", R"("scenes":[])",
-                         R"("animations":"../clips")", R"("particles":"/effects")",
-                         R"("textures":["../art"])", R"("audio":"../sounds")"}) {
+    Check(game.StartupScene == "ui/shop" && game.Scenes.at("ui/shop") == "ui/shop.slop" &&
+              game.Scenes.at("world/shop") == "world/shop.slop" && !game.Scenes.contains("shop"),
+          "Same filenames in different folders have distinct asset paths");
+    for (auto invalid : {R"("startup_scene":"shop")", R"("startup_scene":"../shop")",
+                         R"("startup_scene":"/shop")", R"("startup_scene":"ui/shop.slop")"}) {
         write_scenes(invalid);
         ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
     }
-    std::filesystem::remove(dir / "assets");
+    std::ofstream(dir / "assets/ui/icon.png");
+    std::ofstream(dir / "assets/ui/icon.jpg");
+    ExpectFailure<std::runtime_error>([&] { game.IndexAssets(); });
+    std::filesystem::remove_all(dir / "assets");
     std::ofstream(project) << R"({"version":1,"type":"project","name":"Game",)"
                               R"("data":{"module":"../components","assets":"assets"}})";
     ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(project); });
@@ -714,6 +759,7 @@ int main() {
     AnimationFile(dir / "animation.slop");
     std::filesystem::remove(dir / "animation.slop");
     ParticleFile(dir / "firework.slop");
+    YamlScene(dir / "scene.slop");
     SceneFile(dir / "scene.slop");
     ExpectFailure<std::runtime_error>([&] { (void)LoadProject(dir / "scene.slop"); });
     ParticleLinks(dir);

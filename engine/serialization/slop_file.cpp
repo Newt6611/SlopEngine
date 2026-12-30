@@ -7,7 +7,9 @@
 #include <unordered_set>
 #include <utility>
 
+#include <charconv>
 #include <simdjson.h>
+#include <yaml-cpp/yaml.h>
 
 #include <cmath>
 #include <fstream>
@@ -16,7 +18,46 @@
 
 namespace slop {
 namespace {
-using Builder = simdjson::builder::string_builder;
+YAML::Node Mapping(const YAML::Node& node) {
+    if (!node.IsMap())
+        throw std::runtime_error("Expected a YAML mapping");
+    std::unordered_set<std::string> keys;
+    for (const auto& entry : node) {
+        if (!entry.first.IsScalar())
+            throw std::runtime_error("Expected a scalar YAML key");
+        if (!keys.insert(entry.first.Scalar()).second)
+            throw std::runtime_error("Duplicate YAML key: " + entry.first.Scalar());
+    }
+    return node;
+}
+
+YAML::Node Sequence(const YAML::Node& node) {
+    if (!node.IsSequence())
+        throw std::runtime_error("Expected a YAML sequence");
+    return node;
+}
+
+std::string String(const YAML::Node& node) {
+    if (!node.IsScalar() || !simdjson::validate_utf8(node.Scalar()))
+        throw std::runtime_error("Expected a YAML string");
+    return node.Scalar();
+}
+
+YAML::Node Document(const char* type) {
+    YAML::Node root;
+    root["version"] = 1;
+    root["type"] = type;
+    return root;
+}
+
+// The shortest round-trip representation keeps authored vectors readable.
+template <typename T> std::string Number(T value) {
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    if (result.ec != std::errc{} || !std::isfinite(value))
+        throw std::runtime_error("Expected a finite number");
+    return {buffer, result.ptr};
+}
 
 std::filesystem::path ReadRelativePath(std::string_view value, const std::string& key) {
     std::filesystem::path path{value};
@@ -26,49 +67,27 @@ std::filesystem::path ReadRelativePath(std::string_view value, const std::string
     return path;
 }
 
-void ReadProjectScenes(simdjson::ondemand::object& data, ProjectDefinition& project) {
-    auto scenes = data["scenes"];
-    if (scenes.error() != simdjson::NO_SUCH_FIELD) {
-        for (auto item : scenes.get_object().value()) {
-            std::string name(item.unescaped_key().value());
-            if (name.empty() || name.contains('\0'))
-                throw std::runtime_error("Expected a nonempty scene name");
-            auto path = ReadRelativePath(item.value().get_string().value(), name);
-            if (path.extension() != ".slop")
-                throw std::runtime_error("Expected a .slop scene for " + name);
-            if (!project.Scenes.emplace(name, path).second)
-                throw std::runtime_error("Duplicate scene name: " + name);
-        }
-    }
-    auto startup = data["startup_scene"];
-    if (startup.error() != simdjson::NO_SUCH_FIELD) {
-        project.StartupScene = startup.get_string().value();
-        if (!project.Scenes.contains(*project.StartupScene))
-            throw std::runtime_error("Unknown startup scene: " + *project.StartupScene);
-    }
-}
-
-void ReadWindow(simdjson::ondemand::object& data, WindowConfig& config) {
+void ReadWindow(const YAML::Node& data, WindowConfig& config) {
     auto field = data["window"];
-    if (field.error() == simdjson::NO_SUCH_FIELD)
+    if (!field)
         return;
 
-    auto window = field.get_object().value();
-    if (auto title = window["title"]; title.error() != simdjson::NO_SUCH_FIELD)
-        config.Title = title.get_string().value();
+    auto window = Mapping(field);
+    if (auto title = window["title"])
+        config.Title = String(title);
     auto dimension = [&](const char* key, int fallback) {
         auto field = window[key];
-        if (field.error() == simdjson::NO_SUCH_FIELD)
+        if (!field)
             return fallback;
-        auto size = field.get_int64().value();
+        auto size = field.as<std::int64_t>();
         if (size <= 0 || !std::in_range<int>(size))
             throw std::runtime_error(std::string("Invalid window ") + key);
         return static_cast<int>(size);
     };
     config.Width = dimension("width", config.Width);
     config.Height = dimension("height", config.Height);
-    if (auto resize = window["resizable"]; resize.error() != simdjson::NO_SUCH_FIELD)
-        config.Resizable = resize.get_bool().value();
+    if (auto resize = window["resizable"])
+        config.Resizable = resize.as<bool>();
 }
 
 void Validate(const ParticleDefinition2D& p) {
@@ -89,27 +108,25 @@ void Validate(const ParticleDefinition2D& p) {
             throw std::runtime_error("Expected finite particle gravity and colors");
 }
 
-template <class Vec> Vec ReadVector(simdjson::ondemand::array array) {
+template <class Vec> Vec ReadVector(const YAML::Node& array) {
     Vec result{};
     int i = 0;
     for (auto value : array) {
         if (i == result.length())
             throw std::runtime_error("Too many vector components");
-        result[i++] = value.get_float().value();
+        result[i++] = value.as<float>();
     }
     if (i != result.length())
         throw std::runtime_error("Missing vector components");
     return result;
 }
 
-void WriteVector(Builder& out, const auto& vector) {
-    out.start_array();
-    for (int i = 0; i < vector.length(); ++i) {
-        if (i)
-            out.append_comma();
-        out.append(vector[i]);
-    }
-    out.end_array();
+YAML::Node Vector(const auto& vector) {
+    YAML::Node result(YAML::NodeType::Sequence);
+    result.SetStyle(YAML::EmitterStyle::Flow);
+    for (int i = 0; i < vector.length(); ++i)
+        result.push_back(Number(vector[i]));
+    return result;
 }
 
 // These strings are the on-disk format, independent of the underlying enum values.
@@ -166,34 +183,35 @@ template <class T> void CheckValue(const T& value) {
     }
 }
 
-template <class T> AnimationTrack<T> ReadTrack(simdjson::ondemand::object& track) {
-    std::string path(track["path"].get_string().value());
+template <class T> AnimationTrack<T> ReadTrack(const YAML::Node& track) {
+    auto path = String(track["path"]);
     std::vector<Keyframe<T>> keys;
-    for (auto entry : track["keys"].get_array()) {
-        auto key = entry.get_object().value();
-        const double time = key["time"].get_double().value();
+    for (auto entry : Sequence(track["keys"])) {
+        auto key = Mapping(entry);
+        const double time = key["time"].as<double>();
         T value;
         if constexpr (std::is_same_v<T, float>)
-            value = key["value"].get_float().value();
+            value = key["value"].as<float>();
         else if constexpr (std::is_same_v<T, glm::quat>) {
-            const auto q = ReadVector<glm::vec4>(key["value"].get_array().value());
+            const auto q = ReadVector<glm::vec4>(Sequence(key["value"]));
             value = glm::quat(q.w, q.x, q.y, q.z);
         } else
-            value = ReadVector<T>(key["value"].get_array().value());
+            value = ReadVector<T>(Sequence(key["value"]));
         CheckValue(value);
-        const auto mode = ReadEnum(modes, key["interpolation"].get_string().value());
-        const auto curve = ReadEnum(curves, key["easing"].get_string().value());
+        const auto mode = key["interpolation"] ? ReadEnum(modes, String(key["interpolation"]))
+                                               : Interpolation::LINEAR;
+        const auto curve = key["easing"] ? ReadEnum(curves, String(key["easing"])) : Easing::LINEAR;
         keys.push_back({time, value, mode, curve});
     }
     return AnimationTrack<T>(std::move(path), std::move(keys));
 }
 
-AnimationClip ReadAnimation(simdjson::ondemand::object& root) {
+AnimationClip ReadAnimation(const YAML::Node& root) {
     std::vector<AnimationClip::Track> tracks;
-    auto data = root["data"].get_object().value();
-    for (auto entry : data["tracks"].get_array()) {
-        auto track = entry.get_object().value();
-        const auto type = track["type"].get_string().value();
+    auto data = Mapping(root["data"]);
+    for (auto entry : Sequence(data["tracks"])) {
+        auto track = Mapping(entry);
+        const auto type = String(track["type"]);
         if (type == TrackType<float>())
             tracks.emplace_back(ReadTrack<float>(track));
         else if (type == TrackType<glm::vec2>())
@@ -205,90 +223,85 @@ AnimationClip ReadAnimation(simdjson::ondemand::object& root) {
         else if (type == TrackType<glm::quat>())
             tracks.emplace_back(ReadTrack<glm::quat>(track));
         else
-            throw std::runtime_error("Unknown animation track type: " + std::string(type));
+            throw std::runtime_error("Unknown animation track type: " + type);
     }
     return AnimationClip(std::move(tracks));
 }
 
-template <class T> void WriteTrack(Builder& out, const AnimationTrack<T>& track) {
+template <class T> YAML::Node WriteTrack(const AnimationTrack<T>& track) {
     if (!simdjson::validate_utf8(track.GetPath()))
         throw std::runtime_error("Expected a UTF-8 animation track path");
-    out.append_raw("\n    {");
-    out.append_key_value("type", TrackType<T>());
-    out.append_comma();
-    out.append_key_value("path", track.GetPath());
-    out.append_raw(R"(,"keys":[)");
-    bool first = true;
+    YAML::Node result;
+    result["type"] = std::string(TrackType<T>());
+    result["path"] = track.GetPath();
+    YAML::Node keys(YAML::NodeType::Sequence);
     for (const auto& key : track.GetKeys()) {
-        if (!first)
-            out.append_comma();
-        first = false;
-        out.append_raw("\n      {");
-        out.append_key_value("time", key.Time);
-        out.append_raw(R"(,"value":)");
+        YAML::Node entry;
+        entry["time"] = Number(key.Time);
         const auto& v = key.Value;
-        CheckValue(v);
         if constexpr (std::is_same_v<T, float>)
-            out.append(v);
+            entry["value"] = Number(v);
         else if constexpr (std::is_same_v<T, glm::quat>)
-            WriteVector(out, glm::vec4{v.x, v.y, v.z, v.w});
+            entry["value"] = Vector(glm::vec4{v.x, v.y, v.z, v.w});
         else
-            WriteVector(out, v);
-        out.append_comma();
-        out.append_key_value("interpolation", EnumName(modes, key.Mode));
-        out.append_comma();
-        out.append_key_value("easing", EnumName(curves, key.Curve));
-        out.end_object();
+            entry["value"] = Vector(v);
+        if (key.Mode != Interpolation::LINEAR)
+            entry["interpolation"] = std::string(EnumName(modes, key.Mode));
+        if (key.Curve != Easing::LINEAR)
+            entry["easing"] = std::string(EnumName(curves, key.Curve));
+        keys.push_back(entry);
     }
-    out.append_raw("\n    ]}");
+    result["keys"] = keys;
+    return result;
 }
 
-ParticleDefinition2D ReadParticle(simdjson::ondemand::object& root) {
+ParticleDefinition2D ReadParticle(const YAML::Node& root) {
     ParticleDefinition2D p;
-    p.Name = root["name"].get_string().value();
-    auto data = root["data"].get_object().value();
-    auto emission = data["emission"].get_object().value();
-    p.Count = emission["count"].get_int32().value();
-    p.Duration = emission["duration"].get_float().value();
-    p.Loop = emission["loop"].get_bool().value();
-    auto shape = data["shape"].get_object().value();
-    if (shape["type"].get_string().value() != "circle")
+    p.Name = String(root["name"]);
+    auto data = Mapping(root["data"]);
+    auto emission = Mapping(data["emission"]);
+    p.Count = emission["count"].as<int>();
+    p.Duration = emission["duration"].as<float>();
+    p.Loop = emission["loop"].as<bool>();
+    auto shape = Mapping(data["shape"]);
+    if (String(shape["type"]) != "circle")
         throw std::runtime_error("Unsupported particle shape");
-    p.Angle = shape["angle"].get_float().value();
-    auto velocity = data["velocity"].get_object().value();
-    p.MinVelocity = velocity["min"].get_float().value();
-    p.MaxVelocity = velocity["max"].get_float().value();
-    p.Gravity = ReadVector<glm::vec2>(data["gravity"].get_array().value());
-    p.Drag = data["drag"].get_float().value();
-    auto size = data["size"].get_object().value();
-    p.StartSize = size["start"].get_float().value();
-    p.EndSize = size["end"].get_float().value();
-    auto color = data["color"].get_object().value();
-    p.StartColor = ReadVector<glm::vec4>(color["start"].get_array().value());
-    p.EndColor = ReadVector<glm::vec4>(color["end"].get_array().value());
+    p.Angle = shape["angle"].as<float>();
+    auto velocity = Mapping(data["velocity"]);
+    p.MinVelocity = velocity["min"].as<float>();
+    p.MaxVelocity = velocity["max"].as<float>();
+    p.Gravity = ReadVector<glm::vec2>(Sequence(data["gravity"]));
+    p.Drag = data["drag"].as<float>();
+    auto size = Mapping(data["size"]);
+    p.StartSize = size["start"].as<float>();
+    p.EndSize = size["end"].as<float>();
+    auto color = Mapping(data["color"]);
+    p.StartColor = ReadVector<glm::vec4>(Sequence(color["start"]));
+    p.EndColor = ReadVector<glm::vec4>(Sequence(color["end"]));
     Validate(p);
     return p;
 }
 
-SceneFields ReadFields(const SceneComponent& type, simdjson::ondemand::object object) {
+SceneFields ReadFields(const SceneComponent& type, const YAML::Node& object) {
     SceneFields fields;
     for (auto item : object) {
-        const auto& field = type.Field(item.unescaped_key().value());
+        const auto& field = type.Field(item.first.Scalar());
         auto value = std::visit(
             [&]<typename T>(T) -> SceneValue {
                 if constexpr (std::is_same_v<T, float>)
-                    return item.value().get_float().value();
+                    return item.second.as<float>();
                 else if constexpr (std::is_same_v<T, int>) {
-                    auto number = item.value().get_int64().value();
+                    auto number = item.second.as<std::int64_t>();
                     if (!std::in_range<int>(number))
-                        throw std::runtime_error("Integer out of range: " + type.Name + "." + field.Name);
+                        throw std::runtime_error("Integer out of range: " + type.Name + "." +
+                                                 field.Name);
                     return static_cast<int>(number);
                 } else if constexpr (std::is_same_v<T, bool>)
-                    return item.value().get_bool().value();
+                    return item.second.as<bool>();
                 else if constexpr (std::is_same_v<T, std::string>)
-                    return std::string(item.value().get_string().value());
+                    return String(item.second);
                 else
-                    return ReadVector<T>(item.value().get_array().value());
+                    return ReadVector<T>(Sequence(item.second));
             },
             field.Type);
         if (!fields.emplace(field.Name, value).second)
@@ -373,85 +386,96 @@ void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
     }
 }
 
-PrefabOverrides ReadPrefab(simdjson::ondemand::object& root, const SceneRegistry& registry) {
-    PrefabOverrides changes{std::string(root["name"].get_string().value()), {}};
-    auto read_components = [&](simdjson::ondemand::object object, ComponentOverrides& components) {
+PrefabOverrides ReadPrefab(const YAML::Node& root, const SceneRegistry& registry) {
+    PrefabOverrides changes{String(root["name"]), {}};
+    auto read_components = [&](const YAML::Node& object, ComponentOverrides& components) {
         for (auto item : object) {
-            const auto& component = FindSceneComponent(item.unescaped_key().value(), registry);
+            const auto& component = FindSceneComponent(item.first.Scalar(), registry);
             auto [it, inserted] = components.try_emplace(component.Name);
             if (!inserted)
                 throw std::runtime_error("Duplicate component: " + component.Name);
-            if (!item.value().is_null().value())
-                it->second = ReadFields(component, item.value().get_object().value());
+            if (!item.second.IsNull())
+                it->second = ReadFields(component, Mapping(item.second));
         }
     };
-    read_components(root["components"].get_object().value(), changes.Components);
+    if (auto components = root["components"])
+        read_components(Mapping(components), changes.Components);
     auto children = root["children"];
-    if (children.error() != simdjson::NO_SUCH_FIELD) {
-        for (auto child : children.get_object()) {
-            auto [it, inserted] =
-                changes.Children.try_emplace(std::string(child.unescaped_key().value()));
+    if (children) {
+        for (auto child : Mapping(children)) {
+            auto [it, inserted] = changes.Children.try_emplace(std::string(child.first.Scalar()));
             if (!inserted)
                 throw std::runtime_error("Duplicate prefab child: " + it->first);
-            read_components(child.value().get_object().value(), it->second);
+            read_components(Mapping(child.second), it->second);
         }
     }
     return changes;
 }
 
-SceneDefinition ReadScene(simdjson::ondemand::object& root,
-                          const std::filesystem::path& directory, const SceneRegistry& types) {
+SceneDefinition ReadScene(const YAML::Node& root, const std::filesystem::path& directory,
+                          const SceneRegistry& types) {
     SceneDefinition scene;
-    scene.Name = root["name"].get_string().value();
-    for (auto item : root["data"]["entities"].get_array()) {
+    scene.Name = String(root["name"]);
+    const auto data = Mapping(root["data"]);
+    for (auto item : Sequence(data["entities"])) {
         SceneNode node;
-        auto object = item.get_object().value();
-        node.Id = object["id"].get_string().value();
-        node.Name = object["name"].get_string().value();
+        auto object = Mapping(item);
+        node.Id = String(object["id"]);
+        node.Name = object["name"] ? String(object["name"]) : node.Id;
         auto visible = object["visible"];
-        if (visible.error() != simdjson::NO_SUCH_FIELD)
-            node.Visible = visible.get_bool().value();
+        if (visible)
+            node.Visible = visible.as<bool>();
         auto prefab = object["prefab"];
-        if (prefab.error() != simdjson::NO_SUCH_FIELD) {
-            auto data = prefab.get_object().value();
-            node.Prefab = ReadPrefab(data, types);
+        if (prefab) {
+            if (prefab.IsScalar())
+                node.Prefab = PrefabOverrides{String(prefab), {}};
+            else
+                node.Prefab = ReadPrefab(Mapping(prefab), types);
         }
         auto parent = object["parent"];
-        if (parent.error() != simdjson::NO_SUCH_FIELD)
-            node.Parent = parent.get_string().value();
-        for (auto component : object["components"].get_object()) {
-            const auto key = component.unescaped_key().value();
+        if (parent)
+            node.Parent = String(parent);
+        if (!object["components"]) {
+            scene.Entities.push_back(std::move(node));
+            continue;
+        }
+        for (auto component : Mapping(object["components"])) {
+            const auto key = component.first.Scalar();
             if (key == "Sprite2D") {
                 if (node.Sprite)
                     throw std::runtime_error("Duplicate Sprite2D");
-                auto data = component.value().get_object().value();
+                auto data = Mapping(component.second);
                 auto& sprite = node.Sprite.emplace();
-                sprite.TexturePath = data["texture"].get_string().value();
-                sprite.Size = ReadVector<glm::vec2>(data["size"].get_array().value());
-                sprite.Color = ReadVector<glm::vec4>(data["color"].get_array().value());
+                if (data["texture"])
+                    sprite.TexturePath = String(data["texture"]);
+                if (data["size"])
+                    sprite.Size = ReadVector<glm::vec2>(Sequence(data["size"]));
+                if (data["color"])
+                    sprite.Color = ReadVector<glm::vec4>(Sequence(data["color"]));
                 continue;
             }
             if (key == "Camera2D") {
                 if (node.Camera)
                     throw std::runtime_error("Duplicate Camera2D");
-                auto data = component.value().get_object().value();
-                node.Camera.emplace().Size =
-                    ReadVector<glm::vec2>(data["size"].get_array().value());
+                auto data = Mapping(component.second);
+                auto& camera = node.Camera.emplace();
+                if (data["size"])
+                    camera.Size = ReadVector<glm::vec2>(Sequence(data["size"]));
                 continue;
             }
             if (key == "ParticleEmitter2D") {
                 if (node.Emitter)
                     throw std::runtime_error("Duplicate ParticleEmitter2D");
-                auto emitter = component.value().get_object().value();
+                auto emitter = Mapping(component.second);
                 auto asset = emitter["asset"];
-                if (asset.error() == simdjson::NO_SUCH_FIELD) {
+                if (!asset) {
                     node.Emitter = ParticleEmitter2D{ReadParticle(emitter)};
                 } else {
-                    std::filesystem::path relative{asset.get_string().value()};
+                    std::filesystem::path relative{String(asset)};
                     if (relative.empty() || relative.is_absolute() ||
                         relative.extension() != ".slop")
                         throw std::runtime_error("Expected a scene-relative particle .slop path");
-                    if (emitter["data"].error() != simdjson::NO_SUCH_FIELD)
+                    if (emitter["data"])
                         throw std::runtime_error("Cannot mix linked and inline particle settings");
                     node.Emitter.emplace().AssetPath = (directory / relative).lexically_normal();
                 }
@@ -459,16 +483,20 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
             }
             if (key != "Transform") {
                 const auto& type = FindSceneComponent(key, types);
-                auto fields = ReadFields(type, component.value().get_object().value());
+                auto fields = ReadFields(type, Mapping(component.second));
                 if (!node.Components.emplace(type.Name, std::move(fields)).second)
                     throw std::runtime_error("Duplicate component: " + type.Name);
                 continue;
             }
-            auto transform = component.value().get_object().value();
-            node.Local.Position = ReadVector<glm::vec3>(transform["position"].get_array().value());
-            auto q = ReadVector<glm::vec4>(transform["rotation"].get_array().value());
-            node.Local.Rotation = glm::quat{q.w, q.x, q.y, q.z};
-            node.Local.Scale = ReadVector<glm::vec3>(transform["scale"].get_array().value());
+            auto transform = Mapping(component.second);
+            if (auto position = transform["position"])
+                node.Local.Position = ReadVector<glm::vec3>(Sequence(position));
+            if (auto rotation = transform["rotation"]) {
+                const auto q = ReadVector<glm::vec4>(Sequence(rotation));
+                node.Local.Rotation = glm::quat{q.w, q.x, q.y, q.z};
+            }
+            if (auto scale = transform["scale"])
+                node.Local.Scale = ReadVector<glm::vec3>(Sequence(scale));
         }
         scene.Entities.push_back(std::move(node));
     }
@@ -476,67 +504,54 @@ SceneDefinition ReadScene(simdjson::ondemand::object& root,
     return scene;
 }
 
-void WriteParticleFields(Builder& out, const ParticleDefinition2D& p) {
-    out.escape_and_append_with_quotes(p.Name);
-    out.append_raw(",\n  \"data\": {\n    \"emission\": {");
-    out.append_key_value("count", p.Count);
-    out.append_comma();
-    out.append_key_value("duration", p.Duration);
-    out.append_comma();
-    out.append_key_value("loop", p.Loop);
-    out.append_raw("},\n    \"shape\": {\"type\":\"circle\",");
-    out.append_key_value("angle", p.Angle);
-    out.append_raw("},\n    \"velocity\": {");
-    out.append_key_value("min", p.MinVelocity);
-    out.append_comma();
-    out.append_key_value("max", p.MaxVelocity);
-    out.append_raw("},\n    \"gravity\": ");
-    WriteVector(out, p.Gravity);
-    out.append_raw(",\n    ");
-    out.append_key_value("drag", p.Drag);
-    out.append_raw(",\n    \"size\": {");
-    out.append_key_value("start", p.StartSize);
-    out.append_comma();
-    out.append_key_value("end", p.EndSize);
-    out.append_raw("},\n    \"color\": {\"start\":");
-    WriteVector(out, p.StartColor);
-    out.append_raw(",\"end\":");
-    WriteVector(out, p.EndColor);
-    out.append_raw("}\n  }");
+void WriteParticleFields(YAML::Node root, const ParticleDefinition2D& p) {
+    root["name"] = p.Name;
+    auto data = root["data"];
+    data["emission"]["count"] = p.Count;
+    data["emission"]["duration"] = Number(p.Duration);
+    data["emission"]["loop"] = p.Loop;
+    data["shape"]["type"] = "circle";
+    data["shape"]["angle"] = Number(p.Angle);
+    data["velocity"]["min"] = Number(p.MinVelocity);
+    data["velocity"]["max"] = Number(p.MaxVelocity);
+    data["gravity"] = Vector(p.Gravity);
+    data["drag"] = Number(p.Drag);
+    data["size"]["start"] = Number(p.StartSize);
+    data["size"]["end"] = Number(p.EndSize);
+    data["color"]["start"] = Vector(p.StartColor);
+    data["color"]["end"] = Vector(p.EndColor);
 }
 
-void WriteFields(Builder& out, const SceneFields& fields) {
-    out.append_raw(":{");
-    bool firstField = true;
+YAML::Node WriteFields(const SceneFields& fields) {
+    YAML::Node result(YAML::NodeType::Map);
     for (const auto& [key, value] : fields) {
-        if (!firstField)
-            out.append_comma();
-        firstField = false;
-        out.escape_and_append_with_quotes(key);
-        out.append_raw(":");
         std::visit(
-            [&]<typename T>(T v) {
-                if constexpr (std::is_arithmetic_v<T>)
-                    out.append(v);
-                else if constexpr (std::is_same_v<T, std::string>)
-                    out.escape_and_append_with_quotes(v);
+            [&]<typename T>(const T& v) {
+                if constexpr (std::is_same_v<T, float>)
+                    result[key] = Number(v);
+                else if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::string>)
+                    result[key] = v;
                 else
-                    WriteVector(out, v);
+                    result[key] = Vector(v);
             },
             value);
     }
-    out.append_raw("}");
+    return result;
 }
 
-void WriteFile(const std::filesystem::path& path, Builder& out) {
+void WriteFile(const std::filesystem::path& path, const YAML::Node& root) {
+    YAML::Emitter out;
+    out << root;
+    if (!out.good())
+        throw std::runtime_error(out.GetLastError());
     // Only replace the previous asset after the complete document reaches disk.
-    const auto json = out.view().value();
+
     auto temporary = path;
     temporary += ".tmp";
     std::ofstream file(temporary, std::ios::binary | std::ios::noreplace);
     if (!file)
         throw std::runtime_error("Cannot create " + temporary.string());
-    file << json;
+    file << out.c_str() << '\n';
     file.close();
     std::error_code error;
     if (file)
@@ -548,55 +563,53 @@ void WriteFile(const std::filesystem::path& path, Builder& out) {
     }
 }
 
-std::filesystem::path ReadPreviewSprite(simdjson::ondemand::object& root,
-                                        const std::filesystem::path& path) {
+std::filesystem::path ReadPreviewSprite(const YAML::Node& root, const std::filesystem::path& path) {
     auto editor = root["editor"];
-    if (editor.error() == simdjson::NO_SUCH_FIELD)
+    if (!editor)
         return {};
     auto sprite = editor["preview_sprite"];
-    if (sprite.error() == simdjson::NO_SUCH_FIELD)
+    if (!sprite)
         return {};
-    const std::filesystem::path relative{sprite.get_string().value()};
+    const std::filesystem::path relative{String(sprite)};
     if (relative.empty() || relative.has_root_path())
         throw std::runtime_error("Expected a clip-relative preview sprite path");
     return (std::filesystem::absolute(path).parent_path() / relative).lexically_normal();
 }
 
 SlopFile ReadFile(const std::filesystem::path& path,
-                  std::filesystem::path* preview_sprite = nullptr, const SceneRegistry* types = nullptr) {
+                  std::filesystem::path* preview_sprite = nullptr,
+                  const SceneRegistry* types = nullptr) {
     if (preview_sprite)
         preview_sprite->clear();
     try {
-        auto input = simdjson::padded_string::load(path.native()).value();
-        simdjson::ondemand::parser parser;
-        auto doc = parser.iterate(input).value();
-        if (auto error = doc.validate())
-            throw simdjson::simdjson_error(error);
-        auto root = doc.get_object().value();
-        if (root["version"].get_uint64().value() != 1)
+        std::ifstream input(path, std::ios::binary);
+        if (!input)
+            throw std::runtime_error("Cannot open .slop file");
+        const auto documents = YAML::LoadAll(input);
+        if (documents.size() != 1)
+            throw std::runtime_error("Expected one YAML document per .slop file");
+        const auto root = Mapping(documents.front());
+
+        if (root["version"].as<std::uint64_t>() != 1)
             throw std::runtime_error("Unsupported .slop version");
-        const auto type = root["type"].get_string().value();
+        const auto type = String(root["type"]);
         if (type == "prefab") {
             return ReadPrefab(root, types ? *types : ComponentRegistry());
         }
         if (type == "project") {
             ProjectDefinition project;
-            project.Name = root["name"].get_string().value();
-            auto data = root["data"].get_object().value();
+            project.Name = String(root["name"]);
+            auto data = Mapping(root["data"]);
             const auto root_dir = std::filesystem::absolute(path).parent_path();
-            project.Module = root_dir / ReadRelativePath(data["module"].get_string().value(), "module");
-            project.Assets = root_dir / ReadRelativePath(data["assets"].get_string().value(), "assets");
-            if (auto dir = data["animations"]; dir.error() != simdjson::NO_SUCH_FIELD)
-                project.AnimationDirectory = ReadRelativePath(dir.get_string().value(), "animations");
-            if (auto dir = data["particles"]; dir.error() != simdjson::NO_SUCH_FIELD)
-                project.ParticleDirectory = ReadRelativePath(dir.get_string().value(), "particles");
-            if (auto dirs = data["textures"]; dirs.error() != simdjson::NO_SUCH_FIELD) {
-                for (auto dir : dirs.get_array().value())
-                    project.TextureDirectories.push_back(ReadRelativePath(dir.get_string().value(), "textures"));
-            }
-            if (auto dir = data["audio"]; dir.error() != simdjson::NO_SUCH_FIELD)
-                project.AudioDirectory = ReadRelativePath(dir.get_string().value(), "audio");
-            ReadProjectScenes(data, project);
+            project.Module = root_dir / ReadRelativePath(String(data["module"]), "module");
+            project.Assets = root_dir / ReadRelativePath(String(data["assets"]), "assets");
+            if (auto startup = data["startup_scene"])
+                project.StartupScene = ReadRelativePath(String(startup), "startup_scene").generic_string();
+            for (auto key : {"scene_root", "scenes", "animations", "particles", "textures", "audio"})
+                if (data[key])
+                    throw std::runtime_error(std::string("Remove obsolete project field '") + key +
+                                             "'. Assets are discovered under the asset root.");
+            project.IndexAssets();
             project.Window.Title = project.Name;
             ReadWindow(data, project.Window);
             return project;
@@ -609,8 +622,9 @@ SlopFile ReadFile(const std::filesystem::path& path,
         if (type == "particle2d")
             return ReadParticle(root);
         if (type == "scene")
-            return ReadScene(root, std::filesystem::absolute(path).parent_path(), types ? *types : ComponentRegistry());
-        throw std::runtime_error("Unsupported .slop type: " + std::string(type));
+            return ReadScene(root, std::filesystem::absolute(path).parent_path(),
+                             types ? *types : ComponentRegistry());
+        throw std::runtime_error("Unsupported .slop type: " + type);
     } catch (const std::exception& error) {
         throw std::runtime_error(path.string() + ": " + error.what());
     }
@@ -631,7 +645,8 @@ void ReloadParticleAsset(ParticleEmitter2D& emitter) {
     }
 }
 
-SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* preview_sprite, const SceneRegistry* types) {
+SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* preview_sprite,
+                      const SceneRegistry* types) {
     auto file = ReadFile(path, preview_sprite, types);
     if (auto* scene = std::get_if<SceneDefinition>(&file)) {
         for (auto& node : scene->Entities)
@@ -641,13 +656,62 @@ SlopFile LoadSlopFile(const std::filesystem::path& path, std::filesystem::path* 
     return file;
 }
 
+void ProjectDefinition::IndexAssets() {
+    namespace fs = std::filesystem;
+    if (!fs::is_directory(Assets))
+        throw std::runtime_error("Missing asset directory: " + Assets.string());
+    Scenes.clear();
+    Animations.clear();
+    Particles.clear();
+    Textures.clear();
+    Sounds.clear();
+    for (const auto& entry : fs::recursive_directory_iterator(Assets)) {
+        if (!entry.is_regular_file())
+            continue;
+        const auto path = entry.path().lexically_relative(Assets);
+        const auto ext = path.extension();
+        AssetPaths* index = nullptr;
+        if (ext == ".slop") {
+            // Scene components can only be decoded after the game registers its types.
+            std::ifstream input(entry.path(), std::ios::binary);
+            if (!input)
+                throw std::runtime_error("Cannot open " + path.string());
+            try {
+                const auto header = YAML::Load(input);
+                const auto type = String(header["type"]);
+                if (type == "scene")
+                    index = &Scenes;
+                else if (type == "animation_clip")
+                    index = &Animations;
+                else if (type == "particle2d")
+                    index = &Particles;
+                else if (type != "prefab" && type != "project")
+                    throw std::runtime_error("Unknown asset type: " + type);
+            } catch (const std::exception& error) {
+                throw std::runtime_error(path.string() + ": " + error.what());
+            }
+        } else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+            index = &Textures;
+        } else if (ext == ".wav") {
+            index = &Sounds;
+        }
+        if (!index)
+            continue;
+        const auto key = fs::path(path).replace_extension().generic_string();
+        auto [it, inserted] = index->emplace(key, path);
+        if (!inserted)
+            throw std::runtime_error("Ambiguous asset path '" + key + "': " +
+                                     it->second.string() + " and " + path.string());
+    }
+    if (StartupScene && !Scenes.contains(*StartupScene))
+        throw std::runtime_error("Unknown startup scene: " + *StartupScene);
+}
+
 ProjectDefinition LoadProject(const std::filesystem::path& path) {
     auto file = ReadFile(path);
     auto* project = std::get_if<ProjectDefinition>(&file);
     if (!project)
         throw std::runtime_error("Expected a project file: " + path.string());
-    if (!std::filesystem::is_directory(project->Assets))
-        throw std::runtime_error("Missing asset directory: " + project->Assets.string());
     return std::move(*project);
 }
 
@@ -668,8 +732,7 @@ AnimationClip LoadAnimationClip(const std::filesystem::path& path) {
 
 void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& clip,
                        const std::filesystem::path& preview_sprite) {
-    Builder out;
-    out.append_raw(R"({"version":1,"type":"animation_clip",)");
+    auto root = Document("animation_clip");
     if (!preview_sprite.empty()) {
         const auto directory = std::filesystem::absolute(path).lexically_normal().parent_path();
         const auto relative = std::filesystem::absolute(preview_sprite)
@@ -677,110 +740,80 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
                                   .lexically_relative(directory);
         if (relative.empty() || !simdjson::validate_utf8(relative.generic_string()))
             throw std::runtime_error("Cannot save a relative preview sprite path");
-        out.append_raw(R"("editor":{)");
-        out.append_key_value("preview_sprite", relative.generic_string());
-        out.append_raw("},");
+        root["editor"]["preview_sprite"] = relative.generic_string();
     }
-    out.append_raw(R"("data":{"tracks":[)");
-    bool first = true;
-    for (const auto& track : clip.Tracks) {
-        if (!first)
-            out.append_comma();
-        first = false;
-        std::visit([&](const auto& value) { WriteTrack(out, value); }, track);
-    }
-    out.append_raw("\n  ]}}\n");
-    WriteFile(path, out);
+    YAML::Node tracks(YAML::NodeType::Sequence);
+    for (const auto& track : clip.Tracks)
+        tracks.push_back(std::visit([](const auto& value) { return WriteTrack(value); }, track));
+    root["data"]["tracks"] = tracks;
+    WriteFile(path, root);
 }
 
-static void WritePrefab(Builder& out, const PrefabOverrides& changes) {
-    out.append_key_value("name", changes.Name);
-    auto write_components = [&](const ComponentOverrides& components) {
-        out.append_raw(":{");
-        bool first = true;
-        for (const auto& [name, fields] : components) {
-            if (!first)
-                out.append_comma();
-            first = false;
-            out.escape_and_append_with_quotes(name);
-            if (fields)
-                WriteFields(out, *fields);
-            else
-                out.append_raw(":null");
-        }
-        out.append_raw("}");
+static void WritePrefab(YAML::Node root, const PrefabOverrides& changes) {
+    root["name"] = changes.Name;
+    auto write_components = [](const ComponentOverrides& components) {
+        YAML::Node result(YAML::NodeType::Map);
+        for (const auto& [name, fields] : components)
+            result[name] = fields ? WriteFields(*fields) : YAML::Node(YAML::NodeType::Null);
+        return result;
     };
-    out.append_raw(R"(,"components")");
-    write_components(changes.Components);
-    if (!changes.Children.empty()) {
-        out.append_raw(R"(,"children":{)");
-        bool first = true;
-        for (const auto& [key, components] : changes.Children) {
-            if (!first)
-                out.append_comma();
-            first = false;
-            out.escape_and_append_with_quotes(key);
-            write_components(components);
-        }
-        out.append_raw("}");
-    }
+    if (!changes.Components.empty())
+        root["components"] = write_components(changes.Components);
+    for (const auto& [child, components] : changes.Children)
+        root["children"][child] = write_components(components);
 }
 
 void SavePrefabOverrides(const std::filesystem::path& path, const PrefabOverrides& changes) {
-    Builder out;
-    out.append_raw(R"({"version":1,"type":"prefab",)");
-    WritePrefab(out, changes);
-    out.append_raw("}\n");
-    WriteFile(path, out);
+    auto root = Document("prefab");
+    WritePrefab(root, changes);
+    WriteFile(path, root);
 }
 
-void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene, const SceneRegistry& types) {
+void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene,
+               const SceneRegistry& types) {
     Validate(scene, types);
-    Builder out;
-    out.append_raw(R"({"version":1,"type":"scene",)");
-    out.append_key_value("name", scene.Name);
-    out.append_raw(R"(,"data":{"entities":[)");
-    bool first = true;
+    auto root = Document("scene");
+    root["name"] = scene.Name;
+    YAML::Node entities(YAML::NodeType::Sequence);
     for (const auto& node : scene.Entities) {
-        if (!first)
-            out.append_comma();
-        first = false;
-        out.append_raw("\n  {");
-        out.append_key_value("id", node.Id);
-        out.append_comma();
-        out.append_key_value("name", node.Name);
+        YAML::Node entity;
+        entity["id"] = node.Id;
+        if (node.Name != node.Id)
+            entity["name"] = node.Name;
         if (!node.Visible)
-            out.append_raw(R"(,"visible":false)");
-        if (!node.Parent.empty()) {
-            out.append_comma();
-            out.append_key_value("parent", node.Parent);
-        }
+            entity["visible"] = false;
+        if (!node.Parent.empty())
+            entity["parent"] = node.Parent;
         if (node.Prefab) {
-            out.append_raw(R"(,"prefab":{)");
-            WritePrefab(out, *node.Prefab);
-            out.append_raw("}");
+            if (node.Prefab->Components.empty() && node.Prefab->Children.empty())
+                entity["prefab"] = node.Prefab->Name;
+            else
+                WritePrefab(entity["prefab"], *node.Prefab);
         }
+        YAML::Node components(YAML::NodeType::Map);
         const auto& t = node.Local;
-        out.append_raw(R"(,"components":{"Transform":{"position":)");
-        WriteVector(out, t.Position);
-        out.append_raw(R"(,"rotation":)");
-        WriteVector(out, glm::vec4{t.Rotation.x, t.Rotation.y, t.Rotation.z, t.Rotation.w});
-        out.append_raw(R"(,"scale":)");
-        WriteVector(out, t.Scale);
-        out.append_raw("}");
+        if (t.Position != glm::vec3(0))
+            components["Transform"]["position"] = Vector(t.Position);
+        if (t.Rotation != glm::quat(1, 0, 0, 0))
+            components["Transform"]["rotation"] =
+                Vector(glm::vec4{t.Rotation.x, t.Rotation.y, t.Rotation.z, t.Rotation.w});
+        if (t.Scale != glm::vec3(1))
+            components["Transform"]["scale"] = Vector(t.Scale);
         if (node.Sprite) {
-            out.append_raw(R"(,"Sprite2D":{)");
-            out.append_key_value("texture", node.Sprite->TexturePath);
-            out.append_raw(R"(,"size":)");
-            WriteVector(out, node.Sprite->Size);
-            out.append_raw(R"(,"color":)");
-            WriteVector(out, node.Sprite->Color);
-            out.append_raw("}");
+            YAML::Node sprite(YAML::NodeType::Map);
+            if (!node.Sprite->TexturePath.empty())
+                sprite["texture"] = node.Sprite->TexturePath;
+            if (node.Sprite->Size != Sprite2D{}.Size)
+                sprite["size"] = Vector(node.Sprite->Size);
+            if (node.Sprite->Color != Sprite2D{}.Color)
+                sprite["color"] = Vector(node.Sprite->Color);
+            components["Sprite2D"] = sprite;
         }
         if (node.Camera) {
-            out.append_raw(R"(,"Camera2D":{"size":)");
-            WriteVector(out, node.Camera->Size);
-            out.append_raw("}");
+            YAML::Node camera(YAML::NodeType::Map);
+            if (node.Camera->Size != Camera2D{}.Size)
+                camera["size"] = Vector(node.Camera->Size);
+            components["Camera2D"] = camera;
         }
         if (node.Emitter && !node.Emitter->AssetPath.empty()) {
             const auto dest = std::filesystem::absolute(path).lexically_normal();
@@ -789,31 +822,24 @@ void SaveScene(const std::filesystem::path& path, const SceneDefinition& scene, 
             if (relative.empty() || asset.extension() != ".slop" || asset == dest ||
                 !simdjson::validate_utf8(relative.generic_string()))
                 throw std::runtime_error("Invalid particle asset path");
-            out.append_raw(R"(,"ParticleEmitter2D":{)");
-            out.append_key_value("asset", relative.generic_string());
-            out.append_raw("}");
+            components["ParticleEmitter2D"]["asset"] = relative.generic_string();
         } else if (node.Emitter) {
-            out.append_raw(R"(,"ParticleEmitter2D":{"name":)");
-            WriteParticleFields(out, node.Emitter->Particle);
-            out.append_raw("}");
+            WriteParticleFields(components["ParticleEmitter2D"], node.Emitter->Particle);
         }
-        for (const auto& [name, fields] : node.Components) {
-            out.append_comma();
-            out.escape_and_append_with_quotes(name);
-            WriteFields(out, fields);
-        }
-        out.append_raw("}}");
+        for (const auto& [name, fields] : node.Components)
+            components[name] = WriteFields(fields);
+        if (components.size())
+            entity["components"] = components;
+        entities.push_back(entity);
     }
-    out.append_raw("\n]}}\n");
-    WriteFile(path, out);
+    root["data"]["entities"] = entities;
+    WriteFile(path, root);
 }
 
 void SaveParticle2D(const std::filesystem::path& path, const ParticleDefinition2D& p) {
     Validate(p);
-    Builder out;
-    out.append_raw("{\n  \"version\": 1,\n  \"type\": \"particle2d\",\n  \"name\": ");
-    WriteParticleFields(out, p);
-    out.append_raw("\n}\n");
-    WriteFile(path, out);
+    auto root = Document("particle2d");
+    WriteParticleFields(root, p);
+    WriteFile(path, root);
 }
 } // namespace slop
