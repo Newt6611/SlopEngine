@@ -88,13 +88,14 @@ public:
         sampler_entries_.resize(std::max(sampler_entries_.size(), std::size_t{2} * sampler_count_));
         samplers_dirty_ = true;
     }
-    void BindVertexBuffer(const VertexBuffer& buffer) override {
-        pass_.SetVertexBuffer(0, GetDawnBuffer(device_, buffer), 0, buffer.GetSize());
+    void BindVertexBuffer(const Buffer& buffer) override {
+        pass_.SetVertexBuffer(0, GetDawnBuffer(device_, buffer, BufferUsageFlags::VERTEX), 0,
+                              buffer.GetSize());
         vertex_bytes_ = buffer.GetSize();
     }
-    void BindIndexBuffer(const IndexBuffer& buffer) override {
-        pass_.SetIndexBuffer(GetDawnBuffer(device_, buffer), wgpu::IndexFormat::Uint16, 0,
-                             buffer.GetSize());
+    void BindIndexBuffer(const Buffer& buffer) override {
+        pass_.SetIndexBuffer(GetDawnBuffer(device_, buffer, BufferUsageFlags::INDEX),
+                             wgpu::IndexFormat::Uint16, 0, buffer.GetSize());
         index_count_ = buffer.GetSize() / sizeof(std::uint16_t);
     }
     void BindFragmentSamplers(std::uint32_t first,

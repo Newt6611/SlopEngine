@@ -14,7 +14,6 @@
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
-#include "engine/rhi/dawn/dawn_texture.h"
 #include "engine/rhi/device.h"
 #include "engine/serialization/animation_serializer.h"
 #include "engine/serialization/particle_serializer.h"
@@ -30,10 +29,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 
 namespace {
 
@@ -248,45 +249,110 @@ bool CheckParticleReload(slop::Device& device) {
     return cached.Count == 17 && &cached == &assets.LoadParticle("particles/dust.slop");
 }
 
-bool CheckPixels(const slop::Texture& texture, std::span<const std::byte> expected) {
-    const auto& dawn = dynamic_cast<const slop::DawnTexture&>(texture);
-    const auto& device = dawn.GetDevice();
-    const auto row = texture.GetWidth() * 4;
-    const auto pitch = (row + 255) / 256 * 256;
-    if (expected.size() != row * texture.GetHeight())
+bool CheckReadback(slop::Device& device, slop::Buffer& buffer,
+                   std::span<const std::byte> expected) {
+    using slop::MapState;
+    if (buffer.GetMapState() != MapState::UNMAPPED)
+        return false;
+    buffer.MapAsync();
+    if (buffer.GetMapState() != MapState::PENDING)
         return false;
 
-    wgpu::BufferDescriptor desc{};
-    desc.size = pitch * texture.GetHeight();
-    desc.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
-    auto buffer = device.CreateBuffer(&desc);
-    wgpu::TexelCopyTextureInfo source{};
-    source.texture = dawn.GetNativeTexture();
-    wgpu::TexelCopyBufferInfo dest{};
-    dest.buffer = buffer;
-    dest.layout.bytesPerRow = pitch;
-    wgpu::Extent3D extent{texture.GetWidth(), texture.GetHeight(), 1};
-    auto encoder = device.CreateCommandEncoder();
-    encoder.CopyTextureToBuffer(&source, &dest, &extent);
-    auto commands = encoder.Finish();
-    device.GetQueue().Submit(1, &commands);
-
-    bool mapped = false;
-    auto request =
-        buffer.MapAsync(wgpu::MapMode::Read, 0, desc.size, wgpu::CallbackMode::WaitAnyOnly,
-                        [&](wgpu::MapAsyncStatus status, wgpu::StringView) {
-                            mapped = status == wgpu::MapAsyncStatus::Success;
-                        });
-    if (device.GetAdapter().GetInstance().WaitAny(request, UINT64_MAX) !=
-            wgpu::WaitStatus::Success ||
-        !mapped)
+    // Only the test waits here. Apps process events once per frame.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (buffer.GetMapState() == MapState::PENDING) {
+        if (std::chrono::steady_clock::now() >= deadline)
+            return false;
+        device.ProcessEvents();
+        std::this_thread::yield();
+    }
+    if (buffer.GetMapState() != MapState::MAPPED)
         return false;
-    const auto* bytes = static_cast<const std::byte*>(buffer.GetConstMappedRange());
-    bool matches = bytes != nullptr;
-    for (std::uint32_t y = 0; matches && y < texture.GetHeight(); ++y)
-        matches = std::memcmp(bytes + y * pitch, expected.data() + y * row, row) == 0;
+    const auto bytes = buffer.GetMappedRange();
+    const bool matches = bytes.size() == expected.size() &&
+                         std::memcmp(bytes.data(), expected.data(), expected.size()) == 0;
     buffer.Unmap();
-    return matches;
+    return matches && buffer.GetMapState() == MapState::UNMAPPED;
+}
+
+bool CheckReadbackLifetime(slop::Device& device) {
+    namespace flags = slop::BufferUsageFlags;
+    constexpr slop::BufferDesc desc{6, flags::COPY_DST | flags::MAP_READ};
+    {
+        auto abandoned = device.CreateBuffer(desc);
+        abandoned->MapAsync();
+    }
+    auto readback = device.CreateBuffer(desc);
+    auto upload = device.CreateBuffer({desc.Size, flags::COPY_SRC | flags::MAP_WRITE});
+    for (std::uint16_t value : {1, 2}) {
+        const std::array<std::uint16_t, 3> indices{0, value, 3};
+        const auto bytes = std::as_bytes(std::span(indices));
+        auto mapped = upload->Map();
+        std::memcpy(mapped.data(), bytes.data(), bytes.size());
+        upload->Unmap();
+        auto commands = device.CreateCommandBuffer();
+        {
+            auto pass = commands->BeginCopyPass();
+            pass->CopyBufferToBuffer(*upload, *readback, desc.Size);
+        }
+        commands->Submit();
+        if (!CheckReadback(device, *readback, bytes))
+            return false;
+    }
+    return true;
+}
+
+bool CheckPixels(slop::Device& owner, const slop::Texture& texture,
+                 std::span<const std::byte> expected,
+                 std::optional<glm::uvec2> pixel = std::nullopt) {
+    const auto size = static_cast<std::uint32_t>(expected.size());
+    auto readback = owner.CreateBuffer(
+        {.Size = size,
+         .Usage = slop::BufferUsageFlags::MAP_READ | slop::BufferUsageFlags::COPY_DST});
+    if (readback->GetSize() != size)
+        return false;
+    auto commands = owner.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginCopyPass();
+        if (pixel)
+            pass->CopyTextureToBuffer(texture, pixel->x, pixel->y, *readback);
+        else
+            pass->CopyTextureToBuffer(texture, 0, 0, *readback,
+                                      {texture.GetWidth(), texture.GetHeight()});
+    }
+    commands->Submit();
+
+    return CheckReadback(owner, *readback, expected);
+}
+
+bool CheckBufferCopies(slop::Device& device) {
+    namespace flags = slop::BufferUsageFlags;
+    constexpr std::array<std::uint32_t, 2> pixels{0xff0000ffu, 0xff00ff00u};
+    auto upload = device.CreateBuffer({sizeof(std::uint32_t), flags::MAP_WRITE | flags::COPY_SRC});
+    constexpr auto usage = flags::COPY_DST | flags::COPY_SRC | flags::VERTEX;
+    auto combined = device.CreateBuffer({sizeof(pixels), usage});
+    if (combined->GetUsage() != usage)
+        return false;
+    auto texture = device.CreateTexture(
+        {2, 1, slop::TextureFormat::RGBA8_UNORM, slop::TextureUsageFlags::SAMPLED});
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginCopyPass();
+        // Remapping before submission must preserve the first recorded copy.
+        std::uint32_t offset = 0;
+        for (const auto pixel : pixels) {
+            auto bytes = upload->Map();
+            if (bytes.size() != sizeof(pixel))
+                return false;
+            std::memcpy(bytes.data(), &pixel, sizeof(pixel));
+            upload->Unmap();
+            pass->CopyBufferToBuffer(*upload, *combined, sizeof(pixel), 0, offset);
+            offset += sizeof(pixel);
+        }
+        pass->CopyBufferToTexture(*combined, *texture);
+    }
+    commands->Submit();
+    return CheckPixels(device, *texture, std::as_bytes(std::span(pixels)));
 }
 
 bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
@@ -326,13 +392,16 @@ bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
     std::array<std::uint8_t, 4> expected[6];
     for (auto& pixel : expected)
         pixel = {255, 64, 0, 255};
-    return CheckPixels(*output, std::as_bytes(std::span(expected)));
+    // Raw half-float encodings of the clear color (2, 0.25, 0, 1).
+    constexpr std::array<std::uint16_t, 4> hdr{0x4000, 0x3400, 0, 0x3c00};
+    return CheckPixels(device, *output, std::as_bytes(std::span(expected))) &&
+           CheckPixels(device, *source, std::as_bytes(std::span(hdr)), glm::uvec2{0, 0});
 }
 
 bool CheckUintTarget(slop::Device& device) {
     using namespace slop;
     constexpr auto format = TextureFormat::R32_UINT;
-    auto target = device.CreateTexture({3, 1, format, TextureUsageFlags::COLOR_TARGET});
+    auto target = device.CreateTexture({3, 2, format, TextureUsageFlags::COLOR_TARGET});
     constexpr std::string_view source = R"(
         @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
             let xy = array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
@@ -340,7 +409,7 @@ bool CheckUintTarget(slop::Device& device) {
         }
         @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) u32 {
             if (p.x < 1.0) { discard; }
-            return 0xfffffffdu + u32(p.x);
+            return select(0xfffffffdu + u32(p.x), 40u + u32(p.x), p.y > 1.0);
         }
     )";
     const std::span code(reinterpret_cast<const std::uint8_t*>(source.data()), source.size());
@@ -356,8 +425,10 @@ bool CheckUintTarget(slop::Device& device) {
     }
     commands->Submit();
     // The discarded pixel keeps the clear value. The other two would round together in float32.
-    constexpr std::array<std::uint32_t, 3> expected{0, 0xfffffffeu, 0xffffffffu};
-    return CheckPixels(*target, std::as_bytes(std::span(expected)));
+    constexpr std::array<std::uint32_t, 6> expected{0, 0xfffffffeu, 0xffffffffu, 0, 41, 42};
+    return CheckPixels(device, *target, std::as_bytes(std::span(expected))) &&
+           CheckPixels(device, *target, std::as_bytes(std::span(expected).last(1)),
+                       glm::uvec2{2, 1});
 }
 
 bool CheckDepth(slop::Device& device) {
@@ -402,7 +473,7 @@ bool CheckDepth(slop::Device& device) {
             draw(*commands, *pass, 0.75f);
         }
         commands->Submit();
-        if (CheckPixels(*color, std::as_bytes(std::span(expected))))
+        if (CheckPixels(device, *color, std::as_bytes(std::span(expected))))
             return true;
         log::Error("Depth mismatch for compare op {}, clear {}, test {}, write {}",
                    static_cast<int>(state.CompareOp), clear, state.EnableTest, state.EnableWrite);
@@ -440,7 +511,7 @@ bool CheckDepth(slop::Device& device) {
         draw(*commands, *pass, 0.75f);
     }
     commands->Submit();
-    return CheckPixels(*color, std::as_bytes(std::span(green)));
+    return CheckPixels(device, *color, std::as_bytes(std::span(green)));
 }
 
 bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
@@ -516,11 +587,11 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
     const auto stats = render(false);
     constexpr std::uint8_t solid[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255};
     if (stats.IndexedDrawCalls != 1 || stats.Triangles != 2 ||
-        !CheckPixels(*target, std::as_bytes(std::span(solid))))
+        !CheckPixels(device, *target, std::as_bytes(std::span(solid))))
         return false;
     render(true);
     constexpr std::uint8_t mapped[] = {204, 128, 0, 255, 0, 128, 0, 255, 204, 128, 0, 255};
-    return CheckPixels(*target, std::as_bytes(std::span(mapped)));
+    return CheckPixels(device, *target, std::as_bytes(std::span(mapped)));
 }
 
 bool CheckLighting(slop::Device& device, slop::AssetManager& assets) {
@@ -566,7 +637,7 @@ bool CheckLighting(slop::Device& device, slop::AssetManager& assets) {
             });
         }
         commands->Submit();
-        return CheckPixels(*target, std::as_bytes(std::span(expected)));
+        return CheckPixels(device, *target, std::as_bytes(std::span(expected)));
     };
 
     // Ambient is 0.2. Each light adds to one channel, with inverse-square falloff.
@@ -622,7 +693,7 @@ bool CheckLighting(slop::Device& device, slop::AssetManager& assets) {
         }
         commands->Submit();
         const std::uint8_t expected[] = {red, 153, 204, 255};
-        return CheckPixels(*target, std::as_bytes(std::span(expected)));
+        return CheckPixels(device, *target, std::as_bytes(std::span(expected)));
     };
     // Behind the receiver, covering only the center tap, then covering all nine taps.
     return check_shadow(3.f, -0.5f, 204) && check_shadow(0.5f, 0.5f, 187) &&
@@ -648,7 +719,8 @@ int main() try {
                        !CheckSceneLoad(*device)))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
+        if (!CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
+            !CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;
         if (assets.LoadShader("rectangle", slop::ShaderStage::FRAGMENT, {.UniformBuffers = 1})
@@ -672,8 +744,12 @@ int main() try {
         // A six-byte index copy needs padding both between uploads and at the end.
         constexpr std::uint16_t indices[] = {0, 1, 2};
         constexpr float positions[] = {0.f, 1.f, -1.f, -1.f, 1.f, -1.f};
-        auto index = device->CreateIndexBuffer(sizeof(indices));
-        auto vertex = device->CreateVertexBuffer(sizeof(positions));
+        auto index = device->CreateBuffer(
+            {.Size = sizeof(indices),
+             .Usage = slop::BufferUsageFlags::INDEX | slop::BufferUsageFlags::COPY_DST});
+        auto vertex = device->CreateBuffer(
+            {.Size = sizeof(positions),
+             .Usage = slop::BufferUsageFlags::VERTEX | slop::BufferUsageFlags::COPY_DST});
         if (index->GetSize() != sizeof(indices) || vertex->GetSize() != sizeof(positions))
             return 1;
         // Both textures start at nonzero offsets in one mixed batch.
@@ -693,7 +769,7 @@ int main() try {
         upload.Add(std::as_bytes(std::span(positions)), *vertex);
         upload.Add(std::as_bytes(std::span(indices)), *index);
         upload.Submit(*device);
-        if (!CheckPixels(*narrow, small) || !CheckPixels(*aligned, large))
+        if (!CheckPixels(*device, *narrow, small) || !CheckPixels(*device, *aligned, large))
             return 1;
     }
 

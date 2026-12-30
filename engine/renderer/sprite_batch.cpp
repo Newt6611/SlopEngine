@@ -35,9 +35,15 @@ VertexLayout SpriteBatch::GetLayout() {
 void SpriteBatch::Init(RenderContext& context, std::optional<TextureFormat> format) {
     format_ = format;
     vertices_.reserve(max_vertices);
-    transfer_ = context.Device.CreateTransferBuffer(max_vertices * sizeof(SpriteVertex));
-    vertex_buffers_.push_back(context.Device.CreateVertexBuffer(transfer_->GetSize()));
-    index_buffer_ = context.Device.CreateIndexBuffer(max_indices * sizeof(std::uint16_t));
+    transfer_ = context.Device.CreateBuffer(
+        {.Size = max_vertices * sizeof(SpriteVertex),
+         .Usage = BufferUsageFlags::MAP_WRITE | BufferUsageFlags::COPY_SRC});
+    vertex_buffers_.push_back(context.Device.CreateBuffer(
+        {.Size = transfer_->GetSize(),
+         .Usage = BufferUsageFlags::VERTEX | BufferUsageFlags::COPY_DST}));
+    index_buffer_ = context.Device.CreateBuffer(
+        {.Size = max_indices * sizeof(std::uint16_t),
+         .Usage = BufferUsageFlags::INDEX | BufferUsageFlags::COPY_DST});
 
     // Every batch starts at vertex zero and shares the same index pattern.
     std::vector<std::uint16_t> indices;
@@ -65,7 +71,9 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
     while (!sprites.empty()) {
         // All copies precede the render pass, so each draw needs its own destination.
         if (batch == vertex_buffers_.size()) {
-            vertex_buffers_.push_back(context.Device.CreateVertexBuffer(transfer_->GetSize()));
+            vertex_buffers_.push_back(context.Device.CreateBuffer(
+                {.Size = transfer_->GetSize(),
+                 .Usage = BufferUsageFlags::VERTEX | BufferUsageFlags::COPY_DST}));
         }
         const auto count = std::min<std::size_t>(sprites.size(), max_sprites);
         vertices_.clear();
@@ -111,8 +119,8 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         auto mapped = transfer_->Map();
         std::memcpy(mapped.data(), bytes.data(), bytes.size());
         transfer_->Unmap();
-        pass->Upload(*transfer_, 0, *vertex_buffers_[batch], 0,
-                     static_cast<std::uint32_t>(bytes.size()), true);
+        pass->CopyBufferToBuffer(*transfer_, *vertex_buffers_[batch],
+                                 static_cast<std::uint32_t>(bytes.size()));
         sprites = sprites.subspan(count);
         ++batch;
     }

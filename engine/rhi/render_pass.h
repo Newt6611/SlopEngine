@@ -6,8 +6,7 @@
 namespace slop {
 
 class GraphicsPipeline;
-class VertexBuffer;
-class IndexBuffer;
+class Buffer;
 class Sampler;
 class Texture;
 
@@ -54,8 +53,8 @@ public:
 
     [[nodiscard]] virtual float GetAspectRatio() const = 0;
     virtual void BindGraphicsPipeline(const GraphicsPipeline& pipeline) = 0;
-    virtual void BindVertexBuffer(const VertexBuffer& buffer) = 0;
-    virtual void BindIndexBuffer(const IndexBuffer& buffer) = 0;
+    virtual void BindVertexBuffer(const Buffer& buffer) = 0;
+    virtual void BindIndexBuffer(const Buffer& buffer) = 0;
     virtual void BindFragmentSamplers(std::uint32_t first_slot,
                                       std::span<const TextureBinding> bindings) = 0;
     virtual void Draw(std::uint32_t vertex_count) = 0;

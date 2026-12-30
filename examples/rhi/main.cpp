@@ -67,6 +67,7 @@ void RunMesh(slop::Window& window, slop::Device& device, const slop::Swapchain& 
     const auto start = std::chrono::steady_clock::now();
     while (true) {
         window.PollEvents();
+        device.ProcessEvents();
         if (window.ShouldClose())
             return;
         auto commands = device.CreateCommandBuffer();
@@ -131,6 +132,7 @@ void RunSprites(slop::Window& window, slop::Device& device, const slop::Swapchai
     const auto start = std::chrono::steady_clock::now();
     while (true) {
         window.PollEvents();
+        device.ProcessEvents();
         if (window.ShouldClose())
             return;
         const float time =
@@ -199,15 +201,19 @@ int main(int argc, char** argv) try {
         {0, VertexFormat::FLOAT2, offsetof(Vertex, Position)},
         {1, VertexFormat::FLOAT2, offsetof(Vertex, UV)},
     };
-    std::unique_ptr<VertexBuffer> vertex_buffer;
-    std::unique_ptr<IndexBuffer> index_buffer;
+    std::unique_ptr<Buffer> vertex_buffer;
+    std::unique_ptr<Buffer> index_buffer;
     std::unique_ptr<Texture> texture;
     std::unique_ptr<Sampler> sampler;
     VertexLayout layout{};
     if (!triangle) {
         layout = {sizeof(Vertex), attributes};
-        vertex_buffer = device->CreateVertexBuffer(sizeof(vertices));
-        index_buffer = device->CreateIndexBuffer(sizeof(indices));
+        vertex_buffer =
+            device->CreateBuffer({.Size = sizeof(vertices),
+                                  .Usage = BufferUsageFlags::VERTEX | BufferUsageFlags::COPY_DST});
+        index_buffer =
+            device->CreateBuffer({.Size = sizeof(indices),
+                                  .Usage = BufferUsageFlags::INDEX | BufferUsageFlags::COPY_DST});
         texture =
             device->CreateTexture({2, 2, TextureFormat::RGBA8_SRGB, TextureUsageFlags::SAMPLED});
         sampler = device->CreateSampler({});
@@ -222,6 +228,7 @@ int main(int argc, char** argv) try {
     TextureSize previous{};
     while (true) {
         window.PollEvents();
+        device->ProcessEvents();
         if (window.ShouldClose())
             return 0;
         auto commands = device->CreateCommandBuffer();

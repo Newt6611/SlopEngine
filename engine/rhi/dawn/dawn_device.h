@@ -12,6 +12,7 @@ namespace slop {
 class DawnDevice final : public Device {
 public:
     DawnDevice();
+    void ProcessEvents() override;
 
     DawnDevice(const DawnDevice&) = delete;
     DawnDevice& operator=(const DawnDevice&) = delete;
@@ -21,9 +22,7 @@ public:
     [[nodiscard]] std::unique_ptr<Swapchain> CreateSwapchain(Window& window) override;
     [[nodiscard]] std::unique_ptr<Sampler> CreateSampler(SamplerDesc desc) override;
     [[nodiscard]] std::unique_ptr<Texture> CreateTexture(TextureDesc desc) override;
-    [[nodiscard]] std::unique_ptr<VertexBuffer> CreateVertexBuffer(std::uint32_t size) override;
-    [[nodiscard]] std::unique_ptr<IndexBuffer> CreateIndexBuffer(std::uint32_t size) override;
-    [[nodiscard]] std::unique_ptr<TransferBuffer> CreateTransferBuffer(std::uint32_t size) override;
+    [[nodiscard]] std::unique_ptr<Buffer> CreateBuffer(BufferDesc desc) override;
     [[nodiscard]] std::unique_ptr<Shader> CreateShader(ShaderStage stage, ShaderFormat format,
                                                        std::span<const std::uint8_t> code,
                                                        const char* entry_point,

@@ -7,6 +7,7 @@
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/renderer.h"
+#include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
 
 #include <algorithm>
@@ -60,6 +61,7 @@ int App::Run(const RunConfig& config) {
         if (window_.ShouldClose()) {
             return 0;
         }
+        renderer_.GetDevice().ProcessEvents();
         timer.Tick();
         active_ = &config;
         try {

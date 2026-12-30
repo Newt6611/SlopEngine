@@ -1,9 +1,7 @@
 #pragma once
 
 #include "engine/renderer/render_scene.h"
-#include "engine/rhi/index_buffer.h"
-#include "engine/rhi/transfer_buffer.h"
-#include "engine/rhi/vertex_buffer.h"
+#include "engine/rhi/buffer.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -55,10 +53,10 @@ private:
     std::optional<TextureFormat> format_;
     std::map<std::pair<const Shader*, BlendMode>, std::unique_ptr<GraphicsPipeline>> pipelines_;
     std::vector<SpriteVertex> vertices_;
-    std::vector<std::unique_ptr<VertexBuffer>> vertex_buffers_;
+    std::vector<std::unique_ptr<Buffer>> vertex_buffers_;
     std::vector<DrawRange> draws_;
-    std::unique_ptr<TransferBuffer> transfer_;
-    std::unique_ptr<IndexBuffer> index_buffer_;
+    std::unique_ptr<Buffer> transfer_;
+    std::unique_ptr<Buffer> index_buffer_;
 };
 
 } // namespace slop

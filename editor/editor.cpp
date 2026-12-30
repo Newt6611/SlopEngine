@@ -38,6 +38,7 @@ int slop::RunEditor(int argc, char** argv, GameModule config) {
                 close_requested |=
                     event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED;
             }
+            device->ProcessEvents();
             auto commands = device->CreateCommandBuffer();
             const auto size = commands->AcquireSwapchainTexture(*swapchain);
             ui.BeginFrame();

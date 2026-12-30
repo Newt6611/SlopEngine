@@ -1,14 +1,12 @@
 #pragma once
 
+#include "engine/rhi/buffer.h"
 #include "engine/rhi/command_buffer.h"
 #include "engine/rhi/graphics_pipeline.h"
-#include "engine/rhi/index_buffer.h"
 #include "engine/rhi/sampler.h"
 #include "engine/rhi/shader.h"
 #include "engine/rhi/swapchain.h"
 #include "engine/rhi/texture.h"
-#include "engine/rhi/transfer_buffer.h"
-#include "engine/rhi/vertex_buffer.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -25,15 +23,15 @@ class Device {
 public:
     virtual ~Device() = default;
 
+    // Dispatch completed GPU callbacks on the calling thread without waiting.
+    virtual void ProcessEvents() = 0;
+
     [[nodiscard]] virtual const char* GetDriverName() const = 0;
     [[nodiscard]] virtual bool SupportsShaderFormat(ShaderFormat format) const = 0;
     [[nodiscard]] virtual std::unique_ptr<Swapchain> CreateSwapchain(Window& window) = 0;
     [[nodiscard]] virtual std::unique_ptr<Sampler> CreateSampler(SamplerDesc desc) = 0;
     [[nodiscard]] virtual std::unique_ptr<Texture> CreateTexture(TextureDesc desc) = 0;
-    [[nodiscard]] virtual std::unique_ptr<VertexBuffer> CreateVertexBuffer(std::uint32_t size) = 0;
-    [[nodiscard]] virtual std::unique_ptr<IndexBuffer> CreateIndexBuffer(std::uint32_t size) = 0;
-    [[nodiscard]] virtual std::unique_ptr<TransferBuffer>
-    CreateTransferBuffer(std::uint32_t size) = 0;
+    [[nodiscard]] virtual std::unique_ptr<Buffer> CreateBuffer(BufferDesc desc) = 0;
     [[nodiscard]] virtual std::unique_ptr<Shader>
     CreateShader(ShaderStage stage, ShaderFormat format, std::span<const std::uint8_t> code,
                  const char* entry_point, ShaderResources resources = {}) = 0;

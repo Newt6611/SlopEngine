@@ -1651,6 +1651,28 @@ Keep the device alive until its resources are destroyed and the window
 alive until its swapchain is destroyed. Use resources from the same device
 when uploading, binding or drawing.
 
+## Asynchronous pixel readback
+
+Create a buffer with `BufferUsageFlags::COPY_DST | BufferUsageFlags::MAP_READ`.
+One `R32_UINT` pixel takes four bytes. Record the copy after the render pass
+ends and call `MapAsync()` after submission.
+
+```cpp
+{
+    auto copy = commands->BeginCopyPass();
+    copy->CopyTextureToBuffer(*texture, x, y, *readback);
+}
+commands->Submit();
+readback->MapAsync();
+```
+
+`App` and the editor call `device.ProcessEvents()` once per frame. In a custom
+loop, call it on the same thread before checking `readback->GetMapState()`.
+Leave a `PENDING` request alone and check again next frame. Once `MAPPED`,
+copy the bytes from `GetMappedRange()` before calling `Unmap()`. On `FAILED`,
+call `Unmap()` to reset the buffer without reading. Only submit a new copy
+into the buffer when it is `UNMAPPED`.
+
 ## Upload once, draw every frame
 
 1. `AssetManager::UploadPending()` calls `Model::QueueUpload()` for each

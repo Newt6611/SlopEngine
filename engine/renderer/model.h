@@ -3,9 +3,8 @@
 #include "engine/renderer/image.h"
 #include "engine/renderer/mesh.h"
 
-#include "engine/rhi/index_buffer.h"
+#include "engine/rhi/buffer.h"
 #include "engine/rhi/texture.h"
-#include "engine/rhi/vertex_buffer.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
@@ -73,8 +72,8 @@ public:
     }
 
 private:
-    std::unique_ptr<VertexBuffer> vertex_buffer_;
-    std::unique_ptr<IndexBuffer> index_buffer_;
+    std::unique_ptr<Buffer> vertex_buffer_;
+    std::unique_ptr<Buffer> index_buffer_;
     std::vector<std::unique_ptr<Texture>> textures_;
     std::vector<MaterialData> materials_;
     std::vector<Mesh> meshes_;

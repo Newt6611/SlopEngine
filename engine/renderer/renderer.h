@@ -17,6 +17,8 @@ public:
     Renderer(Device& device, const Swapchain& swapchain, AssetManager& assets,
              std::unique_ptr<RenderPipeline> pipeline);
 
+    [[nodiscard]] Device& GetDevice() const { return context_.Device; }
+
     // Snapshot of the last submitted Render call. Zero before rendering or when minimized.
     [[nodiscard]] RenderStats GetLastFrameStats() const { return last_frame_stats_; }
 

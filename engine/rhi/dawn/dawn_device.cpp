@@ -68,6 +68,8 @@ DawnDevice::DawnDevice() {
         log::Fatal("Failed to acquire Dawn queue");
 }
 
+void DawnDevice::ProcessEvents() { instance_.ProcessEvents(); }
+
 const char* DawnDevice::GetDriverName() const {
     switch (info_.backendType) {
     case wgpu::BackendType::Metal:

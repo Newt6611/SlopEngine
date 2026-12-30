@@ -8,16 +8,9 @@
 
 namespace slop {
 
-void UploadBatch::Add(std::span<const std::byte> data, const VertexBuffer& destination) {
+void UploadBatch::Add(std::span<const std::byte> data, const Buffer& destination) {
     if (data.size() != destination.GetSize()) {
-        log::Fatal("Vertex upload must fill the destination buffer");
-    }
-    Append(data, &destination);
-}
-
-void UploadBatch::Add(std::span<const std::byte> data, const IndexBuffer& destination) {
-    if (data.size() != destination.GetSize()) {
-        log::Fatal("Index upload must fill the destination buffer");
+        log::Fatal("Upload must fill the destination buffer");
     }
     Append(data, &destination);
 }
@@ -34,7 +27,7 @@ void UploadBatch::Append(std::span<const std::byte> data, Destination destinatio
     // A triangle's three uint16 indices occupy six bytes. Align the next copy to four.
     const auto offset = (std::uint64_t{size_} + 3) / 4 * 4;
     if (data.empty() || offset > UINT32_MAX || data.size() > UINT32_MAX - offset) {
-        log::Fatal("Empty upload or transfer buffer size limit exceeded");
+        log::Fatal("Empty upload or upload buffer size limit exceeded");
     }
     copies_.push_back({data, static_cast<std::uint32_t>(offset), destination});
     size_ = static_cast<std::uint32_t>(offset + data.size());
@@ -44,7 +37,8 @@ void UploadBatch::Record(Device& device, CopyPass& pass) {
     if (copies_.empty()) {
         return;
     }
-    auto transfer = device.CreateTransferBuffer(size_);
+    auto transfer = device.CreateBuffer(
+        {.Size = size_, .Usage = BufferUsageFlags::MAP_WRITE | BufferUsageFlags::COPY_SRC});
     auto mapped = transfer->Map();
     for (const auto& copy : copies_) {
         std::memcpy(mapped.data() + copy.Offset, copy.Data.data(), copy.Data.size());
@@ -52,9 +46,13 @@ void UploadBatch::Record(Device& device, CopyPass& pass) {
     transfer->Unmap();
 
     for (const auto& copy : copies_) {
-        std::visit(
-            [&](const auto* destination) { pass.Upload(*transfer, copy.Offset, *destination); },
-            copy.Destination);
+        if (std::holds_alternative<const Buffer*>(copy.Destination)) {
+            const auto& buffer = *std::get<const Buffer*>(copy.Destination);
+            pass.CopyBufferToBuffer(*transfer, buffer, buffer.GetSize(), copy.Offset);
+        } else {
+            const auto& texture = *std::get<const Texture*>(copy.Destination);
+            pass.CopyBufferToTexture(*transfer, texture, copy.Offset);
+        }
     }
     copies_.clear();
     size_ = 0;

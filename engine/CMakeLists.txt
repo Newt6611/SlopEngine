@@ -146,17 +146,15 @@ add_library(engine STATIC
     rhi/dawn/dawn_command_buffer.cpp
     rhi/dawn/dawn_graphics_pipeline.h
     rhi/dawn/dawn_graphics_pipeline.cpp
-    rhi/transfer_buffer.h
     rhi/swapchain.h
     rhi/sampler.h
     rhi/texture.h
     rhi/copy_pass.h
+    rhi/buffer.h
     rhi/command_buffer.h
     rhi/shader.h
     rhi/graphics_pipeline.h
     rhi/render_pass.h
-    rhi/vertex_buffer.h
-    rhi/index_buffer.h
 )
 
 target_compile_features(engine PUBLIC cxx_std_23)

@@ -92,10 +92,12 @@ Model::Model(Device& device, const ModelData& data)
             .Usage = TextureUsageFlags::SAMPLED,
         }));
     }
-    vertex_buffer_ = device.CreateVertexBuffer(
-        static_cast<std::uint32_t>(data.Vertices.size() * sizeof(Vertex)));
-    index_buffer_ = device.CreateIndexBuffer(
-        static_cast<std::uint32_t>(data.Indices.size() * sizeof(std::uint16_t)));
+    vertex_buffer_ = device.CreateBuffer(
+        {.Size = static_cast<std::uint32_t>(data.Vertices.size() * sizeof(Vertex)),
+         .Usage = BufferUsageFlags::VERTEX | BufferUsageFlags::COPY_DST});
+    index_buffer_ = device.CreateBuffer(
+        {.Size = static_cast<std::uint32_t>(data.Indices.size() * sizeof(std::uint16_t)),
+         .Usage = BufferUsageFlags::INDEX | BufferUsageFlags::COPY_DST});
 }
 
 void Model::QueueUpload(UploadBatch& batch, const ModelData& data) const {

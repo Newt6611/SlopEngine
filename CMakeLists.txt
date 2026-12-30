@@ -146,7 +146,6 @@ if(PROJECT_IS_TOP_LEVEL)
     if(SLOP_BUILD_TESTS)
         enable_testing()
         add_executable(slop_dawn_tests tests/dawn_tests.cpp)
-        target_link_libraries(slop_dawn_tests PRIVATE dawn::dawncpp_headers)
         slop_configure_game(slop_dawn_tests triangle.slang quad.slang sprite.slang
             fullscreen.slang blur.slang mesh.slang mesh_limits.h mesh_surface.h mesh_normals.slang mesh_no_shadows.slang
             shadow.slang)

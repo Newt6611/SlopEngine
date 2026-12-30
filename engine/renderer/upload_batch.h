@@ -8,23 +8,21 @@
 
 namespace slop {
 
+class Buffer;
 class CopyPass;
 class Device;
-class IndexBuffer;
 class Texture;
-class VertexBuffer;
 
 class UploadBatch final {
 public:
     // The source bytes and destinations must stay alive until Record() returns.
-    void Add(std::span<const std::byte> data, const VertexBuffer& destination);
-    void Add(std::span<const std::byte> data, const IndexBuffer& destination);
+    void Add(std::span<const std::byte> data, const Buffer& destination);
     void Add(std::span<const std::byte> data, const Texture& destination);
     void Record(Device& device, CopyPass& pass);
     void Submit(Device& device);
 
 private:
-    using Destination = std::variant<const VertexBuffer*, const IndexBuffer*, const Texture*>;
+    using Destination = std::variant<const Buffer*, const Texture*>;
     struct Copy {
         std::span<const std::byte> Data;
         std::uint32_t Offset;
