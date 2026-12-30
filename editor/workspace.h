@@ -18,6 +18,8 @@ public:
     void DropImage(const std::filesystem::path& path);
     void Open(const std::filesystem::path& path, bool startup = false);
     void FinishFrame() {
+        if (active_)
+            active_->AfterSubmit();
         if (closing_ && !closing_->Dirty)
             Close();
     }

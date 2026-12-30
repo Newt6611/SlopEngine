@@ -24,6 +24,10 @@ public:
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;
+    void AfterSubmit() override {
+        if (picking_)
+            picking_->AfterSubmit();
+    }
     void Hierarchy() override;
     void Inspector() override;
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
@@ -51,9 +55,14 @@ private:
     bool view2d_ = true, playing_ = false;
     float pixels_ = 40;
     glm::vec2 center_{};
-    flecs::entity dragging_;
+    flecs::entity dragging_, pick_guide_;
     flecs::entity_t pressed_button_ = 0;
-    glm::vec2 grab_{};
+    glm::vec2 grab_{}, pick_origin_{};
+    void CancelPick() {
+        if (picking_)
+            picking_->Cancel();
+        dragging_ = {};
+    }
     slop::SpritePass sprites_;
     std::optional<PickingPass> picking_;
     std::unique_ptr<slop::Texture> target_;

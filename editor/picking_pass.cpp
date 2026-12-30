@@ -2,8 +2,11 @@
 
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
+#include "engine/core/logger.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/rhi/device.h"
+
+#include <cstring>
 
 namespace editor {
 using namespace slop;
@@ -71,6 +74,38 @@ const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& comman
         }
     }
     return *target_;
+}
+
+void PickingPass::CopyPixel(Device& device, CommandBuffer& commands, glm::uvec2 pixel) {
+    readback_ =
+        device.CreateBuffer({.Size = sizeof(std::uint32_t),
+                             .Usage = BufferUsageFlags::MAP_READ | BufferUsageFlags::COPY_DST});
+    auto copy = commands.BeginCopyPass();
+    copy->CopyTextureToBuffer(*target_, pixel.x, pixel.y, *readback_);
+}
+
+void PickingPass::AfterSubmit() {
+    if (readback_ && readback_->GetMapState() == MapState::UNMAPPED)
+        readback_->MapAsync();
+}
+
+std::optional<flecs::entity> PickingPass::Poll(const flecs::world& world) {
+    if (!readback_)
+        return std::nullopt;
+    const auto state = readback_->GetMapState();
+    if (state == MapState::FAILED) {
+        log::Error("Failed to read the viewport picking ID");
+        Cancel();
+        return std::nullopt;
+    }
+    if (state != MapState::MAPPED)
+        return std::nullopt;
+
+    std::uint32_t id;
+    std::memcpy(&id, readback_->GetMappedRange().data(), sizeof(id));
+    readback_->Unmap();
+    readback_.reset();
+    return Resolve(world, id);
 }
 
 } // namespace editor

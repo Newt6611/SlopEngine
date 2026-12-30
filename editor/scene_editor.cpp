@@ -196,6 +196,7 @@ void SceneEditor::Tree(flecs::entity e, flecs::entity root) {
     ImGui::PushID(int(e.id()));
     bool open = ImGui::TreeNodeEx("node", flags, "%s", label.empty() ? "(unnamed)" : label.c_str());
     if (ImGui::IsItemClicked()) {
+        CancelPick();
         selected_ = root;
         part_ = index;
     }
@@ -244,6 +245,7 @@ void SceneEditor::Hierarchy() {
             Append({name_, {std::move(node)}});
             if (child)
                 SetParent(entities_.back(), selected_);
+            CancelPick();
             selected_ = entities_.back();
             part_ = 0;
             Dirty = true;
@@ -255,8 +257,10 @@ void SceneEditor::Hierarchy() {
     if (!prefab_error_.empty())
         ImGui::TextWrapped("%s", prefab_error_.c_str());
     ImGui::Separator();
-    if (ImGui::Selectable(name_.empty() ? "(untitled)" : name_.c_str(), !selected_))
+    if (ImGui::Selectable(name_.empty() ? "(untitled)" : name_.c_str(), !selected_)) {
+        CancelPick();
         selected_ = {};
+    }
     for (auto e : entities_)
         if (!e.parent())
             Tree(e);
@@ -518,7 +522,7 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
     ImGui::SameLine();
     if (ImGui::RadioButton("3D", !view2d_)) {
         view2d_ = playing_ = false;
-        dragging_ = {};
+        CancelPick();
     }
     ImGui::SameLine();
     if (view2d_)

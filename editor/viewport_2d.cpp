@@ -36,50 +36,6 @@ bool UsesPrefabLayers(const PrefabNodes* nodes) {
     return !root.has<Rectangle2D>() || (nodes->size() > 1 && !root.has<Control>());
 }
 
-bool Hit(flecs::entity e, Vec world, float pixels, const PrefabNodes* nodes) {
-    Vec delta = world - Position(e);
-    if (glm::length(delta) * pixels <= 9)
-        return true;
-    auto* sprite = e.try_get<Sprite2D>();
-    auto* line = e.try_get<Line2D>();
-    auto* circle = e.try_get<Circle2D>();
-    auto* rect = e.try_get<Rectangle2D>();
-    if (e.has<Slider>() && e.has<Control>())
-        return glm::all(glm::lessThanEqual(glm::abs(delta) * unit, e.get<Control>().Size * .5f));
-    if (!sprite && !nodes && !line && !circle && !rect)
-        return false;
-    glm::mat2 basis(e.get<Transform>().WorldMatrix);
-    if (std::abs(glm::determinant(basis)) < 1e-8f)
-        return false;
-    auto local = glm::inverse(basis) * delta;
-    if (UsesPrefabLayers(nodes))
-        return PrefabVisual::Hit(*nodes, local * flip * unit);
-    if (rect && rect->Size.x > 0 && rect->Size.y > 0) {
-        const Vec half = rect->Size * .5f;
-        const float radius = std::clamp(rect->CornerRadius, 0.f, std::min(half.x, half.y));
-        const Vec corner = glm::abs(local) - half + radius;
-        if (glm::length(glm::max(corner, Vec(0))) <= radius)
-            return true;
-    }
-    if (circle && circle->Radius > 0 && circle->Thickness >= 0) {
-        const auto radius = glm::length(local);
-        if (radius <= circle->Radius &&
-            (circle->Thickness == 0 || radius >= circle->Radius - circle->Thickness))
-            return true;
-    }
-    if (line && line->Thickness > 0 && line->From != line->To) {
-        const auto axis = glm::normalize(line->To - line->From);
-        const auto offset = local - line->From;
-        const auto along = glm::dot(offset, axis);
-        const auto normal = Vec{-axis.y, axis.x};
-        const float tolerance = 3.f * glm::length(glm::transpose(glm::inverse(basis)) * normal) / pixels;
-        if (along >= 0 && along <= glm::distance(line->From, line->To) &&
-            std::abs(glm::dot(offset, normal)) <= line->Thickness * .5f + tolerance)
-            return true;
-    }
-    return sprite && glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f));
-}
-
 void Grid(Canvas2D& canvas, Vec origin, float pixels) {
     Vec size = canvas.GetLogicalSize();
     float step = pixels;
@@ -102,7 +58,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         playing_ = !playing_;
         pressed_button_ = 0;
         playback_ = 0;
-        dragging_ = {};
+        CancelPick();
     }
     if (!playing_) {
         ImGui::SameLine();
@@ -198,21 +154,18 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         center = center_;
         Vec world = center + offset / pixels;
         if (pick) {
-            selected_ = {};
+            CancelPick();
+            pick_origin_ = world;
+        } else if (auto result = picking_ ? picking_->Poll(world_) : std::nullopt) {
+            selected_ = *result;
+            if (!selected_ && pick_guide_ && pick_guide_.is_alive())
+                selected_ = pick_guide_;
             part_ = 0;
-            for (auto i = entities_.rbegin(); i != entities_.rend(); ++i) {
-                auto it = instances_.find(i->id());
-                const auto* nodes = it == instances_.end() ? nullptr : &it->second.Nodes;
-                if (IsSceneVisible(*i) && Hit(*i, world, pixels, nodes)) {
-                    selected_ = *i;
-                    break;
-                }
-            }
             dragging_ = selected_;
             if (dragging_ && dragging_.has<Control>() && (dragging_.has<Rectangle2D>() || dragging_.has<Slider>()))
                 dragging_ = {};
             if (dragging_)
-                grab_ = world - Position(dragging_);
+                grab_ = pick_origin_ - Position(dragging_);
         }
         if (!ImGui::IsItemActive() || !ImGui::IsMouseDown(0))
             dragging_ = {};
@@ -265,16 +218,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         }
         return it->second;
     };
-    if (pick) {
-        if (!picking_)
-            picking_.emplace(context);
-        picking_->Begin();
-    }
-    for (auto e : entities_) {
-        if (!IsSceneVisible(e))
-            continue;
-        if (pick)
-            picking_->Track(e, canvas.GetScene().SpriteItems.size());
+    auto draw_entity = [&](flecs::entity e) {
         auto model = view * e.get<Transform>().WorldMatrix;
         if (e.has<Slider>() && e.has<Control>()) {
             auto rect = e.get<Control>();
@@ -282,7 +226,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             const auto first = canvas.GetScene().SpriteItems.size();
             UIRenderSystem::DrawSlider(canvas, rect, e.get<Slider>());
             canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
-            continue;
+            return;
         }
         if (auto it = instances_.find(e.id());
             it != instances_.end() && UsesPrefabLayers(&it->second.Nodes)) {
@@ -293,7 +237,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 instance.Visual.Draw(canvas, instance.Nodes, {}, float(playback_));
                 canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
             }
-            continue;
+            return;
         }
         Button preview;
         const auto* button = e.try_get<Button>();
@@ -358,7 +302,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         if (auto* emitter = e.try_get<ParticleEmitter2D>()) {
             const auto& p = emitter->Particle;
             if (!p.Loop && playback_ >= p.Duration)
-                continue;
+                return;
             const int count = std::min(remaining, p.Count);
             limited |= count < p.Count;
             remaining -= count;
@@ -370,12 +314,35 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             }
             canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
         }
+    };
+    if (pick) {
+        if (!picking_)
+            picking_.emplace(context);
+        picking_->Begin();
+        pick_guide_ = {};
+    }
+    for (auto e : entities_) {
+        if (!IsSceneVisible(e))
+            continue;
+        const auto first = canvas.GetScene().SpriteItems.size();
+        draw_entity(e);
+        if (pick) {
+            if (canvas.GetScene().SpriteItems.size() != first)
+                picking_->Track(e, first);
+            // ImGui draws origin handles even for entities without any geometry.
+            else if (glm::length(pick_origin_ - Position(e)) * pixels <= 9)
+                pick_guide_ = e;
+        }
     }
     context.Assets.UploadPending();
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
-    if (pick)
+    if (pick) {
         picking_->Render(context, commands, sprites_, canvas.GetScene(), canvas.GetCamera(), {w, h});
+        const Vec uv = (Vec{io.MousePos.x, io.MousePos.y} - start) / size;
+        const auto pixel = glm::clamp(uv * Vec(w, h), Vec(0), Vec(w - 1, h - 1));
+        picking_->CopyPixel(context.Device, commands, glm::uvec2(pixel));
+    }
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(Point(start), Point(start + size), true);
     draw->AddImage(ImGuiLayer::PreviewImage(*target_), Point(start), Point(start + size));

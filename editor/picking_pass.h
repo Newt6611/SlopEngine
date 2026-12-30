@@ -3,6 +3,7 @@
 #include "engine/renderer/sprite_pass.h"
 
 #include <flecs.h>
+#include <optional>
 #include <vector>
 
 namespace editor {
@@ -11,7 +12,15 @@ class PickingPass {
 public:
     explicit PickingPass(slop::RenderContext& context);
 
-    void Begin() { entries_.clear(); }
+    void Begin() {
+        Cancel();
+        entries_.clear();
+    }
+    void Cancel() { readback_.reset(); }
+    void CopyPixel(slop::Device& device, slop::CommandBuffer& commands, glm::uvec2 pixel);
+    void AfterSubmit();
+    // No result yet is distinct from a completed click on the background.
+    [[nodiscard]] std::optional<flecs::entity> Poll(const flecs::world& world);
     void Track(flecs::entity entity, std::size_t first_sprite);
     const slop::Texture& Render(slop::RenderContext& context, slop::CommandBuffer& commands,
                                 const slop::SpritePass& sprites, const slop::RenderScene& scene,
@@ -28,6 +37,7 @@ private:
     std::vector<Entry> entries_;
     std::unique_ptr<slop::GraphicsPipeline> pipeline_;
     std::unique_ptr<slop::Texture> target_;
+    std::unique_ptr<slop::Buffer> readback_;
 };
 
 } // namespace editor

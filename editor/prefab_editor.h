@@ -32,7 +32,6 @@ public:
     bool HasLoop = false;
     void Load(slop::RenderContext& context, const slop::PrefabNodes& nodes,
               const std::filesystem::path& assets);
-    static bool Hit(const slop::PrefabNodes& nodes, glm::vec2 point);
     void Draw(slop::Canvas2D& canvas, const slop::PrefabNodes& nodes, glm::vec2 origin,
               float time) const;
     bool Empty() const { return layers_.empty(); }

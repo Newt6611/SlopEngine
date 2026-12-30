@@ -241,22 +241,6 @@ float HalfHeight(const PrefabNode& node, const Sprite2D& sprite, flecs::entity r
 }
 } // namespace
 
-bool PrefabVisual::Hit(const PrefabNodes& nodes, glm::vec2 point) {
-    for (const auto& node : nodes) {
-        auto local = point - Offset(node, nodes.front().Entity);
-        if (auto* rect = node.Entity.try_get<Rectangle2D>();
-            rect && glm::all(glm::lessThanEqual(glm::abs(local), rect->Size * .5f)))
-            return true;
-        if (auto* sprite = node.Entity.try_get<Sprite2D>()) {
-            local.y -= HalfHeight(node, *sprite, nodes.front().Entity) - sprite->Size.y * .5f;
-            if (sprite->Color.a > 0 &&
-                glm::all(glm::lessThanEqual(glm::abs(local), sprite->Size * .5f)))
-                return true;
-        }
-    }
-    return false;
-}
-
 void PrefabVisual::Draw(Canvas2D& canvas, const PrefabNodes& nodes, glm::vec2 origin,
                         float time) const {
     for (const auto& node : nodes) {
