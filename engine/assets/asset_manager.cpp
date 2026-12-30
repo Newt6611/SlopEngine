@@ -37,6 +37,17 @@ AssetManager::AssetManager(Device& device, const ProjectDefinition& project, boo
 AssetManager::~AssetManager() = default;
 
 void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry& types) {
+    for (const auto& [key, path] : project.AudioCues) {
+        if (audio_cues_.contains(key))
+            continue;
+        auto file = LoadSlopFile(project.Assets / path);
+        auto* cue = std::get_if<AudioCue>(&file);
+        if (!cue)
+            throw std::runtime_error("Expected audio cue: " + path.string());
+        if (!project.Sounds.contains(cue->Clip))
+            throw std::runtime_error(path.string() + ": unknown audio clip: " + cue->Clip);
+        audio_cues_.emplace(key, std::move(*cue));
+    }
     for (const auto& [key, path] : project.Animations)
         (void)LoadAnimationClip(path);
     for (const auto& [key, path] : project.Particles)
@@ -48,6 +59,13 @@ void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry
     for (const auto& [key, path] : project.Scenes)
         if (!scenes_.contains(key))
             scenes_.emplace(key, LoadScene(path, types));
+}
+
+const AudioCue& AssetManager::GetAudioCue(const std::filesystem::path& path) const {
+    auto it = audio_cues_.find(path.lexically_normal().generic_string());
+    if (it == audio_cues_.end())
+        throw std::runtime_error("Audio cue was not preloaded: " + path.string());
+    return it->second;
 }
 
 const SceneDefinition& AssetManager::GetScene(const std::filesystem::path& path) const {

@@ -1,5 +1,6 @@
 #include "engine/audio/audio_system.h"
 #include "engine/app/project.h"
+#include "engine/assets/audio_cue.h"
 #include "engine/components/audio_source.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <list>
 #include <map>
+#include <random>
 #include <utility>
 
 namespace slop {
@@ -54,6 +56,7 @@ struct AudioSystem::Impl {
     std::map<std::filesystem::path, AudioClip> Clips;
     std::map<std::string, const AudioClip*, std::less<>> ProjectClips;
     OneShotLimits Limits;
+    std::minstd_rand PitchRandom{std::random_device{}()};
     std::list<Voice> Voices;
 
     std::map<flecs::entity_t, ma_sound> Sources;
@@ -251,6 +254,17 @@ void AudioSystem::Update(float delta_seconds) {
     impl_->DuckGain = std::max(.4f, impl_->DuckGain - 10.f * duck_time);
     impl_->DuckGain = std::min(1.f, impl_->DuckGain + 1.6f * (delta_seconds - duck_time));
     ma_sound_group_set_volume(impl_->Group(AudioBus::MUSIC), impl_->MusicVolume * impl_->DuckGain);
+}
+
+bool AudioSystem::PlayOneShot(const AudioCue& cue) {
+    const auto* clip = GetClip(cue.Clip);
+    if (!clip || !(cue.MinPitch > 0.f && cue.MinPitch <= cue.MaxPitch))
+        return false;
+    float pitch = cue.MinPitch;
+    if (cue.MinPitch < cue.MaxPitch)
+        pitch = std::uniform_real_distribution<float>(cue.MinPitch, cue.MaxPitch)(impl_->PitchRandom);
+    return PlayOneShot(*clip, {.Bus = cue.Bus, .Volume = cue.Volume, .Pitch = pitch,
+                               .Priority = cue.Priority});
 }
 
 bool AudioSystem::PlayOneShot(const AudioClip& clip, OneShotOptions options) {

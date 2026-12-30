@@ -14,6 +14,7 @@ struct world;
 namespace slop {
 
 struct AudioClip;
+struct AudioCue;
 struct ProjectDefinition;
 
 // Set on the world before importing AudioModule. Persistent AudioSources are independent.
@@ -47,6 +48,7 @@ public:
     // The system owns the clips. A missing device or failed load returns nullptr.
     [[nodiscard]] const AudioClip* LoadClip(const std::filesystem::path& path);
     // Returns false when no eligible voice can be replaced or playback fails.
+    bool PlayOneShot(const AudioCue& cue);
     bool PlayOneShot(const AudioClip& clip, OneShotOptions options = {});
     bool PlayOneShot(const AudioClip& clip, AudioBus bus) {
         return PlayOneShot(clip, {.Bus = bus});

@@ -727,6 +727,13 @@ int main() {
         write_window(invalid);
         ExpectFailure<std::runtime_error>([&] { (void)LoadProject(project); });
     }
+    const auto cue = dir / "invalid_cue.slop";
+    for (auto field : {"bus: unknown", "pitch: 0", "pitch: [2, 1]", "pitch: [1]",
+                       "pitch: .nan", "volume: -1"}) {
+        std::ofstream(cue) << "version: 1\ntype: audio_cue\nclip: sounds/hit\n" << field;
+        ExpectFailure<std::runtime_error>([&] { (void)LoadSlopFile(cue); });
+    }
+    std::filesystem::remove(cue);
     Check(definition.Scenes.empty() && !definition.StartupScene, "Scenes are optional");
     auto write_scenes = [&](const char* fields) {
         std::ofstream(project) << R"({"version":1,"type":"project","name":"Game","data":{)"

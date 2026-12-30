@@ -2,6 +2,7 @@
 
 #include "engine/app/project.h"
 #include "engine/assets/animation_clip.h"
+#include "engine/assets/audio_cue.h"
 #include "engine/assets/particle_definition_2d.h"
 #include "engine/assets/scene.h"
 
@@ -12,7 +13,7 @@
 namespace slop {
 
 using SlopFile = std::variant<ParticleDefinition2D, SceneDefinition, AnimationClip,
-                              ProjectDefinition, PrefabOverrides>;
+                              ProjectDefinition, PrefabOverrides, AudioCue>;
 
 // Tools can request the resolved preview path without adding it to runtime clips.
 [[nodiscard]] SlopFile LoadSlopFile(const std::filesystem::path& path,

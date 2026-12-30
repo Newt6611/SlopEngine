@@ -67,6 +67,42 @@ std::filesystem::path ReadRelativePath(std::string_view value, const std::string
     return path;
 }
 
+AudioCue ReadAudioCue(const YAML::Node& root) {
+    AudioCue cue;
+    cue.Clip = ReadRelativePath(String(root["clip"]), "clip").generic_string();
+    if (auto field = root["bus"]) {
+        const auto bus = String(field);
+        if (bus == "ui")
+            cue.Bus = AudioBus::UI;
+        else if (bus == "music")
+            cue.Bus = AudioBus::MUSIC;
+        else if (bus == "master")
+            cue.Bus = AudioBus::MASTER;
+        else if (bus != "sfx")
+            throw std::runtime_error("Unknown audio bus: " + bus);
+    }
+    if (auto volume = root["volume"])
+        cue.Volume = volume.as<float>();
+    if (auto priority = root["priority"])
+        cue.Priority = priority.as<int>();
+    if (auto pitch = root["pitch"]) {
+        if (pitch.IsScalar()) {
+            cue.MinPitch = cue.MaxPitch = pitch.as<float>();
+        } else if (pitch.IsSequence() && pitch.size() == 2) {
+            cue.MinPitch = pitch[0].as<float>();
+            cue.MaxPitch = pitch[1].as<float>();
+        } else {
+            throw std::runtime_error("Expected pitch multiplier or [min, max]");
+        }
+    }
+    if (!std::isfinite(cue.Volume) || cue.Volume < 0.f)
+        throw std::runtime_error("Expected nonnegative audio volume");
+    if (!std::isfinite(cue.MinPitch) || !std::isfinite(cue.MaxPitch) ||
+        cue.MinPitch <= 0.f || cue.MinPitch > cue.MaxPitch)
+        throw std::runtime_error("Invalid audio pitch range");
+    return cue;
+}
+
 void ReadWindow(const YAML::Node& data, WindowConfig& config) {
     auto field = data["window"];
     if (!field)
@@ -614,6 +650,8 @@ SlopFile ReadFile(const std::filesystem::path& path,
             ReadWindow(data, project.Window);
             return project;
         }
+        if (type == "audio_cue")
+            return ReadAudioCue(root);
         if (type == "animation_clip") {
             if (preview_sprite)
                 *preview_sprite = ReadPreviewSprite(root, path);
@@ -665,6 +703,7 @@ void ProjectDefinition::IndexAssets() {
     Particles.clear();
     Textures.clear();
     Sounds.clear();
+    AudioCues.clear();
     for (const auto& entry : fs::recursive_directory_iterator(Assets)) {
         if (!entry.is_regular_file())
             continue;
@@ -683,6 +722,8 @@ void ProjectDefinition::IndexAssets() {
                     index = &Scenes;
                 else if (type == "animation_clip")
                     index = &Animations;
+                else if (type == "audio_cue")
+                    index = &AudioCues;
                 else if (type == "particle2d")
                     index = &Particles;
                 else if (type != "prefab" && type != "project")

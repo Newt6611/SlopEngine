@@ -208,6 +208,8 @@ void Workspace::Open(const fs::path& path, bool startup) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));
             Add(std::move(particle), file);
+        } else if (std::holds_alternative<AudioCue>(asset)) {
+            throw std::runtime_error("Audio cue preview is not supported yet.");
         } else {
             auto animation = std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset));
             if (!preview_sprite.empty())

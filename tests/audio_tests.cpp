@@ -3,6 +3,7 @@
 #include "engine/components/audio_source.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
+#include "engine/serialization/slop_file.h"
 
 #include <chrono>
 #include <cstdio>
@@ -55,7 +56,19 @@ int main() {
         CHECK(file.good());
     }
     CHECK(!audio.GetClip("sounds/ui/click"));
+    const auto cue_path = project.Assets / "click.slop";
+    std::ofstream(cue_path) << R"(version: 1
+type: audio_cue
+clip: sounds/ui/click
+bus: ui
+volume: 0.8
+pitch: [0.95, 1.05]
+priority: 10
+)";
     project.IndexAssets();
+    const auto cue = std::get<slop::AudioCue>(slop::LoadSlopFile(cue_path));
+    CHECK(cue.Bus == UI && cue.Volume == .8f && cue.MinPitch == .95f && cue.MaxPitch == 1.05f);
+    CHECK(!audio.PlayOneShot(cue));
     audio.Preload(project);
     const auto* clip = audio.GetClip("sounds/ui/click");
     CHECK(clip && !audio.GetClip("click"));
@@ -72,6 +85,11 @@ int main() {
     CHECK(other && alert);
     std::filesystem::remove_all(project.Assets);
     CHECK(audio.GetClip("sounds/ui/click") == clip && audio.LoadClip(path) == clip);
+    CHECK(audio.PlayOneShot(cue));
+    CHECK(audio.PlayOneShot(cue));
+    CHECK(!audio.PlayOneShot(*clip, {.Priority = 9}));
+    CHECK(audio.PlayOneShot(*clip, {.Priority = 11}));
+    audio.StopOneShots();
     auto frame = [&] { slop::RunFrame(world, .01f); };
     auto source = world.entity().set<slop::AudioSource>({.Clip = clip, .Loop = true});
     frame();

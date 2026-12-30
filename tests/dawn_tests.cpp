@@ -50,6 +50,8 @@ bool CheckSceneLoad(slop::Device& device) {
                                 slop::AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}}),
                             }));
     slop::SaveParticle2D(root / "effects/dust.slop", {.Name = "Dust", .Count = 12});
+    std::ofstream(root / "effects/hit.slop")
+        << "version: 1\ntype: audio_cue\nclip: effects/hit\npitch: 1.2\n";
     std::ofstream(root / "effects/notes.txt") << "Ignored";
     // A 1x1 PNG. The image is removed before the pending GPU upload.
     constexpr char pixel[] =
@@ -78,9 +80,23 @@ data:
         return false;
     } catch (const std::runtime_error&) {
     }
+    // A reference must resolve to an indexed sound before the cue enters the cache.
+    try {
+        assets.Preload(project);
+        return false;
+    } catch (const std::runtime_error& error) {
+        if (!std::string_view(error.what()).contains("effects/hit"))
+            return false;
+    }
+    std::ofstream(root / "effects/hit.wav");
+    project.IndexAssets();
     assets.Preload(project);
     fs::remove_all(root);
     assets.UploadPending();
+    const auto& cue = assets.GetAudioCue("effects/hit");
+    if (cue.Clip != "effects/hit" || cue.Bus != slop::AudioBus::SFX || cue.Volume != 1.f ||
+        cue.MinPitch != 1.2f || cue.MaxPitch != 1.2f || cue.Priority != 0)
+        return false;
     const auto& sprite = assets.GetSprite("ui/./icon");
     if (sprite.Texture != &assets.GetTexture("ui/icon") ||
         sprite.Texture == assets.GetSprite("pieces/icon").Texture || sprite.PixelSize != glm::vec2(1))

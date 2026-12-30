@@ -21,6 +21,7 @@ struct ProjectDefinition {
     AssetPaths Particles;
     AssetPaths Textures;
     AssetPaths Sounds;
+    AssetPaths AudioCues;
     void IndexAssets();
     WindowConfig Window{.Title = {}, .Width = 1280, .Height = 720, .Resizable = true};
 };
