@@ -4,9 +4,10 @@
 
 # Slop Engine
 
-I called it **Slop Engine** as a joke about “AI slop.” AI wrote the code.
-I’m building it for my own games and to learn graphics programming, one
-rendering technique at a time.
+The name **Slop Engine** comes from the phrase “AI slop.” I use AI to write
+the code while I learn graphics programming and build an engine for my own games.
+
+![King Hunt’s main menu in the Slop Editor, with the scene hierarchy on the left and the component inspector on the right](docs/images/kinghunt_editor.png)
 
 ## How it works
 
