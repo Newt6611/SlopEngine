@@ -32,6 +32,8 @@ private:
     void DrawPreview(slop::RenderContext&, slop::CommandBuffer&);
     slop::AnimationPlayer& Player() { return root_.get_mut<slop::AnimationPlayer>(); }
     void Scrub(double time);
+    void SelectEvents(double time);
+    std::size_t FirstTrackRow() const { return clip_->Events.empty() ? 1 : 2; }
 
     void TrackControls();
     void SetTracks(std::vector<slop::AnimationClip::Track> tracks, double time);
@@ -56,6 +58,7 @@ private:
     float view_height_ = 6.f;
 
     std::size_t selected_ = 0;
+    std::optional<double> event_time_;
     std::optional<double> drag_duration_;
     bool loop_ = true;
 };

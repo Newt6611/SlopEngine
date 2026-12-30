@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <type_traits>
 
 namespace editor {
@@ -15,6 +16,7 @@ namespace {
 using slop::AnimationClip;
 
 constexpr auto mint = IM_COL32(87, 216, 180, 255);
+constexpr auto violet = IM_COL32(194, 162, 255, 255);
 constexpr auto gold = IM_COL32(255, 192, 96, 255);
 
 template <class T>
@@ -166,18 +168,37 @@ void AnimationEditor::Scrub(double time) {
     Player().Seek(time);
 }
 
+void AnimationEditor::SelectEvents(double time) {
+    event_time_ = time;
+    Scrub(time);
+}
+
 void AnimationEditor::Hierarchy() {
     ImGui::SeparatorText("Tracks");
+    ImGui::BeginDisabled(event_time_.has_value());
     TrackControls();
+    ImGui::EndDisabled();
     for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
         std::visit(
             [&](const auto& track) {
                 ImGui::PushID(int(i));
-                if (ImGui::Selectable(track.GetPath().c_str(), i == selected_))
+                if (ImGui::Selectable(track.GetPath().c_str(), !event_time_ && i == selected_)) {
+                    event_time_.reset();
                     selected_ = i;
+                }
                 ImGui::PopID();
             },
             clip_->Tracks[i]);
+    }
+    if (!clip_->Events.empty()) {
+        ImGui::SeparatorText("Events");
+        for (const auto& event : clip_->Events) {
+            ImGui::PushID(&event);
+            const auto label = std::format("{:.6g} s   {}", event.Time, event.Type);
+            if (ImGui::Selectable(label.c_str(), event_time_ == event.Time))
+                SelectEvents(event.Time);
+            ImGui::PopID();
+        }
     }
 }
 
@@ -220,6 +241,20 @@ void AnimationEditor::MoveKey(double time) {
 }
 
 void AnimationEditor::Inspector() {
+    if (event_time_) {
+        ImGui::SeparatorText("Animation events");
+        ImGui::TextDisabled("%.6g s   /   Read-only", *event_time_);
+        for (const auto& event : clip_->Events) {
+            if (event.Time != *event_time_)
+                continue;
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", event.Type.c_str());
+            ImGui::TextWrapped("Target: %s", event.Target.empty() ? "(Root)" : event.Target.c_str());
+            for (const auto& [field, value] : event.Data)
+                ImGui::TextWrapped("%s: %s", field.c_str(), value.c_str());
+        }
+        return;
+    }
     double time = Player().GetTime();
     ImGui::PushID(int(selected_));
     auto edited = std::visit(
@@ -280,7 +315,7 @@ void AnimationEditor::Preview(slop::RenderContext& context, slop::CommandBuffer&
     ImGui::Separator();
     ImGui::TextDisabled("Drag a diamond to move it   /   Drag empty space to scrub");
     const float height =
-        std::min((ImGui::GetFrameHeight() + 10) * float(clip_->Tracks.size() + 1) + 1,
+        std::min((ImGui::GetFrameHeight() + 10) * float(clip_->Tracks.size() + FirstTrackRow()) + 1,
                  std::max(84.f, ImGui::GetContentRegionAvail().y * .45f));
     if (ImGui::BeginChild("Timeline", {0, height}, 0, ImGuiWindowFlags_HorizontalScrollbar))
         Timeline();
@@ -294,7 +329,7 @@ void AnimationEditor::Timeline() {
     const auto origin = ImGui::GetCursorScreenPos();
     const float row = ImGui::GetFrameHeight() + 10;
     const float width = std::max(340.f, ImGui::GetContentRegionAvail().x);
-    const float height = row * float(clip_->Tracks.size() + 1);
+    const float height = row * float(clip_->Tracks.size() + FirstTrackRow());
     const float left = origin.x + std::min(220.f, width * .4f), right = origin.x + width - 24;
     const float span = right - left;
     ImGui::InvisibleButton("##timeline", {width, height});
@@ -305,8 +340,25 @@ void AnimationEditor::Timeline() {
     const auto position = [&](double t) {
         return left + span * float(duration ? t / duration : 0);
     };
-    if (ImGui::IsItemClicked() && mouse.y >= origin.y + row) {
-        selected_ = std::min(clip_->Tracks.size() - 1, std::size_t((mouse.y - origin.y) / row) - 1);
+    const float tracks_top = origin.y + row * float(FirstTrackRow());
+    std::optional<double> hovered_event;
+    if (ImGui::IsItemHovered() && mouse.y >= origin.y + row && mouse.y < tracks_top) {
+        float distance = 8;
+        for (const auto& event : clip_->Events) {
+            const float dx = std::abs(position(event.Time) - mouse.x);
+            if (dx < distance) {
+                distance = dx;
+                hovered_event = event.Time;
+            }
+        }
+    }
+    if (ImGui::IsItemClicked()) {
+        event_time_.reset();
+        if (hovered_event)
+            SelectEvents(*hovered_event);
+    }
+    if (ImGui::IsItemClicked() && mouse.y >= tracks_top) {
+        selected_ = std::min(clip_->Tracks.size() - 1, std::size_t((mouse.y - tracks_top) / row));
         std::visit(
             [&](const auto& track) {
                 float distance = 7;
@@ -321,7 +373,7 @@ void AnimationEditor::Timeline() {
             },
             clip_->Tracks[selected_]);
     }
-    if (ImGui::IsItemActive() && ImGui::GetIO().MouseClickedPos[0].x >= left - 7) {
+    if (!event_time_ && ImGui::IsItemActive() && ImGui::GetIO().MouseClickedPos[0].x >= left - 7) {
         const auto time = duration * std::clamp((mouse.x - left) / span, 0.f, 1.f);
         if (!drag_duration_)
             Scrub(time);
@@ -332,7 +384,7 @@ void AnimationEditor::Timeline() {
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(origin, {origin.x + width, origin.y + height}, IM_COL32(24, 32, 44, 255),
                         4);
-    const float top = origin.y + row * float(selected_ + 1);
+    const float top = event_time_ ? origin.y + row : tracks_top + row * float(selected_);
     draw->AddRectFilled({origin.x, top}, {origin.x + width, top + row}, IM_COL32(29, 66, 70, 255));
     const int ticks = duration ? std::max(1, int(span / 85)) : 0;
     for (int i = 0; i <= ticks; ++i) {
@@ -345,9 +397,32 @@ void AnimationEditor::Timeline() {
             ImGui::GetColorU32(ImGuiCol_TextDisabled), text);
         draw->AddLine({x, origin.y + row - 5}, {x, origin.y + height}, IM_COL32(155, 180, 205, 60));
     }
+    if (!clip_->Events.empty()) {
+        const float y = origin.y + 1.5f * row;
+        draw->AddText({origin.x + 6, y - ImGui::GetFontSize() / 2}, violet, "Events");
+        if (hovered_event) {
+            ImGui::BeginTooltip();
+            ImGui::Text("%.6g s", *hovered_event);
+            for (const auto& event : clip_->Events)
+                if (event.Time == *hovered_event)
+                    ImGui::TextUnformatted(event.Type.c_str());
+            ImGui::EndTooltip();
+        }
+        // One marker per timestamp. The inspector lists simultaneous events in file order.
+        double previous = -1;
+        for (const auto& event : clip_->Events) {
+            if (event.Time == previous)
+                continue;
+            previous = event.Time;
+            const float x = position(event.Time);
+            const auto color = event_time_ == event.Time || hovered_event == event.Time ? gold : violet;
+            draw->AddLine({x, y - 8}, {x, y + 8}, color, 2);
+            draw->AddTriangleFilled({x, y - 8}, {x + 9, y - 4}, {x, y}, color);
+        }
+    }
     const double playhead = Player().GetTime();
     for (std::size_t i = 0; i < clip_->Tracks.size(); ++i) {
-        const float y = origin.y + row * (float(i) + 1.5f);
+        const float y = tracks_top + row * (float(i) + .5f);
         std::visit(
             [&](const auto& track) {
                 const auto* path = track.GetPath().c_str();
@@ -363,7 +438,7 @@ void AnimationEditor::Timeline() {
                 for (const auto& key : track.GetKeys()) {
                     const float x = position(key.Time);
                     const bool near_key = hovered && std::abs(x - mouse.x) <= 6;
-                    const bool selected = i == selected_ && key.Time == playhead;
+                    const bool selected = !event_time_ && i == selected_ && key.Time == playhead;
                     if (near_key)
                         ImGui::SetTooltip("%.6g s", key.Time);
                     draw->AddQuadFilled({x, y - 6}, {x + 6, y}, {x, y + 6}, {x - 6, y},

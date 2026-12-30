@@ -499,6 +499,12 @@ Open the six-track jump example in the editor from the repository root.
 Play, pause, stop or loop the clip. Drag empty space to pause and scrub.
 Select a track to see its sampled values and curves in Inspector.
 
+Clips with events show a purple **Events** row. Click a flag or select an
+event in Hierarchy to pause at that time without firing the events. Inspector
+shows all events at the same timestamp in file order, including their targets
+and data. Event markers are read-only. Select a property track to return to
+keyframe editing.
+
 The sprite preview runs the clip in a separate ECS world. Drag a PNG or
 JPEG from Assets onto the preview, or drop a file from your desktop into
 the editor with the animation tab active. The image replaces the main
