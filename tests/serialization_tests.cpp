@@ -100,16 +100,19 @@ void AnimationFile(const std::filesystem::path& path) {
         AnimationTrack<glm::quat>("角色/Transform.Rotation",
                                   {{0, {1, 0, 0, 0}}, {1, {0, 0, 1, 0}}}),
     }, {{.5, AnimationEventType::PAUSE_AUDIO, "Body/Speaker"},
-        {0, AnimationEventType::PLAY_AUDIO, ""}, {1, AnimationEventType::STOP_AUDIO, ""}});
+        {0, AnimationEventType::PLAY_AUDIO, ""}, {1, AnimationEventType::STOP_AUDIO, ""},
+        {1, AnimationEventType::PLAY_AUDIO_CUE, "Body", "audio/landing"}});
     SaveAnimationClip(path, original);
     Check(std::holds_alternative<AnimationClip>(LoadSlopFile(path)), "Clip dispatch");
     ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
     const auto loaded = LoadAnimationClip(path);
-    Check(loaded.Events.size() == 3 && loaded.Events[0].Type == AnimationEventType::PLAY_AUDIO &&
+    Check(loaded.Events.size() == 4 && loaded.Events[0].Type == AnimationEventType::PLAY_AUDIO &&
               loaded.Events[0].Target.empty() && loaded.Events[1].Time == .5 &&
               loaded.Events[1].Target == "Body/Speaker" &&
               loaded.Events[1].Type == AnimationEventType::PAUSE_AUDIO &&
-              loaded.Events[2].Type == AnimationEventType::STOP_AUDIO,
+              loaded.Events[2].Type == AnimationEventType::STOP_AUDIO &&
+              loaded.Events[3].Type == AnimationEventType::PLAY_AUDIO_CUE &&
+              loaded.Events[3].Target == "Body" && loaded.Events[3].Cue == "audio/landing",
           "Preserve animation event times, types and relative paths");
     Check(loaded.Duration == original.Duration && loaded.Tracks.size() == original.Tracks.size(),
           "Clip duration or track count changed");
@@ -194,6 +197,9 @@ void AnimationFile(const std::filesystem::path& path) {
     ExpectFailure<std::runtime_error>([&] { SaveAnimationClip(path, invalid); });
     Check(LoadAnimationClip(path).Duration == original.Duration, "Failed save replaced valid clip");
     for (auto marker : {"time: -1, event: PlayAudio", "time: 0, event: Unknown",
+                        "time: 0, event: PlayAudioCue", "time: 0, event: PlayAudioCue, cue: ../hit",
+                        "time: 0, event: PlayAudioCue, cue: audio/hit.slop",
+                        "time: 0, event: PlayAudio, cue: audio/hit",
                         "time: 0, event: StopAudio, target: Body//Speaker"}) {
         std::ofstream(path) << R"(version: 1
 type: animation_clip

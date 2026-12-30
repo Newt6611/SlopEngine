@@ -6,6 +6,7 @@
 
 namespace slop {
 
+class AssetManager;
 class Canvas2D;
 class Input;
 class Localization;
@@ -22,7 +23,12 @@ struct CameraModule {
     explicit CameraModule(flecs::world& ecs);
 };
 
+struct AudioResources {
+    const AssetManager& Assets;
+};
+
 struct AudioModule {
+    using Resources = AudioResources;
     explicit AudioModule(flecs::world& ecs);
 };
 

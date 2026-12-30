@@ -38,6 +38,7 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
     : window_(window), input_(input), assets_(assets), renderer_(renderer) {
     world_.import<CoreModule>();
     world_.emplace<InputState>(input);
+    world_.emplace<AudioModule::Resources>(assets);
     world_.system<>().kind<phase::BeginFrame>().immediate().run([this](flecs::iter& it) {
         GuardCallback(it, [&] {
             if (!active_)

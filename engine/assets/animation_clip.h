@@ -38,12 +38,13 @@ private:
     std::vector<Keyframe<T>> keys_;
 };
 
-enum class AnimationEventType { PLAY_AUDIO, PAUSE_AUDIO, STOP_AUDIO };
+enum class AnimationEventType { PLAY_AUDIO, PAUSE_AUDIO, STOP_AUDIO, PLAY_AUDIO_CUE };
 
 struct AnimationEvent {
     double Time;
     AnimationEventType Type;
-    std::string Target; // Empty targets the player. Otherwise a child path such as Body/Weapon.
+    std::string Target{}; // Empty targets the player. Otherwise a child path such as Body/Weapon.
+    std::string Cue{}; // Extensionless asset path for PLAY_AUDIO_CUE.
 };
 
 struct AnimationClip {

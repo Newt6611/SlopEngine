@@ -1,6 +1,8 @@
 #include "engine/assets/asset_manager.h"
+#include "engine/audio/audio_system.h"
 #include "engine/camera/camera.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/audio_source.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
@@ -45,10 +47,12 @@ bool CheckSceneLoad(slop::Device& device) {
     slop::SaveScene(root / "scenes/example.slop", source);
     fs::create_directories(root / "clips/pieces");
     fs::create_directories(root / "effects");
+    using enum slop::AnimationEventType;
     slop::SaveAnimationClip(root / "clips/pieces/jump.slop",
-                            slop::AnimationClip({
-                                slop::AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}}),
-                            }));
+                            slop::AnimationClip(
+                                {slop::AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 4}})},
+                                {{.25, PLAY_AUDIO_CUE, "", "effects/hit"},
+                                 {.5, PLAY_AUDIO_CUE, "", "effects/hit"}}));
     slop::SaveParticle2D(root / "effects/dust.slop", {.Name = "Dust", .Count = 12});
     std::ofstream(root / "effects/hit.slop")
         << "version: 1\ntype: audio_cue\nclip: effects/hit\npitch: 1.2\n";
@@ -88,9 +92,31 @@ data:
         if (!std::string_view(error.what()).contains("effects/hit"))
             return false;
     }
-    std::ofstream(root / "effects/hit.wav");
+    // One second of silent 8 kHz mono PCM for the animation markers.
+    constexpr char wav[] = "RIFF\xa4\x3e\0\0WAVEfmt \x10\0\0\0\1\0\1\0"
+                           "\x40\x1f\0\0\x80\x3e\0\0\2\0\x10\0data\x80\x3e\0\0";
+    std::ofstream(root / "effects/hit.wav", std::ios::binary)
+        .write(wav, sizeof(wav) - 1) << std::string(16000, '\0');
     project.IndexAssets();
+    auto missing = project;
+    missing.AudioCues.clear();
+    try {
+        assets.Preload(missing);
+        return false;
+    } catch (const std::runtime_error& error) {
+        if (!std::string_view(error.what()).contains("unknown audio cue: effects/hit"))
+            return false;
+    }
     assets.Preload(project);
+    slop::AnimationLibrary library;
+    library.AddClip("jump", assets.GetAnimationClip("clips/pieces/jump"));
+    flecs::world world;
+    world.emplace<slop::AudioModule::Resources>(assets);
+    world.import<slop::AudioModule>();
+    world.import<slop::AnimationModule>();
+    world.import<slop::TransformModule>();
+    auto& audio = world.get_mut<slop::AudioSystem>();
+    audio.Preload(project);
     fs::remove_all(root);
     assets.UploadPending();
     const auto& cue = assets.GetAudioCue("effects/hit");
@@ -105,7 +131,20 @@ data:
         assets.GetAnimationClip("clips/pieces/jump").Duration != 1)
         return false;
     const auto& scene = assets.GetScene(project.StartupScene.value());
-    flecs::world world;
+    auto player = world.entity().add<slop::Transform>().emplace<slop::AnimationPlayer>(library);
+    player.get_mut<slop::AnimationPlayer>().Play("jump");
+    slop::RunFrame(world, .5f);
+    if (player.has<slop::AudioSource>())
+        return false;
+    if (audio.IsAvailable()) {
+        // Both crossed markers must occupy voices, even after the files were removed.
+        if (!audio.IsPlaying() || audio.PlayOneShot(cue))
+            return false;
+        audio.StopOneShots();
+        player.emit<slop::PlayAudioCue>({"effects/hit"});
+        if (!audio.IsPlaying())
+            return false;
+    }
     auto instance = scene.Instantiate(world);
     slop::RunFrame(world, 0);
     auto entity = instance.Find("root");

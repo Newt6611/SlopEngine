@@ -79,6 +79,12 @@ std::vector<AnimationEvent> Timeline(std::vector<AnimationEvent> events) {
     for (const auto& event : events) {
         if (!std::isfinite(event.Time) || event.Time < 0)
             log::Fatal("Animation event time must be finite and nonnegative");
+        if (event.Type == AnimationEventType::PLAY_AUDIO_CUE) {
+            if (event.Cue.empty() || event.Cue.ends_with(".slop"))
+                log::Fatal("PlayAudioCue requires a cue asset path without .slop");
+        } else if (!event.Cue.empty()) {
+            log::Fatal("Only PlayAudioCue accepts a cue asset path");
+        }
         const auto& path = event.Target;
         if (path.starts_with('/') || path.ends_with('/') || path.contains("//") ||
             path.contains('\0'))

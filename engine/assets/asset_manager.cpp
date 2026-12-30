@@ -48,8 +48,13 @@ void AssetManager::Preload(const ProjectDefinition& project, const SceneRegistry
             throw std::runtime_error(path.string() + ": unknown audio clip: " + cue->Clip);
         audio_cues_.emplace(key, std::move(*cue));
     }
-    for (const auto& [key, path] : project.Animations)
-        (void)LoadAnimationClip(path);
+    for (const auto& [key, path] : project.Animations) {
+        const auto& clip = LoadAnimationClip(path);
+        for (const auto& event : clip.Events) {
+            if (event.Type == AnimationEventType::PLAY_AUDIO_CUE && !audio_cues_.contains(event.Cue))
+                throw std::runtime_error(path.string() + ": unknown audio cue: " + event.Cue);
+        }
+    }
     for (const auto& [key, path] : project.Particles)
         (void)LoadParticle(path);
     for (const auto& [key, path] : project.Textures) {

@@ -579,6 +579,22 @@ loop's time-zero events. Ties follow file order. The audio system applies the
 last request per source in each frame. Seeking and standalone `Advance()`
 do not emit events.
 
+For one-shot effects, use `PlayAudioCue` with the asset path relative to the
+project asset directory. A target entity can emit this event without an
+`AudioSource`. Each marker requests its own voice from the one-shot pool.
+
+```yaml
+# Under data, alongside tracks
+events:
+  - {time: 0.3, event: PlayAudioCue, cue: audio/landing}
+```
+
+Call `assets.Preload(project)` and `audio.Preload(project)` before playback.
+`App` provides the asset manager to its world. For a separate world, call
+`world.emplace<slop::AudioModule::Resources>(assets)` and keep the manager
+alive for the lifetime of that world. Game code can also trigger the event
+directly with `entity.emit<slop::PlayAudioCue>({"audio/landing"})`.
+
 ## Particle asset files
 
 A version 1 `particle2d` asset is a UTF-8 YAML document with a `.slop`

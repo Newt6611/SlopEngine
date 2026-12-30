@@ -1,10 +1,12 @@
 #include "engine/modules/modules.h"
 
+#include "engine/assets/asset_manager.h"
 #include "engine/audio/audio_system.h"
 #include "engine/components/audio_source.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/transform.h"
+#include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/systems/animation_system.h"
 #include "engine/systems/fly_camera_system.h"
@@ -86,7 +88,25 @@ AudioModule::AudioModule(flecs::world& ecs) {
         .member(&AudioSource::Bus, "Bus");
     const auto* limits = ecs.try_get<OneShotLimits>();
     ecs.emplace<AudioSystem>(limits ? *limits : OneShotLimits{});
-    ecs.get_mut<AudioSystem>().Register(ecs);
+    auto& audio = ecs.get_mut<AudioSystem>();
+    audio.Register(ecs);
+    ecs.id<Resources>();
+    ecs.observer().with(flecs::Any).event<PlayAudioCue>().each(
+        [&audio](flecs::iter& it, std::size_t) {
+            const auto* request = it.param<PlayAudioCue>();
+            if (!request)
+                return;
+            const auto* resources = it.world().try_get<Resources>();
+            if (!resources) {
+                log::Warn("PlayAudioCue '{}' requires AudioModule::Resources", request->Cue);
+                return;
+            }
+            try {
+                audio.PlayOneShot(resources->Assets.GetAudioCue(request->Cue));
+            } catch (const std::runtime_error& error) {
+                log::Warn("Cannot play audio cue: {}", error.what());
+            }
+        });
 }
 
 AnimationModule::AnimationModule(flecs::world& ecs) {

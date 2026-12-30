@@ -176,7 +176,8 @@ YAML::Node Vector(const auto& vector) {
 constexpr std::pair<AnimationEventType, std::string_view> event_types[] = {
     {AnimationEventType::PLAY_AUDIO, "PlayAudio"},
     {AnimationEventType::PAUSE_AUDIO, "PauseAudio"},
-    {AnimationEventType::STOP_AUDIO, "StopAudio"}};
+    {AnimationEventType::STOP_AUDIO, "StopAudio"},
+    {AnimationEventType::PLAY_AUDIO_CUE, "PlayAudioCue"}};
 constexpr std::pair<Interpolation, std::string_view> modes[] = {{Interpolation::STEP, "step"},
                                                                 {Interpolation::LINEAR, "linear"}};
 constexpr std::pair<Easing, std::string_view> curves[] = {{Easing::LINEAR, "linear"},
@@ -278,7 +279,9 @@ AnimationClip ReadAnimation(const YAML::Node& root) {
             const auto marker = Mapping(entry);
             events.push_back({marker["time"].as<double>(),
                               ReadEnum(event_types, String(marker["event"])),
-                              marker["target"] ? String(marker["target"]) : ""});
+                              marker["target"] ? String(marker["target"]) : "",
+                              marker["cue"] ? ReadRelativePath(String(marker["cue"]), "cue").generic_string()
+                                            : ""});
         }
     }
     return AnimationClip(std::move(tracks), std::move(events));
@@ -811,6 +814,11 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
         YAML::Node marker;
         marker["time"] = Number(event.Time);
         marker["event"] = std::string(EnumName(event_types, event.Type));
+        if (!event.Cue.empty()) {
+            if (!simdjson::validate_utf8(event.Cue))
+                throw std::runtime_error("Expected a UTF-8 audio cue path");
+            marker["cue"] = ReadRelativePath(event.Cue, "cue").generic_string();
+        }
         if (!event.Target.empty()) {
             if (!simdjson::validate_utf8(event.Target))
                 throw std::runtime_error("Expected a UTF-8 animation event target");

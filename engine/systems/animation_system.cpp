@@ -36,6 +36,9 @@ void Dispatch(flecs::entity root, const AnimationClip& clip, double from, double
             continue;
         }
         switch (event.Type) {
+        case AnimationEventType::PLAY_AUDIO_CUE:
+            target.emit<PlayAudioCue>({event.Cue});
+            break;
         case AnimationEventType::PLAY_AUDIO:
             target.emit<PlayAudio>();
             break;
@@ -52,6 +55,7 @@ void Dispatch(flecs::entity root, const AnimationClip& clip, double from, double
 
 flecs::system AnimationSystem::Register(flecs::world& ecs) {
     // Register event IDs before Flecs enters the read-only pipeline.
+    ecs.id<PlayAudioCue>();
     ecs.id<PlayAudio>();
     ecs.id<PauseAudio>();
     ecs.id<StopAudio>();

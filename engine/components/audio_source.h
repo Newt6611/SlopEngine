@@ -2,6 +2,8 @@
 
 #include "engine/audio/audio_bus.h"
 
+#include <string>
+
 namespace slop {
 
 struct AudioClip;
@@ -20,5 +22,10 @@ struct AudioSource {
 struct PlayAudio {};
 struct PauseAudio {};
 struct StopAudio {};
+
+// One-shots can originate from any entity, even without an AudioSource.
+struct PlayAudioCue {
+    std::string Cue;
+};
 
 } // namespace slop
