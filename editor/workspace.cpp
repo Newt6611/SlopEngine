@@ -1,5 +1,6 @@
 #include "workspace.h"
 #include "animation_editor.h"
+#include "audio_cue_preview.h"
 #include "engine/serialization/slop_file.h"
 #include "imgui_layer.h"
 #include "particle_editor.h"
@@ -93,10 +94,16 @@ void Workspace::Assets() {
         Browse(next);
 }
 
+void Workspace::Activate(Document* next) {
+    if (active_ != next && preview_audio_)
+        preview_audio_->StopOneShots();
+    active_ = next;
+}
+
 void Workspace::Add(std::unique_ptr<Document> doc, const fs::path& path) {
     doc->Path = path;
     doc->Title = path.empty() ? "Untitled " + std::to_string(++serial_) : path.filename().string();
-    active_ = focus_ = doc.get();
+    Activate(focus_ = doc.get());
     documents_.push_back(std::move(doc));
 }
 
@@ -132,7 +139,7 @@ void Workspace::Open(const fs::path& path, bool startup) {
         auto file = fs::weakly_canonical(fs::absolute(path));
         for (auto& doc : documents_)
             if (doc->Path == file) {
-                active_ = focus_ = doc.get();
+                Activate(focus_ = doc.get());
                 return;
             }
         fs::path preview_sprite;
@@ -208,8 +215,8 @@ void Workspace::Open(const fs::path& path, bool startup) {
             auto particle = std::make_unique<ParticleEditor>(context_);
             particle->SetParticle(std::move(*definition));
             Add(std::move(particle), file);
-        } else if (std::holds_alternative<AudioCue>(asset)) {
-            throw std::runtime_error("Audio cue preview is not supported yet.");
+        } else if (auto* cue = std::get_if<AudioCue>(&asset)) {
+            Add(std::make_unique<AudioCuePreview>(std::move(*cue), project_, preview_audio_), file);
         } else {
             auto animation = std::make_unique<AnimationEditor>(std::get<AnimationClip>(asset));
             if (!preview_sprite.empty())
@@ -246,11 +253,11 @@ void Workspace::Save(const fs::path& path) {
 
 void Workspace::Close() {
     if (active_ == closing_)
-        active_ = nullptr;
+        Activate(nullptr);
     std::erase_if(documents_, [&](auto& doc) { return doc.get() == closing_; });
     closing_ = nullptr;
     if (!active_ && !documents_.empty())
-        active_ = documents_.back().get();
+        Activate(documents_.back().get());
     focus_ = active_;
 }
 
@@ -287,7 +294,7 @@ void Workspace::Tabs(CommandBuffer& commands) {
             closing_ = doc.get();
         if (selected) {
             if (!focus_ || focus_ == doc.get()) {
-                active_ = doc.get();
+                Activate(doc.get());
                 focus_ = nullptr;
                 doc->Preview(context_, commands);
             }
@@ -351,8 +358,9 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
                 ImGui::EndMenu();
             }
             open_ = ImGui::MenuItem("Open...");
-            save = ImGui::MenuItem("Save", nullptr, false, active_);
-            save_as_ = ImGui::MenuItem("Save as...", nullptr, false, active_ && !dynamic_cast<PrefabEditor*>(active_));
+            save = ImGui::MenuItem("Save", nullptr, false, active_ && active_->CanSave());
+            save_as_ = ImGui::MenuItem("Save as...", nullptr, false,
+                                       active_ && active_->CanSave() && !dynamic_cast<PrefabEditor*>(active_));
             if (ImGui::MenuItem("Close tab", nullptr, false, active_))
                 closing_ = active_;
             ImGui::Separator();
@@ -376,8 +384,10 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         open_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O);
         if (active_) {
-            save |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S);
-            save_as_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
+            if (active_->CanSave()) {
+                save |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S);
+                save_as_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
+            }
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_W))
                 closing_ = active_;
         }
@@ -411,7 +421,7 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
     if (active_ && !active_->OpenRequested.empty())
         Open(std::exchange(active_->OpenRequested, {}));
 
-    if (save && active_) {
+    if (save && active_ && active_->CanSave()) {
         if (active_->Path.empty())
             save_as_ = true;
         else
@@ -421,7 +431,7 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
                 error_ = e.what();
             }
     }
-    if (open_ || (save_as_ && active_)) {
+    if (open_ || (save_as_ && active_ && active_->CanSave())) {
         typed_path_ = open_ ? directory_.string() + "/"
                             : (active_->Path.empty() ? (directory_ / (active_->Title + ".slop"))
                                                      : active_->Path)

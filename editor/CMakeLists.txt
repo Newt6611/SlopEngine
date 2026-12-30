@@ -6,6 +6,8 @@ endif()
 add_library(slop_editor STATIC
     editor.cpp
     editor.h
+    audio_cue_preview.cpp
+    audio_cue_preview.h
     animation_editor.cpp
     animation_preview.cpp
     animation_tracks.cpp

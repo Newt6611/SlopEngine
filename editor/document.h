@@ -7,6 +7,7 @@ namespace editor {
 class Document {
 public:
     virtual ~Document() = default;
+    virtual bool CanSave() const { return true; }
     virtual void Save(const std::filesystem::path& path) const = 0;
     virtual void Inspector() = 0;
     virtual void Preview(slop::RenderContext&, slop::CommandBuffer&) = 0;
