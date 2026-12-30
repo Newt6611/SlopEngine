@@ -15,6 +15,8 @@ wgpu::TextureFormat ToDawnTextureFormat(TextureFormat format) {
         return wgpu::TextureFormat::RGBA8UnormSrgb;
     case TextureFormat::RGBA16_FLOAT:
         return wgpu::TextureFormat::RGBA16Float;
+    case TextureFormat::R32_UINT:
+        return wgpu::TextureFormat::R32Uint;
     default:
         log::Fatal("Unknown Dawn texture format");
     }

@@ -329,6 +329,37 @@ bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
     return CheckPixels(*output, std::as_bytes(std::span(expected)));
 }
 
+bool CheckUintTarget(slop::Device& device) {
+    using namespace slop;
+    constexpr auto format = TextureFormat::R32_UINT;
+    auto target = device.CreateTexture({3, 1, format, TextureUsageFlags::COLOR_TARGET});
+    constexpr std::string_view source = R"(
+        @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+            let xy = array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+            return vec4f(xy[i], 0, 1);
+        }
+        @fragment fn fragment(@builtin(position) p: vec4f) -> @location(0) u32 {
+            if (p.x < 1.0) { discard; }
+            return 0xfffffffdu + u32(p.x);
+        }
+    )";
+    const std::span code(reinterpret_cast<const std::uint8_t*>(source.data()), source.size());
+    auto vs = device.CreateShader(ShaderStage::VERTEX, ShaderFormat::WGSL, code, "vertex");
+    auto fs = device.CreateShader(ShaderStage::FRAGMENT, ShaderFormat::WGSL, code, "fragment");
+    auto pipeline = device.CreateGraphicsPipeline(nullptr, *vs, *fs, {}, {.ColorFormat = format});
+    auto commands = device.CreateCommandBuffer();
+    {
+        auto pass = commands->BeginRenderPass(
+            ColorAttachment{.Texture = target.get(), .ClearColor = {0, 0, 0, 0}});
+        pass->BindGraphicsPipeline(*pipeline);
+        pass->Draw(3);
+    }
+    commands->Submit();
+    // The discarded pixel keeps the clear value. The other two would round together in float32.
+    constexpr std::array<std::uint32_t, 3> expected{0, 0xfffffffeu, 0xffffffffu};
+    return CheckPixels(*target, std::as_bytes(std::span(expected)));
+}
+
 bool CheckDepth(slop::Device& device) {
     using namespace slop;
     constexpr auto format = TextureFormat::DEPTH16_UNORM;
@@ -617,7 +648,7 @@ int main() try {
                        !CheckSceneLoad(*device)))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckOffscreen(*device, assets) || !CheckDepth(*device) ||
+        if (!CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;
         if (assets.LoadShader("rectangle", slop::ShaderStage::FRAGMENT, {.UniformBuffers = 1})

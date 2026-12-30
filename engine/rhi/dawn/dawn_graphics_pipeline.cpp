@@ -146,6 +146,8 @@ std::unique_ptr<GraphicsPipeline> DawnDevice::CreateGraphicsPipeline(const Swapc
         target.format = surface->GetFormat();
     wgpu::BlendState blend{};
     if (state.BlendMode != BlendMode::OPAQUE) {
+        if (state.ColorFormat == TextureFormat::R32_UINT)
+            log::Fatal("R32_UINT render targets do not support blending");
         const bool additive = state.BlendMode == BlendMode::ADDITIVE;
         blend.color.srcFactor = wgpu::BlendFactor::SrcAlpha;
         blend.color.dstFactor =
