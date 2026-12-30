@@ -34,6 +34,13 @@ struct OneShotOptions {
     bool RestartOldest = false;
 };
 
+// Per-play adjustments leave the shared cue unchanged.
+struct AudioCueParams {
+    float Pan = 0.f;
+    float PitchScale = 1.f;
+    float VolumeScale = 1.f;
+};
+
 class AudioSystem final {
 public:
     explicit AudioSystem(OneShotLimits limits = {});
@@ -48,7 +55,7 @@ public:
     // The system owns the clips. A missing device or failed load returns nullptr.
     [[nodiscard]] const AudioClip* LoadClip(const std::filesystem::path& path);
     // Returns false when no eligible voice can be replaced or playback fails.
-    bool PlayOneShot(const AudioCue& cue);
+    bool PlayOneShot(const AudioCue& cue, AudioCueParams params = {});
     bool PlayOneShot(const AudioClip& clip, OneShotOptions options = {});
     bool PlayOneShot(const AudioClip& clip, AudioBus bus) {
         return PlayOneShot(clip, {.Bus = bus});

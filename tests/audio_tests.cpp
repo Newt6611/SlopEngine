@@ -64,6 +64,8 @@ bus: ui
 volume: 0.8
 pitch: [0.95, 1.05]
 priority: 10
+duck_seconds: 0.5
+restart_oldest: true
 )";
     project.IndexAssets();
     const auto cue = std::get<slop::AudioCue>(slop::LoadSlopFile(cue_path));
@@ -87,6 +89,9 @@ priority: 10
     CHECK(audio.GetClip("sounds/ui/click") == clip && audio.LoadClip(path) == clip);
     CHECK(audio.PlayOneShot(cue));
     CHECK(audio.PlayOneShot(cue));
+    CHECK(cue.DuckSeconds == .5f && cue.RestartOldest);
+    CHECK(audio.PlayOneShot(cue, {.Pan = .3f, .PitchScale = .9f, .VolumeScale = .5f}));
+    audio.ReleaseMusic();
     CHECK(!audio.PlayOneShot(*clip, {.Priority = 9}));
     CHECK(audio.PlayOneShot(*clip, {.Priority = 11}));
     audio.StopOneShots();

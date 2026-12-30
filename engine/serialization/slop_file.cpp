@@ -85,6 +85,13 @@ AudioCue ReadAudioCue(const YAML::Node& root) {
         cue.Volume = volume.as<float>();
     if (auto priority = root["priority"])
         cue.Priority = priority.as<int>();
+    if (auto duck = root["duck_seconds"]) {
+        cue.DuckSeconds = duck.as<float>();
+        if (!std::isfinite(cue.DuckSeconds) || cue.DuckSeconds < 0.f)
+            throw std::runtime_error("Expected nonnegative duck duration");
+    }
+    if (auto restart = root["restart_oldest"])
+        cue.RestartOldest = restart.as<bool>();
     if (auto pitch = root["pitch"]) {
         if (pitch.IsScalar()) {
             cue.MinPitch = cue.MaxPitch = pitch.as<float>();

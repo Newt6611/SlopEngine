@@ -13,6 +13,8 @@ struct AudioCue {
     float MinPitch = 1.f;
     float MaxPitch = 1.f;
     int Priority = 0;
+    float DuckSeconds = 0.f;
+    bool RestartOldest = false;
 };
 
 } // namespace slop

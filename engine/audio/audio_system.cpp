@@ -256,15 +256,20 @@ void AudioSystem::Update(float delta_seconds) {
     ma_sound_group_set_volume(impl_->Group(AudioBus::MUSIC), impl_->MusicVolume * impl_->DuckGain);
 }
 
-bool AudioSystem::PlayOneShot(const AudioCue& cue) {
+bool AudioSystem::PlayOneShot(const AudioCue& cue, AudioCueParams params) {
     const auto* clip = GetClip(cue.Clip);
     if (!clip || !(cue.MinPitch > 0.f && cue.MinPitch <= cue.MaxPitch))
         return false;
     float pitch = cue.MinPitch;
     if (cue.MinPitch < cue.MaxPitch)
         pitch = std::uniform_real_distribution<float>(cue.MinPitch, cue.MaxPitch)(impl_->PitchRandom);
-    return PlayOneShot(*clip, {.Bus = cue.Bus, .Volume = cue.Volume, .Pitch = pitch,
-                               .Priority = cue.Priority});
+    return PlayOneShot(*clip, {.Bus = cue.Bus,
+                               .Volume = cue.Volume * params.VolumeScale,
+                               .Pitch = pitch * params.PitchScale,
+                               .Pan = params.Pan,
+                               .DuckSeconds = cue.DuckSeconds,
+                               .Priority = cue.Priority,
+                               .RestartOldest = cue.RestartOldest});
 }
 
 bool AudioSystem::PlayOneShot(const AudioClip& clip, OneShotOptions options) {
