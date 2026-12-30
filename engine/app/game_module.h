@@ -13,6 +13,8 @@ struct Inspectable {};
 struct GameModule {
     void (*RegisterComponents)(flecs::world&);
     void (*RegisterPrefabs)(flecs::world&);
+    // Runtime hosts opt in after installing the resources for this world.
+    void (*RegisterSystems)(flecs::world&);
 };
 
 using CreateGameModuleFn = GameModule (*)();

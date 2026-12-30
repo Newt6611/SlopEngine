@@ -249,13 +249,33 @@ the `GameModule` layout changes.
 // Define these callbacks in the game project.
 extern "C" slop::GameModule CreateGameModule() {
     return {.RegisterComponents = game::RegisterComponents,
-            .RegisterPrefabs = game::RegisterPrefabs};
+            .RegisterPrefabs = game::RegisterPrefabs,
+            .RegisterSystems = game::RegisterSystems};
 }
 ```
 
 The editor calls the required `RegisterComponents` callback and the optional
 `RegisterPrefabs` callback on its own Flecs worlds. Keep window creation,
-game systems and the game loop in the executable.
+game systems and the game loop in the executable. The editor never calls
+`RegisterSystems`. A metadata-only module can omit that callback.
+
+Pass the module as the fifth argument to `slop::App` to register components
+and then systems once on the app world. Core phases, input and audio resources
+are available before registration. Prefab loading stays with the world that
+owns the project's prefab data.
+
+```cpp
+void RegisterSystems(flecs::world& world) {
+    if (world.has<slop::AudioModule::Resources>())
+        world.import<slop::AudioModule>();
+    if (world.has<PieceAnimationModule::Resources>())
+        world.import<PieceAnimationModule>();
+}
+```
+
+For a separate presentation world, install its resources and call
+`game.RegisterSystems(world)` once if supplied. Simulation worlds can keep
+their own pipelines by skipping this call.
 
 The optional game window settings default to the project name, 1280 × 720
 and resizing enabled. The editor keeps its own window settings. For a

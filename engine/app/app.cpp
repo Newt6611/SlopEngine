@@ -34,7 +34,8 @@ void App::Submit() {
     }
 }
 
-App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer)
+App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer,
+         GameModule game)
     : window_(window), input_(input), assets_(assets), renderer_(renderer) {
     world_.import<CoreModule>();
     world_.emplace<InputState>(input);
@@ -51,6 +52,10 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
     });
     world_.system<>().kind<phase::RenderSubmit>().immediate().run(
         [this](flecs::iter& it) { GuardCallback(it, [&] { Submit(); }); });
+    if (game.RegisterComponents)
+        game.RegisterComponents(world_);
+    if (game.RegisterSystems)
+        game.RegisterSystems(world_);
 }
 
 int App::Run(const RunConfig& config) {

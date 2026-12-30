@@ -2,6 +2,7 @@
 
 #include <flecs.h>
 
+#include "engine/app/game_module.h"
 #include "engine/ecs/pipeline.h"
 
 #include <functional>
@@ -28,7 +29,8 @@ struct RunConfig {
 class App final {
 public:
     // The window, input, assets and renderer must outlive the app.
-    App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer);
+    App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer,
+        GameModule game = {});
 
     App(const App&) = delete;
     App& operator=(const App&) = delete;
