@@ -41,7 +41,7 @@ public:
     void RequestQuit() { quit_requested_ = true; }
 
 private:
-    void Submit();
+    void Submit(const RunConfig& config);
     bool quit_requested_ = false;
     const RunConfig* active_ = nullptr;
     SDLWindow& window_;

@@ -15,20 +15,16 @@
 
 namespace slop {
 
-void App::Submit() {
-    const auto* config = active_;
-    if (!config) {
-        return;
-    }
-    const auto& scene = config->Scene;
-    const auto* view = config->View ? &config->View->get() : scene.View ? &*scene.View : nullptr;
+void App::Submit(const RunConfig& config) {
+    const auto& scene = config.Scene;
+    const auto* view = config.View ? &config.View->get() : scene.View ? &*scene.View : nullptr;
     if (!view) {
         log::Fatal("App requires an active camera or an explicit view");
     }
     assets_.UploadPending();
     // A canvas used as the main scene must not be composited a second time.
-    if (config->Canvas && &config->Scene != &config->Canvas->GetScene()) {
-        renderer_.Render(scene, *view, *config->Canvas, scene.PreviewLight);
+    if (config.Canvas && &config.Scene != &config.Canvas->GetScene()) {
+        renderer_.Render(scene, *view, *config.Canvas, scene.PreviewLight);
     } else {
         renderer_.Render(scene, *view, scene.PreviewLight);
     }
@@ -50,8 +46,6 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
                 active_->Canvas->Begin(window_.GetDrawableSize());
         });
     });
-    world_.system<>().kind<phase::RenderSubmit>().immediate().run(
-        [this](flecs::iter& it) { GuardCallback(it, [&] { Submit(); }); });
     if (game.RegisterComponents)
         game.RegisterComponents(world_);
     if (game.RegisterSystems)
@@ -75,6 +69,7 @@ int App::Run(const RunConfig& config) {
             throw;
         }
         active_ = nullptr;
+        Submit(config);
         if (quit_requested_)
             return 0;
         // Avoid busy polling when a minimized window has no swapchain texture.

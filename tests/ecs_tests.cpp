@@ -1080,16 +1080,15 @@ void FramePhaseOrder() {
     std::string trace;
     flecs::world world;
     world.import<CoreModule>();
-    // App installs input and submission before the client registers its systems.
+    // App installs input before the client registers its systems.
     world.system<>().kind<phase::BeginFrame>().run([&](flecs::iter&) { trace += "input "; });
-    world.system<>().kind<phase::RenderSubmit>().run([&](flecs::iter&) { trace += "submit"; });
-    world.system<>().kind<phase::Overlay>().run([&](flecs::iter&) { trace += "overlay "; });
+    world.system<>().kind<phase::Overlay>().run([&](flecs::iter&) { trace += "overlay"; });
     world.system<>().kind<phase::UIRender>().run([&](flecs::iter&) { trace += "ui "; });
     world.system<>().kind<phase::Gameplay>().run([&](flecs::iter&) { trace += "game "; });
     world.system<>().kind<phase::BeginFrame>().run([&](flecs::iter&) { trace += "client "; });
 
     slop::RunFrame(world, 0.1f);
-    CHECK(trace == "input client game ui overlay submit");
+    CHECK(trace == "input client game ui overlay");
 }
 
 void RecycledSystemIds() {

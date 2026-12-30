@@ -65,8 +65,7 @@ CoreModule::CoreModule(flecs::world& ecs) {
     auto audio = ecs.entity<phase::Audio>().add(flecs::Phase).depends_on(input);
     auto extract = ecs.entity<phase::RenderExtract>().add(flecs::Phase).depends_on(audio);
     auto ui = ecs.entity<phase::UIRender>().add(flecs::Phase).depends_on(extract);
-    auto overlay = ecs.entity<phase::Overlay>().add(flecs::Phase).depends_on(ui);
-    ecs.entity<phase::RenderSubmit>().add(flecs::Phase).depends_on(overlay);
+    ecs.entity<phase::Overlay>().add(flecs::Phase).depends_on(ui);
 }
 
 TransformModule::TransformModule(flecs::world& ecs) {
