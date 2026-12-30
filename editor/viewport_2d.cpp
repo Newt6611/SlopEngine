@@ -340,8 +340,11 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
     if (pick || outline)
         picking_->Render(context, commands, sprites_, canvas.GetScene(), canvas.GetCamera(), {w, h});
-    if (outline)
-        picking_->Outline(commands, *target_, selected_, std::clamp(int(std::round(scale.x)), 1, 3));
+    if (outline) {
+        constexpr float outline_width = 2.f; // Logical pixels, independent of scene zoom.
+        const int radius = std::clamp(int(std::round(outline_width * scale.x)), 1, 6);
+        picking_->Outline(commands, *target_, selected_, radius);
+    }
     if (pick) {
         const Vec uv = (Vec{io.MousePos.x, io.MousePos.y} - start) / size;
         const auto pixel = glm::clamp(uv * Vec(w, h), Vec(0), Vec(w - 1, h - 1));
