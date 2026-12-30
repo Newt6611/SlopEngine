@@ -99,11 +99,18 @@ void AnimationFile(const std::filesystem::path& path) {
         AnimationTrack<glm::vec4>("Sprite.Color", {{0, {1, .5f, .25f, 1}}, {1, {0, 0, 1, 0}}}),
         AnimationTrack<glm::quat>("角色/Transform.Rotation",
                                   {{0, {1, 0, 0, 0}}, {1, {0, 0, 1, 0}}}),
-    });
+    }, {{.5, AnimationEventType::PAUSE_AUDIO, "Body/Speaker"},
+        {0, AnimationEventType::PLAY_AUDIO, ""}, {1, AnimationEventType::STOP_AUDIO, ""}});
     SaveAnimationClip(path, original);
     Check(std::holds_alternative<AnimationClip>(LoadSlopFile(path)), "Clip dispatch");
     ExpectFailure<std::runtime_error>([&] { (void)LoadParticle2D(path); });
     const auto loaded = LoadAnimationClip(path);
+    Check(loaded.Events.size() == 3 && loaded.Events[0].Type == AnimationEventType::PLAY_AUDIO &&
+              loaded.Events[0].Target.empty() && loaded.Events[1].Time == .5 &&
+              loaded.Events[1].Target == "Body/Speaker" &&
+              loaded.Events[1].Type == AnimationEventType::PAUSE_AUDIO &&
+              loaded.Events[2].Type == AnimationEventType::STOP_AUDIO,
+          "Preserve animation event times, types and relative paths");
     Check(loaded.Duration == original.Duration && loaded.Tracks.size() == original.Tracks.size(),
           "Clip duration or track count changed");
     for (std::size_t i = 0; i < original.Tracks.size(); ++i) {
@@ -186,6 +193,15 @@ void AnimationFile(const std::filesystem::path& path) {
     const AnimationClip invalid({AnimationTrack<float>("Value", {{0, INFINITY}})});
     ExpectFailure<std::runtime_error>([&] { SaveAnimationClip(path, invalid); });
     Check(LoadAnimationClip(path).Duration == original.Duration, "Failed save replaced valid clip");
+    for (auto marker : {"time: -1, event: PlayAudio", "time: 0, event: Unknown",
+                        "time: 0, event: StopAudio, target: Body//Speaker"}) {
+        std::ofstream(path) << R"(version: 1
+type: animation_clip
+data:
+  tracks: [{type: float, path: Glow.Strength, keys: [{time: 1, value: 1}]}]
+  events: [{)" << marker << "}]";
+        ExpectFailure<std::runtime_error>([&] { (void)LoadAnimationClip(path); });
+    }
 }
 
 void Translations(const std::filesystem::path& path) {

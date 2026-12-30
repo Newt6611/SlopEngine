@@ -38,14 +38,23 @@ private:
     std::vector<Keyframe<T>> keys_;
 };
 
+enum class AnimationEventType { PLAY_AUDIO, PAUSE_AUDIO, STOP_AUDIO };
+
+struct AnimationEvent {
+    double Time;
+    AnimationEventType Type;
+    std::string Target; // Empty targets the player. Otherwise a child path such as Body/Weapon.
+};
+
 struct AnimationClip {
     using Track =
         std::variant<AnimationTrack<float>, AnimationTrack<glm::vec2>, AnimationTrack<glm::vec3>,
                      AnimationTrack<glm::vec4>, AnimationTrack<glm::quat>>;
 
-    explicit AnimationClip(std::vector<Track> tracks);
+    explicit AnimationClip(std::vector<Track> tracks, std::vector<AnimationEvent> events = {});
 
     const std::vector<Track> Tracks;
+    const std::vector<AnimationEvent> Events;
     const double Duration;
     [[nodiscard]] std::size_t GetRevision() const { return revision_; }
 

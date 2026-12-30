@@ -2,6 +2,7 @@
 #include "engine/assets/scene.h"
 #include "engine/assets/sprite_animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/audio_source.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
@@ -341,6 +342,55 @@ void LineRendering() {
     canvas.DrawLine({1, 2}, {1, 6}, glm::vec4(1));
     CHECK(canvas.GetScene().SpriteItems.size() == 1);
     CHECK(canvas.GetScene().SpriteItems.front().ModelToWorld[3] == glm::vec4(1, -4, 0, 1));
+}
+
+void AnimationEvents() {
+    using enum AnimationEventType;
+    const AnimationClip clip({AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 1}})},
+                             {{0, PLAY_AUDIO, ""}, {.5, PAUSE_AUDIO, "Body/Speaker"},
+                              {.5, PLAY_AUDIO, "Body/Speaker"}, {1, STOP_AUDIO, ""}});
+    AnimationLibrary library;
+    library.AddClip("test", clip);
+    std::string events;
+    flecs::world world;
+    world.import<TransformModule>();
+    world.import<AnimationModule>();
+    auto root = world.entity().add<Transform>().emplace<AnimationPlayer>(library);
+    auto body = AddChild(root).set_name("Body");
+    auto speaker = AddChild(body).set_name("Speaker");
+    root.observe<PlayAudio>([&] { events += 'A'; });
+    speaker.observe<PauseAudio>([&] { events += 'B'; });
+    speaker.observe<PlayAudio>([&] { events += 'C'; });
+    root.observe<StopAudio>([&] { events += 'D'; });
+
+    auto& player = root.get_mut<AnimationPlayer>();
+    player.Play("test");
+    RunFrame(world, .5f);
+    CHECK(events == "ABC");
+    player.Pause();
+    RunFrame(world, 1);
+    player.Seek(.25);
+    RunFrame(world, 0);
+    CHECK(events == "ABC");
+    player.Resume();
+    RunFrame(world, 1);
+    RunFrame(world, 1);
+    CHECK(events == "ABCBCD");
+
+    events.clear();
+    player.Play("test", true);
+    player.SetSpeed(2);
+    RunFrame(world, 1);
+    CHECK(events == "ABCDABCDA");
+    player.Seek(1);
+    RunFrame(world, 0);
+    CHECK(events == "ABCDABCDA");
+    player.Seek(.75);
+    RunFrame(world, .0625f);
+    CHECK(events == "ABCDABCDA");
+    player.Stop();
+    RunFrame(world, 1);
+    CHECK(events == "ABCDABCDA");
 }
 
 void PropertyAnimation() {
@@ -1080,6 +1130,7 @@ int main() {
     RectangleRendering();
     CircleRendering();
     LineRendering();
+    AnimationEvents();
     PropertyAnimation();
     ComponentReflection();
     ComponentsAndQueries();

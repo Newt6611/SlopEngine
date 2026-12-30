@@ -185,7 +185,7 @@ void AnimationEditor::ReplaceTrack(AnimationClip::Track track, double time) {
 
 void AnimationEditor::SetTracks(std::vector<AnimationClip::Track> tracks, double time) {
     const bool rebuild = tracks.size() != clip_->Tracks.size();
-    clip_.emplace(std::move(tracks));
+    clip_.emplace(std::move(tracks), std::vector(clip_->Events));
     if (rebuild) {
         root_.destruct();
         BuildPreview();

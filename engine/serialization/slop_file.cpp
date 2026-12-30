@@ -173,6 +173,10 @@ YAML::Node Vector(const auto& vector) {
 }
 
 // These strings are the on-disk format, independent of the underlying enum values.
+constexpr std::pair<AnimationEventType, std::string_view> event_types[] = {
+    {AnimationEventType::PLAY_AUDIO, "PlayAudio"},
+    {AnimationEventType::PAUSE_AUDIO, "PauseAudio"},
+    {AnimationEventType::STOP_AUDIO, "StopAudio"}};
 constexpr std::pair<Interpolation, std::string_view> modes[] = {{Interpolation::STEP, "step"},
                                                                 {Interpolation::LINEAR, "linear"}};
 constexpr std::pair<Easing, std::string_view> curves[] = {{Easing::LINEAR, "linear"},
@@ -268,7 +272,16 @@ AnimationClip ReadAnimation(const YAML::Node& root) {
         else
             throw std::runtime_error("Unknown animation track type: " + type);
     }
-    return AnimationClip(std::move(tracks));
+    std::vector<AnimationEvent> events;
+    if (auto timeline = data["events"]) {
+        for (auto entry : Sequence(timeline)) {
+            const auto marker = Mapping(entry);
+            events.push_back({marker["time"].as<double>(),
+                              ReadEnum(event_types, String(marker["event"])),
+                              marker["target"] ? String(marker["target"]) : ""});
+        }
+    }
+    return AnimationClip(std::move(tracks), std::move(events));
 }
 
 template <class T> YAML::Node WriteTrack(const AnimationTrack<T>& track) {
@@ -794,6 +807,17 @@ void SaveAnimationClip(const std::filesystem::path& path, const AnimationClip& c
     for (const auto& track : clip.Tracks)
         tracks.push_back(std::visit([](const auto& value) { return WriteTrack(value); }, track));
     root["data"]["tracks"] = tracks;
+    for (const auto& event : clip.Events) {
+        YAML::Node marker;
+        marker["time"] = Number(event.Time);
+        marker["event"] = std::string(EnumName(event_types, event.Type));
+        if (!event.Target.empty()) {
+            if (!simdjson::validate_utf8(event.Target))
+                throw std::runtime_error("Expected a UTF-8 animation event target");
+            marker["target"] = event.Target;
+        }
+        root["data"]["events"].push_back(marker);
+    }
     WriteFile(path, root);
 }
 

@@ -74,9 +74,23 @@ double ClipDuration(const std::vector<AnimationClip::Track>& tracks) {
     }
     return duration;
 }
+
+std::vector<AnimationEvent> Timeline(std::vector<AnimationEvent> events) {
+    for (const auto& event : events) {
+        if (!std::isfinite(event.Time) || event.Time < 0)
+            log::Fatal("Animation event time must be finite and nonnegative");
+        const auto& path = event.Target;
+        if (path.starts_with('/') || path.ends_with('/') || path.contains("//") ||
+            path.contains('\0'))
+            log::Fatal("Invalid animation event target '{}'", path);
+    }
+    std::ranges::stable_sort(events, {}, &AnimationEvent::Time);
+    return events;
+}
 } // namespace
 
-AnimationClip::AnimationClip(std::vector<Track> tracks)
-    : Tracks(std::move(tracks)), Duration(ClipDuration(Tracks)) {}
+AnimationClip::AnimationClip(std::vector<Track> tracks, std::vector<AnimationEvent> events)
+    : Tracks(std::move(tracks)), Events(Timeline(std::move(events))),
+      Duration(std::max(ClipDuration(Tracks), Events.empty() ? 0.0 : Events.back().Time)) {}
 
 } // namespace slop

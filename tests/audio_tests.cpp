@@ -1,5 +1,6 @@
 #include "engine/app/project.h"
 #include "engine/audio/audio_system.h"
+#include "engine/components/animation_player.h"
 #include "engine/components/audio_source.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
@@ -21,7 +22,14 @@
     } while (false)
 
 int main() {
+    using enum slop::AnimationEventType;
+    const slop::AnimationClip timeline(
+        {slop::AnimationTrack<float>("AudioSource.Volume", {{0, 1}, {1, 0}})},
+        {{0, PLAY_AUDIO, ""}, {.25, PAUSE_AUDIO, ""}, {.5, PLAY_AUDIO, ""}, {1, STOP_AUDIO, ""}});
+    slop::AnimationLibrary library;
+    library.AddClip("audio", timeline);
     flecs::world world;
+    world.import<slop::AnimationModule>();
     world.set<slop::OneShotLimits>({.MaxVoices = 3, .MaxPerClip = 2});
     world.import<slop::AudioModule>();
     auto& audio = world.get_mut<slop::AudioSystem>();
@@ -95,6 +103,18 @@ restart_oldest: true
     CHECK(!audio.PlayOneShot(*clip, {.Priority = 9}));
     CHECK(audio.PlayOneShot(*clip, {.Priority = 11}));
     audio.StopOneShots();
+    auto animated = world.entity().set<slop::AudioSource>({.Clip = clip, .Loop = true})
+                        .emplace<slop::AnimationPlayer>(library);
+    animated.get_mut<slop::AnimationPlayer>().Play("audio");
+    slop::RunFrame(world, .125f);
+    CHECK(audio.IsPlaying());
+    slop::RunFrame(world, .125f);
+    CHECK(!audio.IsPlaying());
+    slop::RunFrame(world, .25f);
+    CHECK(audio.IsPlaying());
+    slop::RunFrame(world, .5f);
+    CHECK(!audio.IsPlaying());
+    animated.destruct();
     auto frame = [&] { slop::RunFrame(world, .01f); };
     auto source = world.entity().set<slop::AudioSource>({.Clip = clip, .Loop = true});
     frame();

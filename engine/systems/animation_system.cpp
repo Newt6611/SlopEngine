@@ -2,12 +2,59 @@
 
 #include "engine/assets/animation_clip.h"
 #include "engine/components/animation_player.h"
+#include "engine/components/audio_source.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
 
 namespace slop {
+namespace {
+flecs::entity ResolveTarget(flecs::entity target, std::string_view path) {
+    const auto world = target.world();
+    while (!path.empty()) {
+        const auto slash = path.find('/');
+        const std::string name(path.substr(0, slash));
+        const auto child = ecs_lookup_child(world, target, name.c_str());
+        if (name.empty() || !child)
+            return {};
+        target = world.entity(child);
+        if (slash == std::string_view::npos)
+            break;
+        path.remove_prefix(slash + 1);
+    }
+    return target;
+}
+
+void Dispatch(flecs::entity root, const AnimationClip& clip, double from, double to) {
+    for (const auto& event : clip.Events) {
+        if (event.Time > to)
+            break;
+        if (event.Time <= from)
+            continue;
+        auto target = ResolveTarget(root, event.Target);
+        if (!target) {
+            log::Warn("Missing animation event target '{}'", event.Target);
+            continue;
+        }
+        switch (event.Type) {
+        case AnimationEventType::PLAY_AUDIO:
+            target.emit<PlayAudio>();
+            break;
+        case AnimationEventType::PAUSE_AUDIO:
+            target.emit<PauseAudio>();
+            break;
+        case AnimationEventType::STOP_AUDIO:
+            target.emit<StopAudio>();
+            break;
+        }
+    }
+}
+} // namespace
 
 flecs::system AnimationSystem::Register(flecs::world& ecs) {
+    // Register event IDs before Flecs enters the read-only pipeline.
+    ecs.id<PlayAudio>();
+    ecs.id<PauseAudio>();
+    ecs.id<StopAudio>();
     return ecs.system<AnimationPlayer>().kind<phase::Animation>().run(Update);
 }
 
@@ -19,18 +66,11 @@ void AnimationSystem::Bind(flecs::entity root, AnimationPlayer& player) {
     // Body/Weapon/Transform.Position.x resolves relative to this player.
     const auto bind = [&](const auto& track) {
         const auto& path = track.GetPath();
-        auto target = root;
-        std::size_t start = 0;
-        for (auto slash = path.find('/'); slash != std::string::npos;
-             slash = path.find('/', start)) {
-            const auto name = path.substr(start, slash - start);
-            const auto child = ecs_lookup_child(world, target, name.c_str());
-            if (name.empty() || !child) {
-                log::Fatal("Missing child '{}' in animation path '{}'", name, path);
-            }
-            target = world.entity(child);
-            start = slash + 1;
-        }
+        const auto slash = path.rfind('/');
+        std::size_t start = slash == std::string::npos ? 0 : slash + 1;
+        auto target = start ? ResolveTarget(root, std::string_view(path).substr(0, slash)) : root;
+        if (!target || path.starts_with('/') || path.contains("//"))
+            log::Fatal("Missing child in animation path '{}'", path);
 
         const auto dot = path.find('.', start);
         const auto name = path.substr(start, dot - start);
@@ -111,9 +151,17 @@ void AnimationSystem::Update(flecs::iter& it) {
             auto players = rows.field<AnimationPlayer>(0);
             for (auto row : rows) {
                 auto& player = players[row];
-                player.Advance(rows.delta_time());
+                const auto step = player.AdvanceTime(rows.delta_time());
                 if (player.current_ && player.dirty_) {
-                    Apply(rows.entity(row), player);
+                    const auto root = rows.entity(row);
+                    Apply(root, player);
+                    const auto& clip = *player.current_;
+                    double from = step.From;
+                    for (std::size_t loop = 0; loop < step.Loops; ++loop) {
+                        Dispatch(root, clip, from, clip.Duration);
+                        from = -1.0; // Include the next loop's events at time zero.
+                    }
+                    Dispatch(root, clip, from, player.time_);
                 }
             }
         }

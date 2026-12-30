@@ -21,7 +21,8 @@ public:
     void Stop();
     void SetSpeed(float speed);
     void Seek(double seconds);
-    void Advance(double delta_seconds);
+    // Standalone sampling has no entity. AnimationSystem also dispatches crossed events.
+    void Advance(double delta_seconds) { AdvanceTime(delta_seconds); }
 
     [[nodiscard]] bool IsPlaying() const { return state_ == State::PLAYING; }
     [[nodiscard]] double GetTime() const { return time_; }
@@ -29,6 +30,12 @@ public:
 
 private:
     friend class AnimationSystem;
+
+    struct Step {
+        double From;
+        std::size_t Loops;
+    };
+    Step AdvanceTime(double delta_seconds);
 
     struct Binding {
         flecs::entity_t Target;
@@ -45,6 +52,7 @@ private:
     double time_ = 0.0;
     float speed_ = 1.0f;
     bool loop_ = false;
+    bool start_pending_ = false;
     bool dirty_ = false;
     flecs::entity_t bound_root_ = 0;
     std::vector<Binding> bindings_;

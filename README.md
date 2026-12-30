@@ -549,8 +549,35 @@ Each entry in `data.tracks` has a property `path`, a `type` and an ordered
 `keys` array. Supported types are `float`, `vec2`, `vec3`, `vec4` and `quat`.
 Quaternion components use `[x, y, z, w]` order. Each key stores `time` in seconds,
 `value`, `interpolation` and `easing`. The last two fields default to `linear` and control the segment
-to the next key. Duration comes from the latest key across all tracks.
+to the next key. The latest key or event determines the duration.
 The library supplies the clip name and the player controls speed and looping.
+
+### Animation events
+
+Add an optional `events` list alongside `tracks` under `data`. This clip controls
+an existing `AudioSource` on the player's child named `Speaker`.
+
+```yaml
+version: 1
+type: animation_clip
+data:
+  tracks:
+    - type: float
+      path: Transform.Position.y
+      keys: [{time: 0, value: 0}, {time: 1, value: 2}]
+  events:
+    - {time: 0, event: PlayAudio, target: Speaker}
+    - {time: 0.3, event: PauseAudio, target: Speaker}
+    - {time: 0.6, event: PlayAudio, target: Speaker}
+    - {time: 1, event: StopAudio, target: Speaker}
+```
+
+Import `AnimationModule` and `AudioModule` in the same world. Omit `target` for
+the player entity or use a relative path like `Body/Speaker`. During playback
+the animation system emits each crossed event in time order, including each
+loop's time-zero events. Ties follow file order. The audio system applies the
+last request per source in each frame. Seeking and standalone `Advance()`
+do not emit events.
 
 ## Particle asset files
 
