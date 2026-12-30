@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/slop.png" width="200" alt="Slop Engine’s mint-green slime mascot wearing a cube">
+</p>
+
 # Slop Engine
 
 I called it **Slop Engine** as a joke about “AI slop.” AI wrote the code.
