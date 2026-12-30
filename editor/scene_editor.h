@@ -6,6 +6,7 @@
 #include "engine/assets/sprite.h"
 #include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
+#include "picking_pass.h"
 #include "prefab_editor.h"
 #include <flecs.h>
 #include <imgui.h>
@@ -54,6 +55,7 @@ private:
     flecs::entity_t pressed_button_ = 0;
     glm::vec2 grab_{};
     slop::SpritePass sprites_;
+    std::optional<PickingPass> picking_;
     std::unique_ptr<slop::Texture> target_;
     std::unordered_map<std::string, const slop::Sprite*> textures_;
     std::unordered_map<std::string, slop::Font*> fonts_;

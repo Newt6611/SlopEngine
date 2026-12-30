@@ -1,6 +1,7 @@
 #include "engine/renderer/sprite_batch.h"
 
 #include "engine/assets/asset_manager.h"
+#include "engine/core/logger.h"
 #include "engine/renderer/render_pipeline.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/renderer/upload_batch.h"
@@ -61,6 +62,7 @@ void SpriteBatch::Init(RenderContext& context, std::optional<TextureFormat> form
 void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
                          std::span<const SpriteRenderItem> sprites) {
     draws_.clear();
+    sprite_count_ = sprites.size();
     if (sprites.empty()) {
         return;
     }
@@ -140,6 +142,22 @@ void SpriteBatch::Upload(RenderContext& context, CommandBuffer& commands,
         pipelines_[key] = context.Device.CreateGraphicsPipeline(
             format_ ? nullptr : &context.Swapchain, vertex, *fragment, GetLayout(),
             {.BlendMode = draw.Effect.Blend, .ColorFormat = format_});
+    }
+}
+
+void SpriteBatch::DrawGeometry(RenderPass& pass, std::size_t first, std::size_t count) const {
+    if (first > sprite_count_ || count > sprite_count_ - first)
+        log::Fatal("Sprite range exceeds the last upload");
+    if (!count)
+        return;
+    pass.BindIndexBuffer(*index_buffer_);
+    while (count) {
+        const auto offset = static_cast<std::uint32_t>(first % max_sprites);
+        const auto n = std::min<std::size_t>(count, max_sprites - offset);
+        pass.BindVertexBuffer(*vertex_buffers_[first / max_sprites]);
+        pass.DrawIndexed(static_cast<std::uint32_t>(n) * 6, offset * 6);
+        first += n;
+        count -= n;
     }
 }
 

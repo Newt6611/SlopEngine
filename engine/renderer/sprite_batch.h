@@ -30,6 +30,8 @@ public:
     void Init(RenderContext& context, std::optional<TextureFormat> format);
     void Upload(RenderContext& context, CommandBuffer& commands,
                 std::span<const SpriteRenderItem> sprites);
+    // Reuse the last upload with a caller-supplied pipeline and bindings.
+    void DrawGeometry(RenderPass& pass, std::size_t first, std::size_t count) const;
     void Draw(CommandBuffer& commands, RenderPass& pass, bool encode_srgb,
               const GraphicsPipeline& sprites, const Sampler& sampler,
               const Texture& white_texture) const;
@@ -52,6 +54,7 @@ private:
 
     std::optional<TextureFormat> format_;
     std::map<std::pair<const Shader*, BlendMode>, std::unique_ptr<GraphicsPipeline>> pipelines_;
+    std::size_t sprite_count_ = 0;
     std::vector<SpriteVertex> vertices_;
     std::vector<std::unique_ptr<Buffer>> vertex_buffers_;
     std::vector<DrawRange> draws_;

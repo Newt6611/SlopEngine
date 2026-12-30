@@ -13,6 +13,8 @@ add_library(slop_editor STATIC
     animation_tracks.cpp
     imgui_layer.cpp
     particle_editor.cpp
+    picking_pass.cpp
+    picking_pass.h
     prefab_editor.cpp
     prefab_editor.h
     scene_editor.cpp

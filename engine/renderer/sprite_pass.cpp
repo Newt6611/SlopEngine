@@ -55,4 +55,12 @@ void SpritePass::Render(RenderContext& context, CommandBuffer& commands, const R
     sprite_batch_.Draw(commands, *pass, encode_srgb, *pipeline_, *sampler, *white_texture_);
 }
 
+void SpritePass::DrawRange(RenderPass& pass, std::size_t first, std::size_t count,
+                           const Texture* image, Filter filter) const {
+    const auto& sampler = filter == Filter::LINEAR ? linear_ : nearest_;
+    const TextureBinding binding{image ? *image : *white_texture_, *sampler};
+    pass.BindFragmentSamplers(0, std::span{&binding, 1});
+    sprite_batch_.DrawGeometry(pass, first, count);
+}
+
 } // namespace slop

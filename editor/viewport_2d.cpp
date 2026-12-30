@@ -158,6 +158,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     ImGui::InvisibleButton("##canvas", area,
                            ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const auto& io = ImGui::GetIO();
+    const bool pick = !playing_ && ImGui::IsItemClicked();
     Vec middle = start + size * .5f;
     // Preview interaction without mutating the authored Button or firing game callbacks.
     flecs::entity_t hovered_button = 0;
@@ -196,7 +197,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             center_ -= Vec{io.MouseDelta.x, io.MouseDelta.y} * flip / pixels;
         center = center_;
         Vec world = center + offset / pixels;
-        if (ImGui::IsItemClicked()) {
+        if (pick) {
             selected_ = {};
             part_ = 0;
             for (auto i = entities_.rbegin(); i != entities_.rend(); ++i) {
@@ -264,9 +265,16 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         }
         return it->second;
     };
+    if (pick) {
+        if (!picking_)
+            picking_.emplace(context);
+        picking_->Begin();
+    }
     for (auto e : entities_) {
         if (!IsSceneVisible(e))
             continue;
+        if (pick)
+            picking_->Track(e, canvas.GetScene().SpriteItems.size());
         auto model = view * e.get<Transform>().WorldMatrix;
         if (e.has<Slider>() && e.has<Control>()) {
             auto rect = e.get<Control>();
@@ -366,6 +374,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     context.Assets.UploadPending();
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
+    if (pick)
+        picking_->Render(context, commands, sprites_, canvas.GetScene(), canvas.GetCamera(), {w, h});
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(Point(start), Point(start + size), true);
     draw->AddImage(ImGuiLayer::PreviewImage(*target_), Point(start), Point(start + size));

@@ -16,6 +16,10 @@ public:
     void Render(RenderContext& context, CommandBuffer& commands, const RenderScene& scene,
                 const Camera& camera, const ColorAttachment& target);
 
+    // Replay a single-texture range from the last Render using the currently bound pipeline.
+    void DrawRange(RenderPass& pass, std::size_t first, std::size_t count, const Texture* image,
+                   Filter filter) const;
+
 private:
     SpriteBatch sprite_batch_;
     std::unique_ptr<Sampler> nearest_, linear_;
