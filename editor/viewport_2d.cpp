@@ -315,7 +315,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             canvas.TransformSprites(first, glm::scale(model, glm::vec3(1 / unit, 1 / unit, 1)));
         }
     };
-    if (pick) {
+    const bool outline = !playing_ && selected_;
+    if (pick || outline) {
         if (!picking_)
             picking_.emplace(context);
         picking_->Begin();
@@ -326,19 +327,22 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             continue;
         const auto first = canvas.GetScene().SpriteItems.size();
         draw_entity(e);
-        if (pick) {
+        if (pick || outline) {
             if (canvas.GetScene().SpriteItems.size() != first)
                 picking_->Track(e, first);
             // ImGui draws origin handles even for entities without any geometry.
-            else if (glm::length(pick_origin_ - Position(e)) * pixels <= 9)
+            else if (pick && glm::length(pick_origin_ - Position(e)) * pixels <= 9)
                 pick_guide_ = e;
         }
     }
     context.Assets.UploadPending();
     sprites_.Render(context, commands, canvas.GetScene(), canvas.GetCamera(),
                     {.Texture = target_.get(), .ClearColor = {.028f, .045f, .074f, 1}});
-    if (pick) {
+    if (pick || outline)
         picking_->Render(context, commands, sprites_, canvas.GetScene(), canvas.GetCamera(), {w, h});
+    if (outline)
+        picking_->Outline(commands, *target_, selected_, std::clamp(int(std::round(scale.x)), 1, 3));
+    if (pick) {
         const Vec uv = (Vec{io.MousePos.x, io.MousePos.y} - start) / size;
         const auto pixel = glm::clamp(uv * Vec(w, h), Vec(0), Vec(w - 1, h - 1));
         picking_->CopyPixel(context.Device, commands, glm::uvec2(pixel));
@@ -362,18 +366,6 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 continue;
             auto pos = screen(Position(e));
             if (e == selected_) {
-                auto outline = [&](Vec extent) {
-                    auto corner = [&](float x, float y) {
-                        return screen(Vec(e.get<Transform>().WorldMatrix *
-                                          glm::vec4(extent * Vec{x, y}, 0, 1)));
-                    };
-                    draw->AddQuad(corner(-.5f, -.5f), corner(.5f, -.5f), corner(.5f, .5f),
-                                  corner(-.5f, .5f), accent, 2);
-                };
-                if (auto* sprite = e.try_get<Sprite2D>())
-                    outline(sprite->Size);
-                if (auto* rect = e.try_get<Rectangle2D>())
-                    outline(rect->Size);
                 if (auto* line = e.try_get<Line2D>()) {
                     for (auto point : {line->From, line->To}) {
                         const auto end = e.get<Transform>().WorldMatrix * glm::vec4(point, 0, 1);

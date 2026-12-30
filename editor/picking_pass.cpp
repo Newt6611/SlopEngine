@@ -6,6 +6,7 @@
 #include "engine/renderer/render_scene.h"
 #include "engine/rhi/device.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace editor {
@@ -19,6 +20,11 @@ PickingPass::PickingPass(RenderContext& context) {
     pipeline_ =
         context.Device.CreateGraphicsPipeline(nullptr, vertex, fragment, SpriteBatch::GetLayout(),
                                               {.ColorFormat = TextureFormat::R32_UINT});
+    const auto& fullscreen = context.Assets.LoadShader("fullscreen", ShaderStage::VERTEX);
+    const auto& outline = context.Assets.LoadShader("outline", ShaderStage::FRAGMENT,
+                                                    {.UniformBuffers = 1, .Textures = 1});
+    outline_ = context.Device.CreateGraphicsPipeline(nullptr, fullscreen, outline, {},
+                                                     {.ColorFormat = TextureFormat::RGBA8_SRGB});
 }
 
 void PickingPass::Track(flecs::entity entity, std::size_t first_sprite) {
@@ -28,11 +34,23 @@ void PickingPass::Track(flecs::entity entity, std::size_t first_sprite) {
     entries_.push_back({entity.id(), first_sprite});
 }
 
-flecs::entity PickingPass::Resolve(const flecs::world& world, std::uint32_t id) const {
-    if (!id || id > entries_.size())
-        return {};
-    const auto entity = entries_[id - 1].Entity;
-    return world.is_alive(entity) ? world.entity(entity) : flecs::entity{};
+void PickingPass::Outline(CommandBuffer& commands, const Texture& color, flecs::entity selected,
+                          int radius) const {
+    const auto it = std::ranges::find(entries_, selected.id(), &Entry::Entity);
+    if (it == entries_.end())
+        return;
+
+    struct OutlineUniform {
+        std::uint32_t Id;
+        std::int32_t Radius;
+    };
+    const OutlineUniform data{static_cast<std::uint32_t>(it - entries_.begin() + 1), radius};
+    auto pass =
+        commands.BeginRenderPass(ColorAttachment{.Texture = &color, .LoadOp = LoadOp::LOAD});
+    pass->BindGraphicsPipeline(*outline_);
+    pass->BindFragmentTexture(0, *target_);
+    commands.PushFragmentUniformData(0, std::as_bytes(std::span{&data, 1}));
+    pass->Draw(3);
 }
 
 const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& commands,
@@ -40,7 +58,8 @@ const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& comman
                                    const Camera& camera, TextureSize size) {
     if (!target_ || target_->GetWidth() != size.Width || target_->GetHeight() != size.Height)
         target_ = context.Device.CreateTexture(
-            {size.Width, size.Height, TextureFormat::R32_UINT, TextureUsageFlags::COLOR_TARGET});
+            {size.Width, size.Height, TextureFormat::R32_UINT,
+             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
     auto pass =
         commands.BeginRenderPass(ColorAttachment{.Texture = target_.get(), .ClearColor = {}});
     pass->BindGraphicsPipeline(*pipeline_);
@@ -77,6 +96,7 @@ const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& comman
 }
 
 void PickingPass::CopyPixel(Device& device, CommandBuffer& commands, glm::uvec2 pixel) {
+    clicked_entries_.swap(entries_);
     readback_ =
         device.CreateBuffer({.Size = sizeof(std::uint32_t),
                              .Usage = BufferUsageFlags::MAP_READ | BufferUsageFlags::COPY_DST});
@@ -105,7 +125,10 @@ std::optional<flecs::entity> PickingPass::Poll(const flecs::world& world) {
     std::memcpy(&id, readback_->GetMappedRange().data(), sizeof(id));
     readback_->Unmap();
     readback_.reset();
-    return Resolve(world, id);
+    if (!id || id > clicked_entries_.size())
+        return flecs::entity{};
+    const auto entity = clicked_entries_[id - 1].Entity;
+    return world.is_alive(entity) ? world.entity(entity) : flecs::entity{};
 }
 
 } // namespace editor

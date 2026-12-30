@@ -32,17 +32,18 @@ public:
                          std::uint32_t stride, wgpu::RenderPipeline pipeline,
                          std::uint32_t vertex_uniforms, ShaderResources fragment)
         : device_(device), formats_(formats), stride_(stride), pipeline_(std::move(pipeline)),
-          samplers_(fragment.Samplers) {
+          samplers_(fragment.Samplers), textures_(fragment.Textures) {
         if (vertex_uniforms)
             vertex_uniforms_ = {vertex_uniforms, pipeline_.GetBindGroupLayout(VertexUniformGroup)};
         if (fragment.UniformBuffers)
             fragment_uniforms_ = {fragment.UniformBuffers,
                                   pipeline_.GetBindGroupLayout(FragmentUniformGroup)};
-        if (samplers_)
+        if (samplers_ || textures_)
             sampler_layout_ = pipeline_.GetBindGroupLayout(FragmentSamplerGroup);
     }
     const DawnUniformLayout& GetVertexUniforms() const { return vertex_uniforms_; }
     const DawnUniformLayout& GetFragmentUniforms() const { return fragment_uniforms_; }
+    std::uint32_t GetTextureCount() const { return textures_; }
     std::uint32_t GetSamplerCount() const { return samplers_; }
     const wgpu::BindGroupLayout& GetSamplerLayout() const { return sampler_layout_; }
 
@@ -56,7 +57,7 @@ private:
     DawnTargetFormats formats_;
     std::uint32_t stride_;
     wgpu::RenderPipeline pipeline_;
-    std::uint32_t samplers_;
+    std::uint32_t samplers_, textures_;
     wgpu::BindGroupLayout sampler_layout_;
     DawnUniformLayout vertex_uniforms_, fragment_uniforms_;
 };

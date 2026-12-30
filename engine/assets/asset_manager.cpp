@@ -258,7 +258,7 @@ void AssetManager::UploadPending() {
 
 const Shader& AssetManager::LoadShader(const std::string& name, ShaderStage stage,
                                        ShaderResources resources) {
-    ShaderKey key{name, stage, resources.UniformBuffers, resources.Samplers};
+    ShaderKey key{name, stage, resources.UniformBuffers, resources.Samplers, resources.Textures};
     if (auto it = shaders_.find(key); it != shaders_.end()) {
         return *it->second;
     }

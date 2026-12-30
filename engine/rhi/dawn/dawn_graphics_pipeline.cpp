@@ -73,8 +73,8 @@ std::unique_ptr<Shader> DawnDevice::CreateShader(ShaderStage stage, ShaderFormat
                                                  const char* entry, ShaderResources resources) {
     if (!SupportsShaderFormat(format) || code.empty() || !entry || !*entry)
         log::Fatal("Dawn requires WGSL source and an entry point");
-    if (resources.Samplers && stage != ShaderStage::FRAGMENT)
-        log::Fatal("Dawn currently supports only fragment sampler bindings");
+    if ((resources.Samplers || resources.Textures) && stage != ShaderStage::FRAGMENT)
+        log::Fatal("Dawn currently supports texture bindings only in the fragment stage");
 
     wgpu::ShaderSourceWGSL source{};
     source.code = wgpu::StringView(reinterpret_cast<const char*>(code.data()), code.size());

@@ -41,9 +41,10 @@ endif()
 
 add_executable(editor main.cpp)
 target_link_libraries(editor PRIVATE slop_editor)
-slop_configure_game(editor sprite.slang)
+slop_configure_game(editor sprite.slang fullscreen.slang)
 add_custom_command(TARGET editor_shaders POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/picking.slang" "$<TARGET_FILE_DIR:editor>/shaders/"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/picking.slang"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/outline.slang" "$<TARGET_FILE_DIR:editor>/shaders/"
     VERBATIM
 )

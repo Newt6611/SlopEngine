@@ -57,6 +57,7 @@ public:
     virtual void BindIndexBuffer(const Buffer& buffer) = 0;
     virtual void BindFragmentSamplers(std::uint32_t first_slot,
                                       std::span<const TextureBinding> bindings) = 0;
+    virtual void BindFragmentTexture(std::uint32_t slot, const Texture& texture) = 0;
     virtual void Draw(std::uint32_t vertex_count) = 0;
     virtual void DrawIndexed(std::uint32_t index_count, std::uint32_t first_index = 0,
                              std::uint32_t vertex_offset = 0, std::uint32_t instance_count = 1) = 0;

@@ -108,6 +108,7 @@ private:
         ShaderStage Stage;
         std::uint32_t UniformBuffers;
         std::uint32_t Samplers;
+        std::uint32_t Textures;
 
         auto operator<=>(const ShaderKey&) const = default;
     };

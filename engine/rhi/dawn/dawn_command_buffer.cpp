@@ -84,8 +84,11 @@ public:
         uniforms_.Vertex.Dirty = uniforms_.Fragment.Dirty = true;
         sampler_layout_ = pipeline->GetSamplerLayout();
         sampler_count_ = pipeline->GetSamplerCount();
+        if (texture_count_ || pipeline->GetTextureCount())
+            sampler_entries_.clear();
+        texture_count_ = pipeline->GetTextureCount();
         // Auto-generated layouts belong to one pipeline. Keep the slots, not its bind group.
-        sampler_entries_.resize(std::max(sampler_entries_.size(), std::size_t{2} * sampler_count_));
+        sampler_entries_.resize(std::max(sampler_entries_.size(), std::size_t{2} * sampler_count_ + texture_count_));
         samplers_dirty_ = true;
     }
     void BindVertexBuffer(const Buffer& buffer) override {
@@ -105,21 +108,20 @@ public:
         if (!sampler_layout_ || first >= sampler_count_ || bindings.size() > sampler_count_ - first)
             log::Fatal("Fragment sampler bindings exceed the Dawn pipeline layout");
         for (std::uint32_t i = 0; i < bindings.size(); ++i) {
-            const auto* texture = dynamic_cast<const DawnTexture*>(&bindings[i].Texture);
             const auto* sampler = dynamic_cast<const DawnSampler*>(&bindings[i].Sampler);
-            if (!texture || !sampler || texture->GetDevice().Get() != device_.Get() ||
-                sampler->GetDevice().Get() != device_.Get())
-                log::Fatal("Expected a texture and sampler belonging to this Dawn device");
-            if (!HasUsage(texture->GetUsage(), TextureUsageFlags::SAMPLED) ||
-                texture->GetView().Get() == target_.Color.Get() ||
-                texture->GetView().Get() == target_.Depth.Get())
-                log::Fatal("Cannot sample a non-sampled texture or an active attachment");
+            if (!sampler || sampler->GetDevice().Get() != device_.Get())
+                log::Fatal("Expected a sampler belonging to this Dawn device");
             const auto index = 2 * (first + i);
-            sampler_entries_[index].binding = index;
-            sampler_entries_[index].textureView = texture->GetView();
+            SetTexture(index, bindings[i].Texture);
             sampler_entries_[index + 1].binding = index + 1;
             sampler_entries_[index + 1].sampler = sampler->GetNativeSampler();
         }
+        samplers_dirty_ = true;
+    }
+    void BindFragmentTexture(std::uint32_t slot, const Texture& texture) override {
+        if (slot >= texture_count_)
+            log::Fatal("Fragment texture exceeds the Dawn pipeline layout");
+        SetTexture(2 * sampler_count_ + slot, texture);
         samplers_dirty_ = true;
     }
     void Draw(std::uint32_t count) override {
@@ -149,10 +151,22 @@ public:
     }
 
 private:
+    void SetTexture(std::uint32_t index, const Texture& resource) {
+        const auto* texture = dynamic_cast<const DawnTexture*>(&resource);
+        if (!texture || texture->GetDevice().Get() != device_.Get())
+            log::Fatal("Expected a texture belonging to this Dawn device");
+        if (!HasUsage(texture->GetUsage(), TextureUsageFlags::SAMPLED) ||
+            texture->GetView().Get() == target_.Color.Get() ||
+            texture->GetView().Get() == target_.Depth.Get())
+            log::Fatal("Cannot sample a non-sampled texture or an active attachment");
+        sampler_entries_[index].binding = index;
+        sampler_entries_[index].textureView = texture->GetView();
+    }
+
     void BindResources() {
         uniforms_.Vertex.Bind(device_, pass_, VertexUniformGroup, vertex_layout_);
         uniforms_.Fragment.Bind(device_, pass_, FragmentUniformGroup, fragment_layout_);
-        if (!samplers_dirty_ || !sampler_count_)
+        if (!samplers_dirty_ || (!sampler_count_ && !texture_count_))
             return;
         for (std::uint32_t i = 0; i < sampler_count_; ++i) {
             if (!sampler_entries_[2 * i].textureView)
@@ -160,7 +174,11 @@ private:
         }
         wgpu::BindGroupDescriptor desc{};
         desc.layout = sampler_layout_;
-        desc.entryCount = 2 * sampler_count_;
+        for (std::uint32_t i = 0; i < texture_count_; ++i) {
+            if (!sampler_entries_[2 * sampler_count_ + i].textureView)
+                log::Fatal("Missing Dawn fragment texture at slot {}", i);
+        }
+        desc.entryCount = 2 * sampler_count_ + texture_count_;
         desc.entries = sampler_entries_.data();
         pass_.SetBindGroup(FragmentSamplerGroup, device_.CreateBindGroup(&desc));
         samplers_dirty_ = false;
@@ -175,7 +193,7 @@ private:
     DawnUniformLayout vertex_layout_, fragment_layout_;
     wgpu::BindGroupLayout sampler_layout_;
     std::vector<wgpu::BindGroupEntry> sampler_entries_;
-    std::uint32_t sampler_count_ = 0;
+    std::uint32_t sampler_count_ = 0, texture_count_ = 0;
     bool samplers_dirty_ = false;
     std::optional<std::uint32_t> stride_;
     std::uint32_t vertex_bytes_ = 0;
