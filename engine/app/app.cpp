@@ -3,9 +3,7 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
-#include "engine/components/scene_3d.h"
 #include "engine/input/sdl_input.h"
-#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
@@ -34,27 +32,8 @@ void App::Submit(const RunConfig& config) {
 
 App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& renderer,
          GameModule game)
-    : window_(window), input_(input), assets_(assets), renderer_(renderer) {
-    world_.import<CoreModule>();
-    world_.emplace<InputState>(input);
-    world_.emplace<AudioModule::Resources>(assets);
-    world_.system<>().kind<phase::BeginFrame>().immediate().run([this](flecs::iter& it) {
-        GuardCallback(it, [&] {
-            if (!active_)
-                return;
-            assets_.PollChanges(it.delta_time());
-            input_.Update();
-            if (auto* viewport = world_.try_get_mut<Viewport3D>())
-                viewport->Size = window_.GetDrawableSize();
-            if (active_->Canvas)
-                active_->Canvas->Begin(window_.GetDrawableSize());
-        });
-    });
-    if (game.RegisterComponents)
-        game.RegisterComponents(world_);
-    if (game.RegisterSystems)
-        game.RegisterSystems(world_);
-}
+    : window_(window), input_(input), assets_(assets), renderer_(renderer),
+      runtime_(input, assets, game) {}
 
 int App::Run(const RunConfig& config) {
     quit_requested_ = false;
@@ -66,14 +45,10 @@ int App::Run(const RunConfig& config) {
         }
         renderer_.GetDevice().ProcessEvents();
         timer.Tick();
-        active_ = &config;
-        try {
-            slop::RunFrame(world_, std::min(timer.GetDeltaTime(), config.MaxDeltaTime));
-        } catch (...) {
-            active_ = nullptr;
-            throw;
-        }
-        active_ = nullptr;
+        const float delta_time = std::min(timer.GetDeltaTime(), config.MaxDeltaTime);
+        assets_.PollChanges(delta_time);
+        input_.Update();
+        runtime_.RunFrame(delta_time, window_.GetDrawableSize(), config.Canvas);
         Submit(config);
         if (quit_requested_)
             return 0;

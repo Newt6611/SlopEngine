@@ -1758,8 +1758,8 @@ For parented bodies, keep the parent scale uniform to avoid shear.
 
 ### Desktop main loop
 
-Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its
-world and borrows the SDL window, SDL input, asset manager and renderer.
+Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns a
+`GameRuntime` and borrows the SDL window, SDL input, asset manager and renderer.
 Create those resources and any borrowed animation libraries before the app.
 
 ```cpp
@@ -1775,8 +1775,9 @@ return app.Run({.Scene = rendering.GetScene()});
 
 `Run()` polls events and exits on close before starting another frame.
 It measures elapsed seconds and optionally clamps them to `MaxDeltaTime`.
-The app's `BeginFrame` system updates input and begins the optional `Canvas`
-at the drawable size. Register client systems on `phase::BeginFrame` to use
+The app polls asset changes and updates SDL input. The runtime sets the
+3D viewport size when present and begins the optional canvas before
+running the ECS pipeline. Register client systems on `phase::BeginFrame` to use
 the updated input before camera control and gameplay. Systems in the same
 phase run in registration order. Use `phase::Overlay` to draw above the UI.
 After `RunFrame()` returns successfully, `App` uploads pending assets and glyphs
@@ -1787,6 +1788,25 @@ for a canvas-only scene.
 Keep the scene, camera, canvas and system captures alive throughout
 `Run()`. The loop retains the examples' 16 ms delay after each frame.
 Standalone worlds can still call `slop::RunFrame(world, seconds)` without SDL or a GPU.
+
+### Running one game frame
+
+A host with its own event loop can use `engine/app/game_runtime.h` directly.
+The runtime owns one Flecs world, imports `CoreModule`, binds the borrowed
+input and audio assets, then calls the optional `RegisterComponents` and
+`RegisterSystems` callbacks in order. Keep the input and assets alive
+until the runtime is destroyed.
+
+```cpp
+slop::GameRuntime runtime(input, assets, game);
+auto& world = runtime.GetWorld();
+
+// Once per frame, after the host updates input:
+runtime.RunFrame(delta_seconds, drawable_size, &canvas);
+```
+
+Omit the canvas argument for a 3D-only scene. The host handles window
+events, timing, asset polling and render submission.
 
 ### Camera and frame resources
 

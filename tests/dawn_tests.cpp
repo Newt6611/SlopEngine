@@ -1,3 +1,6 @@
+#include "test_input.h"
+#include "engine/app/game_runtime.h"
+#include "engine/renderer/canvas_2d.h"
 #include "engine/app/runtime_3d.h"
 #include "engine/components/scene_3d.h"
 #include "engine/assets/asset_manager.h"
@@ -40,6 +43,41 @@
 
 namespace {
 
+bool CheckGameRuntime(slop::AssetManager& assets) {
+    struct Frames {
+        int Count = 0;
+        float Seconds = 0;
+    };
+    const slop::GameModule game{
+        .RegisterComponents = [](flecs::world& world) { world.emplace<Frames>(); },
+        .RegisterPrefabs = nullptr,
+        .RegisterSystems = [](flecs::world& world) {
+            auto& frames = world.get_mut<Frames>();
+            world.system<>().kind<slop::phase::Gameplay>().run([&frames](flecs::iter& it) {
+                ++frames.Count;
+                frames.Seconds += it.delta_time();
+            });
+        }};
+    slop::test::TestInput input;
+    slop::GameRuntime runtime(input, assets, game);
+    auto& world = runtime.GetWorld();
+    if (&world.get<slop::InputState>().Device != &input ||
+        &world.get<slop::AudioModule::Resources>().Assets != &assets)
+        return false;
+
+    slop::Canvas2D canvas({100, 50});
+    world.system<>().kind<slop::phase::BeginFrame>().run([&canvas](flecs::iter&) {
+        canvas.DrawLine({0, 0}, {10, 10}, glm::vec4(1));
+    });
+    runtime.RunFrame(.25f, {100, 50}, &canvas);
+    runtime.RunFrame(.125f, {400, 200}, &canvas);
+    const auto& frames = world.get<Frames>();
+    slop::GameRuntime other(input, assets, game);
+    return frames.Count == 2 && frames.Seconds == .375f && other.GetWorld().get<Frames>().Count == 0 &&
+           canvas.GetScene().SpriteItems.size() == 1 &&
+           canvas.ToCanvas({200, 100}) == glm::vec2(50, 25);
+}
+
 bool CheckRuntime3D(slop::AssetManager& assets) {
     slop::SceneDefinition scene{"Runtime", {{"hidden", "Hidden", "", {}}, {"eye", "Eye", "", {}}}};
     scene.Entities[0].Visible = false;
@@ -57,15 +95,16 @@ bool CheckRuntime3D(slop::AssetManager& assets) {
                                             "Invalid 3D runtime registration order");
                                     world.add<Ready>();
                                 }};
-    flecs::world world;
+    slop::test::TestInput input;
+    slop::GameRuntime runtime(input, assets);
+    auto& world = runtime.GetWorld();
     auto instance = slop::StartScene3D(world, scene, assets, game);
     if (!world.has<Ready>() || !instance.Find("eye").has<slop::ActiveCamera>())
         return false;
     auto& viewport = world.get_mut<slop::Viewport3D>();
     const auto& rendered = world.get<slop::RenderModule>().Rendering.GetScene();
     for (const auto size : {glm::vec2{800, 600}, glm::vec2{360, 720}}) {
-        viewport.Size = size;
-        slop::RunFrame(world, 1.f / 60);
+        runtime.RunFrame(1.f / 60, glm::ivec2(size));
         if (!rendered.View || rendered.Sun || rendered.View->GetPosition() != glm::vec3(1, 2, 3) ||
             rendered.View->GetProjectionMatrix() != viewport.Projection ||
             viewport.Projection != slop::Camera3D{.VerticalFov = 45.f}
@@ -757,7 +796,8 @@ int main() try {
                        !CheckSceneLoad(*device)))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckRuntime3D(assets) || !CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
+        if (!CheckGameRuntime(assets) || !CheckRuntime3D(assets) ||
+            !CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
             !CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;

@@ -1,6 +1,8 @@
 add_library(engine STATIC
     app/project.h
     app/game_module.h
+    app/game_runtime.h
+    app/game_runtime.cpp
     app/app.h
     app/app.cpp
     app/runtime_3d.h

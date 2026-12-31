@@ -1,9 +1,6 @@
 #pragma once
 
-#include <flecs.h>
-
-#include "engine/app/game_module.h"
-#include "engine/ecs/pipeline.h"
+#include "engine/app/game_runtime.h"
 
 #include <functional>
 #include <limits>
@@ -35,7 +32,7 @@ public:
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
-    [[nodiscard]] flecs::world& GetWorld() { return world_; }
+    [[nodiscard]] flecs::world& GetWorld() { return runtime_.GetWorld(); }
     int Run(const RunConfig& config);
     // A menu or system can request exit after the current frame is submitted.
     void RequestQuit() { quit_requested_ = true; }
@@ -43,12 +40,11 @@ public:
 private:
     void Submit(const RunConfig& config);
     bool quit_requested_ = false;
-    const RunConfig* active_ = nullptr;
     SDLWindow& window_;
     SDLInput& input_;
     AssetManager& assets_;
     Renderer& renderer_;
-    flecs::world world_;
+    GameRuntime runtime_;
 };
 
 } // namespace slop
