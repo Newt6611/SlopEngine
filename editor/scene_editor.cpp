@@ -1,5 +1,9 @@
 #include "scene_editor.h"
 #include "particle_editor.h"
+#include "imgui_layer.h"
+#include "engine/assets/asset_manager.h"
+#include "engine/components/scene_3d.h"
+#include "engine/rhi/device.h"
 #include <cmath>
 
 #include "engine/components/animation_player.h"
@@ -111,6 +115,7 @@ SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesyst
         reflected_types_.emplace(type.path("::", "").c_str(), type);
     });
     Append(scene);
+    view2d_ = !std::ranges::any_of(entities_, [](flecs::entity e) { return e.has<Camera3D>(); });
 }
 
 void SceneEditor::Append(const SceneDefinition& scene) {
@@ -516,6 +521,13 @@ void SceneEditor::Inspector() {
                     if (!ImGui::Combo("Direction", &direction, "Horizontal\0Vertical\0"))
                         continue;
                     value = std::string(direction == 0 ? "HORIZONTAL" : "VERTICAL");
+                } else if (type.Name == "RigidBody3D" && field.Name == "Type") {
+                    const char* choices[] = {"STATIC", "KINEMATIC", "DYNAMIC"};
+                    const auto& current = std::get<std::string>(value);
+                    int index = current == "STATIC" ? 0 : current == "KINEMATIC" ? 1 : 2;
+                    if (!ImGui::Combo("Type", &index, choices, 3))
+                        continue;
+                    value = std::string(choices[index]);
                 } else if (!EditField(field.Name, value)) {
                     continue;
                 }
@@ -571,10 +583,65 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
     if (view2d_)
         View2D(context, commands);
     else
-        View3D();
+        View3D(context, commands);
 }
 
-void SceneEditor::View3D() {
+void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
+    const auto camera = std::ranges::find_if(entities_, [](flecs::entity e) {
+        return e.has<Camera3D>() && IsSceneVisible(e);
+    });
+    if (camera == entities_.end()) {
+        TransformGuides();
+        return;
+    }
+
+    ImGui::TextDisabled("Camera preview  /  Physics paused");
+    const auto size = ImGui::GetContentRegionAvail();
+    if (size.x < 1 || size.y < 1)
+        return;
+    const auto scale = ImGui::GetIO().DisplayFramebufferScale;
+    const unsigned w = std::max(1u, unsigned(size.x * scale.x));
+    const unsigned h = std::max(1u, unsigned(size.y * scale.y));
+    const auto& pose = camera->get<Transform>();
+    auto view = camera->get<Camera3D>().MakeCamera(float(w) / h);
+    view.SetPosition(glm::vec3(pose.WorldMatrix[3]));
+    view.SetRotation(pose.WorldRotation);
+
+    RenderScene scene;
+    for (auto entity : entities_) {
+        if (!IsSceneVisible(entity))
+            continue;
+        if (auto* sun = entity.try_get<DirectionalLight>())
+            scene.Sun = *sun;
+        if (auto* point = entity.try_get<PointLight>())
+            scene.PointLights.push_back(*point);
+        if (auto* spot = entity.try_get<SpotLight>())
+            scene.SpotLights.push_back(*spot);
+        const auto* model = entity.try_get<Model3D>();
+        const auto& matrix = entity.get<Transform>().WorldMatrix;
+        if (!model || model->Path.empty() || glm::determinant(glm::mat3(matrix)) == 0)
+            continue;
+        try {
+            const auto path = std::filesystem::absolute(Path.parent_path() / model->Path);
+            scene.MeshItems.push_back({context.Assets.LoadModel(path), matrix});
+        } catch (const std::exception& error) {
+            ImGui::TextWrapped("%s", error.what());
+            return;
+        }
+    }
+    context.Assets.UploadPending();
+    constexpr auto format = TextureFormat::RGBA8_SRGB;
+    if (!forward_)
+        forward_.emplace(format).Init(context);
+    if (!target_3d_ || target_3d_->GetWidth() != w || target_3d_->GetHeight() != h)
+        target_3d_ = context.Device.CreateTexture(
+            {w, h, format, TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+    RenderFrame frame{commands, {w, h}, false, sprites_, target_3d_.get()};
+    forward_->Render(context, frame, scene, view);
+    ImGui::Image(ImGuiLayer::PreviewImage(*target_3d_), size);
+}
+
+void SceneEditor::TransformGuides() {
     ImGui::TextDisabled("Isometric  /  Transform guides");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120);

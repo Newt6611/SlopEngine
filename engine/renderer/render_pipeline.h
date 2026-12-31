@@ -21,6 +21,7 @@ struct RenderFrame {
     TextureSize Size;
     bool PreviewLight;
     slop::SpritePass& SpritePass;
+    const Texture* ColorTarget = nullptr;
 };
 
 class RenderPipeline {

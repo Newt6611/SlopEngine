@@ -108,7 +108,10 @@ Click a folder to enter it or an asset to open or focus its tab. Refresh
 rescans the current folder. Each tab keeps its own edits and selection.
 Close a tab with Ctrl+W or Command+W.
 
-Scenes open in 2D. Switch to 3D for the isometric wireframe view. Both
+Scenes with a Camera3D open in 3D. The first visible Camera3D previews the
+scene through the forward pipeline, with field of view in degrees. Model3D
+paths are relative to the scene file. With no visible Camera3D, the 3D view
+shows isometric transform guides. Other scenes open in 2D. Both
 views edit the same hierarchy and local transforms. Transform2D exposes
 XY position, Z rotation in degrees and XY scale. The scene stores rotations
 as XYZW quaternions. One world unit spans 40 pixels at 100% zoom.
@@ -1463,6 +1466,11 @@ flecs::world world;
 world.import<slop::Physics3DModule>();
 world.get_mut<slop::PhysicsWorld3D>().SetGravity({0, -1.62f, 0});
 ```
+
+Open `examples/physics_3d/playground.slop` in the editor to inspect the
+starting poses, lights, rigid bodies and colliders. The preview stays paused.
+Save, rebuild `physics_3d_example` to copy the scene, then run the executable
+to simulate it. Keep the entity IDs `camera` and `lift` for the game controls.
 
 The [3D physics example](examples/physics_3d/) uses four unit-sized glTF
 models. Transform scale sets the visual size and collider dimensions.

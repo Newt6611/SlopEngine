@@ -205,6 +205,26 @@ void PhysicsBody3DLifetime() {
     CHECK(system.GetNumBodies() == 1);
 }
 
+void Physics3DScene() {
+    SceneDefinition scene{"Physics", {{"crate", "Crate", "", {}}}};
+    scene.Entities.front().Components = {
+        {"BoxCollider3D", {}}, {"RigidBody3D", {{"Type", std::string("DYNAMIC")}}}};
+    for (bool physics_first : {true, false}) {
+        flecs::world world;
+        if (physics_first)
+            world.import<Physics3DModule>();
+        auto crate = scene.Instantiate(world).Find("crate");
+        CHECK(crate.get<RigidBody3D>().Type == BodyType::DYNAMIC);
+        if (!physics_first) {
+            CHECK(!crate.has<PhysicsBody3D>());
+            world.import<Physics3DModule>();
+        }
+        CHECK(crate.has<PhysicsBody3D>());
+        RunFrame(world, 1.f / 30);
+        CHECK(crate.get<Transform>().Position.y < 0.f);
+    }
+}
+
 void Physics3DThrow() {
     flecs::world world;
     world.import<Physics3DModule>();
@@ -1990,6 +2010,7 @@ int main() {
     PhysicsWorldLifetime();
     PhysicsWorld3DLifetime();
     PhysicsBody3DLifetime();
+    Physics3DScene();
     Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();

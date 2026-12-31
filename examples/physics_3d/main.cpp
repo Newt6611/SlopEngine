@@ -1,11 +1,9 @@
 #include "engine/app/app.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
-#include "engine/components/box_collider_3d.h"
-#include "engine/components/fly_camera_controller.h"
-#include "engine/components/light.h"
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/rigid_body_3d.h"
+#include "engine/components/scene_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
@@ -17,7 +15,6 @@
 
 #include <SDL3/SDL_main.h>
 
-#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <vector>
@@ -34,9 +31,7 @@ int main(int, char**) {
         auto swapchain = device->CreateSwapchain(window);
         slop::AssetManager assets(*device);
         const auto& ball_model = assets.LoadModel("models/ball.glb");
-        const auto& deck = assets.LoadModel("models/deck.glb");
-        const auto& lift = assets.LoadModel("models/lift.glb");
-        const auto& crate = assets.LoadModel("models/crate.glb");
+        const auto playground = assets.LoadScene("playground.slop");
         slop::Renderer renderer(*device, *swapchain, assets);
         slop::App app(window, input, assets, renderer);
         auto& world = app.GetWorld();
@@ -45,56 +40,30 @@ int main(int, char**) {
         const auto& scene =
             world.import<slop::RenderModule>().get_mut<slop::RenderModule>().Rendering.GetScene();
 
-        const glm::vec3 eye{4.2f, 5.8f, 10.f};
-        const glm::vec3 target{-1.6f, 1.8f, 0};
-        auto camera =
-            world.entity()
-                .set<slop::Transform>(
-                    {.Position = eye,
-                     .Rotation = glm::quatLookAtRH(glm::normalize(target - eye), {0, 1, 0})})
-                .add<slop::ActiveCamera>()
-                .add<slop::FlyCameraController>();
-        camera.add<slop::Camera>();
-        world.entity().set<slop::DirectionalLight>(
-            {.SurfaceToLight = {-.55f, 1.f, .45f}, .Color = {1.f, .95f, .86f}, .Intensity = 1.3f});
-
-        // Each model is a centered unit box. Transform scale sizes both mesh and collider.
-        auto box = [&](const slop::Model& model, slop::BodyType type, glm::vec3 position,
-                       glm::vec3 size) {
-            return world.entity()
-                .set<slop::Transform>({.Position = position, .Scale = size})
-                .set<slop::RigidBody3D>({.Type = type})
-                .add<slop::BoxCollider3D>()
-                .emplace<slop::MeshRenderer>(model);
-        };
-        box(deck, slop::BodyType::STATIC, {0, -.18f, 0}, {9, .36f, 6});
-
-        flecs::entity platform;
-        std::vector<flecs::entity> crates;
+        slop::SceneInstance instance;
+        flecs::entity camera, platform;
         std::vector<flecs::entity> balls;
         float elapsed = 0;
+        float platform_height = 0;
         auto reset = [&] {
             for (auto ball : balls)
                 ball.destruct();
             balls.clear();
-            for (auto entity : crates)
-                entity.destruct();
-            crates.clear();
-            if (platform)
-                platform.destruct();
-            elapsed = 0;
-            platform = box(lift, slop::BodyType::KINEMATIC, {2.25f, .2f, 0}, {2.6f, .32f, 2.2f});
-            constexpr glm::vec3 size{.86f};
-            for (int row = 0; row < 4; ++row) {
-                const int count = 4 - row;
-                for (int i = 0; i < count; ++i) {
-                    const float x = -1.6f + (i - .5f * (count - 1)) * .95f;
-                    crates.push_back(
-                        box(crate, slop::BodyType::DYNAMIC, {x, 1.1f + row * 1.12f, 0}, size));
-                }
+            for (auto entity : instance.Entities)
+                if (entity.is_alive())
+                    entity.destruct();
+            instance = playground.Instantiate(world);
+            for (auto entity : instance.Entities) {
+                if (auto* model = entity.try_get<slop::Model3D>())
+                    entity.emplace<slop::MeshRenderer>(assets.LoadModel(model->Path));
             }
-            for (float x : {1.75f, 2.75f})
-                crates.push_back(box(crate, slop::BodyType::DYNAMIC, {x, 1.2f, 0}, size));
+            camera = instance.Find("camera");
+            platform = instance.Find("lift");
+            if (!camera || !camera.has<slop::Camera3D>() || !platform)
+                throw std::runtime_error("Playground requires a Camera3D named camera and a lift");
+            camera.add<slop::ActiveCamera>().add<slop::Camera>();
+            platform_height = platform.get<slop::Transform>().Position.y;
+            elapsed = 0;
         };
         reset();
 
@@ -140,16 +109,13 @@ int main(int, char**) {
                 const auto pixels = window.GetDrawableSize();
                 if (pixels.x > 0 && pixels.y > 0) {
                     const float aspect = static_cast<float>(pixels.x) / pixels.y;
-                    const float fov = std::max(glm::radians(40.f), 2.f * std::atan(.68f / aspect));
-                    auto& view = camera.get_mut<slop::Camera>();
-                    view.SetPerspective(fov, .1f, 100.f);
-                    view.SetAspectRatio(aspect);
+                    camera.set<slop::Camera>(camera.get<slop::Camera3D>().MakeCamera(aspect));
                     if (input.GetMouseButtonPressed(slop::MouseButton::LEFT))
                         throw_ball(pixels);
                 }
                 elapsed += it.delta_time();
                 platform.get_mut<slop::Transform>().Position.y =
-                    .2f + 1.15f * (1.f - std::cos(elapsed * 1.5f));
+                    platform_height + 1.15f * (1.f - std::cos(elapsed * 1.5f));
             });
         });
 

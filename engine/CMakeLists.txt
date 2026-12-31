@@ -50,6 +50,7 @@ add_library(engine STATIC
     modules/physics_3d_module.cpp
     components/rigid_body_2d.h
     components/rigid_body_3d.h
+    components/scene_3d.h
     components/body_type.h
     components/box_collider_2d.h
     components/box_collider_3d.h

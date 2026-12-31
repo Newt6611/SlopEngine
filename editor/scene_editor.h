@@ -6,6 +6,7 @@
 #include "engine/assets/sprite.h"
 #include "engine/components/transform.h"
 #include "engine/renderer/sprite_pass.h"
+#include "engine/renderer/forward_render_pipeline.h"
 #include "engine/serialization/slop_file.h"
 #include "picking_pass.h"
 #include "prefab_editor.h"
@@ -91,7 +92,10 @@ private:
     std::unordered_map<std::string, const slop::Sprite*> textures_;
     std::unordered_map<std::string, slop::Font*> fonts_;
     void View2D(slop::RenderContext&, slop::CommandBuffer&);
-    void View3D();
+    std::optional<slop::ForwardRenderPipeline> forward_;
+    std::unique_ptr<slop::Texture> target_3d_;
+    void View3D(slop::RenderContext&, slop::CommandBuffer&);
+    void TransformGuides();
     void Tree(flecs::entity entity, flecs::entity root = {});
 };
 } // namespace editor

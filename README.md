@@ -87,6 +87,7 @@ Run any of these commands from the repository root on macOS.
 ./build/examples/physics_2d/physics_2d_example
 ./build/examples/physics_3d/physics_3d_example
 ./build/editor/editor examples/animation/jump.slop
+./build/editor/editor examples/physics_3d/playground.slop
 ```
 
 To run the tests, use `ctest --test-dir build --output-on-failure`.

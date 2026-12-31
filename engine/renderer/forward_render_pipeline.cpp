@@ -31,8 +31,9 @@ namespace {
 constexpr auto depth_format = TextureFormat::DEPTH16_UNORM;
 
 std::unique_ptr<GraphicsPipeline>
-CreateMeshPipeline(RenderContext& context, const Swapchain* swapchain, CullMode cull_mode) {
-    const bool depth_only = !swapchain;
+CreateMeshPipeline(RenderContext& context, const Swapchain* swapchain, CullMode cull_mode,
+                   std::optional<TextureFormat> format = std::nullopt) {
+    const bool depth_only = !swapchain && !format;
     const char* name = depth_only ? "shadow" : "mesh";
     const auto& vertex_shader = context.Assets.LoadShader(name, ShaderStage::VERTEX,
                                                           {.UniformBuffers = depth_only ? 2u : 3u});
@@ -42,6 +43,7 @@ CreateMeshPipeline(RenderContext& context, const Swapchain* swapchain, CullMode 
     const GraphicsPipelineState state{
         .CullMode = cull_mode,
         .FillMode = FillMode::FILL,
+        .ColorFormat = format,
         .Depth =
             DepthState{
                 .Format = depth_format,
@@ -159,12 +161,14 @@ void PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, const 
     commands.PushFragmentUniformData(0, std::as_bytes(std::span{&lighting, 1}));
 }
 
-ForwardRenderPipeline::ForwardRenderPipeline() = default;
+ForwardRenderPipeline::ForwardRenderPipeline(std::optional<TextureFormat> color_format)
+    : color_format_(color_format) {}
 ForwardRenderPipeline::~ForwardRenderPipeline() = default;
 
 void ForwardRenderPipeline::Init(RenderContext& context) {
     auto create_pipelines = [&](CullMode cull) {
-        return Pipelines{CreateMeshPipeline(context, &context.Swapchain, cull),
+        return Pipelines{CreateMeshPipeline(context, color_format_ ? nullptr : &context.Swapchain,
+                                            cull, color_format_),
                          CreateMeshPipeline(context, nullptr, cull)};
     };
     back_culled_ = create_pipelines(CullMode::BACK);
@@ -190,8 +194,8 @@ void ForwardRenderPipeline::Init(RenderContext& context) {
         .Filter = Filter::NEAREST,
         .AddressMode = AddressMode::CLAMP_TO_EDGE,
     });
-    encode_srgb_ = !context.Swapchain.EncodesSRGB();
-    log::Info("sRGB output encoding: {}", encode_srgb_ ? "fragment shader" : "swapchain");
+    encode_srgb_ = !color_format_ && !context.Swapchain.EncodesSRGB();
+    log::Info("sRGB output encoding: {}", encode_srgb_ ? "fragment shader" : "color attachment");
     // Clears bypass the fragment shader. Keep the same displayed background on both paths.
     const glm::vec3 background_srgb{0.2f, 0.3f, 0.4f};
     const auto clear = encode_srgb_ ? background_srgb : glm::convertSRGBToLinear(background_srgb);
@@ -260,6 +264,7 @@ void ForwardRenderPipeline::Render(RenderContext& context, RenderFrame& frame,
     const auto light_camera = sun ? CreateLightCamera(*sun) : camera;
     const auto light_view_projection = light_camera.GetViewProjectionMatrix();
     RenderShadows(frame.Commands, *pipelines.Shadow, scene, light_view_projection);
+    background_.Texture = frame.ColorTarget;
     RenderMainPass(frame.Commands, *pipelines.Main, scene,
                    frame.PreviewLight ? light_camera : camera, light_view_projection);
 }

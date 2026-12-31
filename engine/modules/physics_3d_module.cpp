@@ -1,3 +1,4 @@
+#include "engine/serialization/component_registry.h"
 #include "engine/modules/modules.h"
 
 #include "engine/components/box_collider_3d.h"
@@ -147,22 +148,9 @@ template <typename Collider, typename Other> void RegisterCollider(flecs::world&
 Physics3DModule::Physics3DModule(flecs::world& ecs) {
     ecs.import<TransformModule>();
     ecs.emplace<PhysicsWorld3D>();
-    ecs.component<RigidBody3D>()
-        .member(&RigidBody3D::Type, "Type")
-        .member(&RigidBody3D::Mass, "Mass")
-        .member(&RigidBody3D::GravityScale, "GravityScale")
-        .member(&RigidBody3D::LinearDamping, "LinearDamping")
-        .member(&RigidBody3D::AngularDamping, "AngularDamping")
-        .member(&RigidBody3D::Continuous, "Continuous");
+    // Scene files use the same component paths in module and preview worlds.
+    ecs.scope(0, [&] { RegisterPhysics3DComponents(ecs); });
     ecs.component<ApplyImpulse3D>().member(&ApplyImpulse3D::Value, "Value");
-    ecs.component<SphereCollider3D>()
-        .member(&SphereCollider3D::Radius, "Radius")
-        .member(&SphereCollider3D::Offset, "Offset")
-        .member(&SphereCollider3D::IsTrigger, "IsTrigger");
-    ecs.component<BoxCollider3D>()
-        .member(&BoxCollider3D::Size, "Size")
-        .member(&BoxCollider3D::Offset, "Offset")
-        .member(&BoxCollider3D::IsTrigger, "IsTrigger");
 
     ecs.component<PhysicsBody3D>()
         .on_add([](flecs::entity entity, PhysicsBody3D& runtime) {

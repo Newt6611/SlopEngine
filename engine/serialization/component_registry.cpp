@@ -1,3 +1,7 @@
+#include "engine/components/scene_3d.h"
+#include "engine/components/rigid_body_3d.h"
+#include "engine/components/sphere_collider_3d.h"
+#include "engine/components/box_collider_3d.h"
 #include "component_registry.h"
 
 #include "engine/components/button_motion.h"
@@ -21,7 +25,8 @@ namespace slop {
 namespace {
 SceneValue FieldType(const flecs::world& view, const ecs_member_t& member) {
     if (member.count <= 1) {
-        if (member.type == view.id<std::string>() || member.type == view.id<LayoutDirection>())
+        if (member.type == view.id<std::string>() || member.type == view.id<LayoutDirection>() ||
+            member.type == view.id<BodyType>())
             return std::string{};
         if (member.type == view.id<float>())
             return 0.f;
@@ -47,10 +52,41 @@ const ecs_member_t& Meta(const flecs::world& world, flecs::entity_t type, const 
 }
 } // namespace
 
+void RegisterPhysics3DComponents(flecs::world& ecs) {
+    if (ecs.component<RigidBody3D>().has<SceneData>())
+        return;
+    ecs.component<RigidBody3D>()
+        .member(&RigidBody3D::Type, "Type")
+        .member(&RigidBody3D::Mass, "Mass")
+        .member(&RigidBody3D::GravityScale, "GravityScale")
+        .member(&RigidBody3D::LinearDamping, "LinearDamping")
+        .member(&RigidBody3D::AngularDamping, "AngularDamping")
+        .member(&RigidBody3D::Continuous, "Continuous")
+        .add<SceneData>();
+    ecs.component<SphereCollider3D>()
+        .member(&SphereCollider3D::Radius, "Radius")
+        .member(&SphereCollider3D::Offset, "Offset")
+        .member(&SphereCollider3D::IsTrigger, "IsTrigger")
+        .add<SceneData>();
+    ecs.component<BoxCollider3D>()
+        .member(&BoxCollider3D::Size, "Size")
+        .member(&BoxCollider3D::Offset, "Offset")
+        .member(&BoxCollider3D::IsTrigger, "IsTrigger")
+        .add<SceneData>();
+}
+
 void RegisterSceneComponents(flecs::world& world) {
     struct BuiltinsRegistered {};
     if (world.has<BuiltinsRegistered>())
         return;
+    RegisterPhysics3DComponents(world);
+    world.component<Model3D>().member(&Model3D::Path, "Path").add<SceneData>();
+    world.component<Camera3D>()
+        .member(&Camera3D::VerticalFov, "VerticalFov")
+        .member(&Camera3D::MinHorizontalFov, "MinHorizontalFov")
+        .member(&Camera3D::Near, "Near")
+        .member(&Camera3D::Far, "Far")
+        .add<SceneData>();
     world.component<Rectangle2D>()
         .member(&Rectangle2D::Size, "Size")
         .member(&Rectangle2D::Color, "Color")
@@ -223,6 +259,12 @@ SceneFields SceneComponent::Read(flecs::entity entity) const {
     for (const auto& field : Fields) {
         const auto& member = Meta(world, id, field);
         auto* ptr = bytes + member.offset;
+        if (member.type == world.id<BodyType>()) {
+            const auto type = *reinterpret_cast<const BodyType*>(ptr);
+            fields.emplace(field.Name, std::string(type == BodyType::STATIC ? "STATIC" :
+                type == BodyType::DYNAMIC ? "DYNAMIC" : "KINEMATIC"));
+            continue;
+        }
         if (member.type == world.id<LayoutDirection>()) {
             const auto direction = *reinterpret_cast<const LayoutDirection*>(ptr);
             fields.emplace(field.Name, std::string(direction == LayoutDirection::HORIZONTAL
@@ -254,6 +296,14 @@ void SceneComponent::Write(flecs::entity entity, const SceneFields& fields) cons
             throw std::runtime_error("Invalid field: " + Name + "." + name);
         const auto& member = Meta(world, id, field);
         auto* ptr = bytes + member.offset;
+        if (member.type == world.id<BodyType>()) {
+            const auto& type = std::get<std::string>(value);
+            if (type != "STATIC" && type != "KINEMATIC" && type != "DYNAMIC")
+                throw std::runtime_error("Invalid RigidBody3D type: " + type);
+            *reinterpret_cast<BodyType*>(ptr) = type == "STATIC" ? BodyType::STATIC :
+                type == "DYNAMIC" ? BodyType::DYNAMIC : BodyType::KINEMATIC;
+            continue;
+        }
         if (member.type == world.id<LayoutDirection>()) {
             const auto& direction = std::get<std::string>(value);
             if (direction != "HORIZONTAL" && direction != "VERTICAL")

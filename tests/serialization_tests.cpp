@@ -416,6 +416,10 @@ void ReflectedScene(const std::filesystem::path& path) {
     Check(ecs_struct_get_member(world, world.id<PointLight>(), "Color")->type ==
               world.id<glm::vec3>(),
           "Flecs reflection");
+    ApplySceneComponents(entity, {{"Model3D", {{"Path", std::string("models/crate.glb")}}},
+                                  {"Camera3D", {{"VerticalFov", 40.f}}},
+                                  {"RigidBody3D", {{"Type", std::string("KINEMATIC")}}},
+                                  {"SphereCollider3D", {{"Radius", .27f}}}});
     entity.get_mut<Button>().Clicked = true;
     entity.get_mut<Control>().Position = {45, 75};
     ApplySceneComponents(

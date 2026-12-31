@@ -43,7 +43,7 @@ endif()
 
 add_executable(editor main.cpp)
 target_link_libraries(editor PRIVATE slop_editor)
-slop_configure_game(editor sprite.slang fullscreen.slang)
+slop_configure_game(editor sprite.slang fullscreen.slang mesh.slang shadow.slang mesh_limits.h mesh_surface.h)
 add_custom_command(TARGET editor_shaders POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/picking.slang"

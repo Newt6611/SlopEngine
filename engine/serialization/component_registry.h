@@ -35,6 +35,7 @@ struct SceneComponent {
 
 // A snapshot of names and field types, independent of world-local IDs and offsets.
 using SceneRegistry = std::vector<SceneComponent>;
+void RegisterPhysics3DComponents(flecs::world& world);
 void RegisterSceneComponents(flecs::world& world);
 SceneRegistry ReflectSceneComponents(flecs::world& world);
 const SceneRegistry& ComponentRegistry();

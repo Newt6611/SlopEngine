@@ -19,7 +19,7 @@ void PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, const 
 
 class ForwardRenderPipeline final : public RenderPipeline {
 public:
-    ForwardRenderPipeline();
+    explicit ForwardRenderPipeline(std::optional<TextureFormat> color_format = std::nullopt);
     ~ForwardRenderPipeline() override;
 
     void Init(RenderContext& context) override;
@@ -45,6 +45,7 @@ private:
     std::unique_ptr<Texture> depth_texture_;
     Pipelines back_culled_;
     Pipelines two_sided_;
+    std::optional<TextureFormat> color_format_;
     bool encode_srgb_ = false;
     ColorAttachment background_;
 };
