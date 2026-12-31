@@ -21,6 +21,7 @@ data:
         Transform: {position: [0, -0.18, 0], scale: [9, 0.36, 6]}
         Model3D: {Path: models/deck.glb}
         RigidBody3D: {Type: STATIC}
+        PhysicsMaterial3D: {Friction: 0.05, Restitution: 0}
         BoxCollider3D: {}
     - id: lift
       components:

@@ -1,6 +1,7 @@
 #include "game_module.h"
 
 #include "engine/assets/scene.h"
+#include "engine/components/physics_material_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/scene_3d.h"
 #include "engine/components/sphere_collider_3d.h"
@@ -49,6 +50,7 @@ void ThrowBall(flecs::world& world, Playground& game, const slop::Input& input) 
                         {.Position = pose.Position + direction * .65f, .Scale = glm::vec3{.54f}})
                     .set<slop::RigidBody3D>(
                         {.Type = slop::BodyType::DYNAMIC, .Mass = mass, .Continuous = true})
+                    .set<slop::PhysicsMaterial3D>({.Friction = .4f, .Restitution = .65f})
                     .add<slop::SphereCollider3D>()
                     .set<slop::Model3D>({"models/ball.glb"});
     ball.emit<slop::ApplyImpulse3D>({direction * (mass * speed)});

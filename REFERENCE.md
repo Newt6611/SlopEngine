@@ -1571,6 +1571,33 @@ after editing scale, rigid body settings or collider settings. These changes
 rebuild the Jolt body and reset velocity. `IsTrigger` creates a sensor.
 3D contact events are not implemented yet.
 
+#### Friction and bounce
+
+Add an optional `PhysicsMaterial3D` to the same entity as the rigid body
+and its box or sphere. In the editor, stop Play and select `deck` to edit
+the surface in the Inspector. The playground uses low friction on the deck
+and a bouncy material on thrown balls.
+
+```yaml
+PhysicsMaterial3D: {Friction: 0.05, Restitution: 0}
+```
+
+```cpp
+#include "engine/components/physics_material_3d.h"
+
+ball.set<slop::PhysicsMaterial3D>({.Friction = .4f, .Restitution = .65f});
+```
+
+Friction resists sliding. Jolt combines the two friction coefficients using
+their geometric mean, so zero on either surface removes contact friction.
+Restitution controls rebound speed along the contact normal. Jolt uses the
+larger coefficient of the two surfaces. Slop clamps friction to zero or
+higher and restitution to [0, 1] when applying them to Jolt.
+
+Use `set` or call `modified<slop::PhysicsMaterial3D>()` after mutating the
+component. Changes preserve the body's velocity. Removing it restores
+the defaults of 0.2 friction and zero restitution.
+
 #### 3D simulation and transform ownership
 
 `RunFrame(world, delta_seconds)` runs the physics phase after animation and

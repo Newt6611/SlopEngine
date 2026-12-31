@@ -2,6 +2,7 @@
 #include "engine/modules/modules.h"
 
 #include "engine/components/box_collider_3d.h"
+#include "engine/components/physics_material_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/transform.h"
@@ -36,6 +37,16 @@ JPH::EMotionType NativeType(BodyType type) {
 
 JPH::BodyInterface& Bodies(flecs::entity entity) {
     return PhysicsBody3D::System(entity.world().get_mut<PhysicsWorld3D>()).GetBodyInterface();
+}
+
+PhysicsMaterial3D Surface(const PhysicsMaterial3D* material) {
+    if (!material)
+        return {};
+    return {.Friction = std::isfinite(material->Friction) ? std::max(0.f, material->Friction)
+                                                         : PhysicsMaterial3D{}.Friction,
+            .Restitution = std::isfinite(material->Restitution)
+                               ? std::clamp(material->Restitution, 0.f, 1.f)
+                               : PhysicsMaterial3D{}.Restitution};
 }
 
 void DestroyBody(flecs::entity entity, PhysicsBody3D& runtime) {
@@ -104,6 +115,9 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     JPH::BodyCreationSettings settings(shape, position, rotation, NativeType(body.Type), layer);
     settings.mUserData = entity.id();
     settings.mIsSensor = trigger;
+    const auto surface = Surface(entity.try_get<PhysicsMaterial3D>());
+    settings.mFriction = surface.Friction;
+    settings.mRestitution = surface.Restitution;
     settings.mGravityFactor = body.GravityScale;
     settings.mLinearDamping = std::max(0.f, body.LinearDamping);
     settings.mAngularDamping = std::max(0.f, body.AngularDamping);
@@ -159,6 +173,23 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
         .on_remove(DestroyBody);
     RegisterCollider<BoxCollider3D, SphereCollider3D>(ecs);
     RegisterCollider<SphereCollider3D, BoxCollider3D>(ecs);
+    // Surface edits preserve the body's pose, velocity and identity.
+    ecs.observer<const PhysicsMaterial3D>()
+        .event(flecs::OnAdd)
+        .event(flecs::OnSet)
+        .event(flecs::OnRemove)
+        .each([](flecs::iter& it, std::size_t i, const PhysicsMaterial3D& material) {
+            if (ecs_is_fini(it.world().c_ptr()))
+                return;
+            auto entity = it.entity(i);
+            const auto* runtime = entity.try_get<PhysicsBody3D>();
+            if (!runtime || runtime->Body.IsInvalid())
+                return;
+            const auto surface = Surface(it.event() == flecs::OnRemove ? nullptr : &material);
+            auto& bodies = Bodies(entity);
+            bodies.SetFriction(runtime->Body, surface.Friction);
+            bodies.SetRestitution(runtime->Body, surface.Restitution);
+        });
     ecs.observer<const PhysicsBody3D>()
         .with(flecs::Any)
         .event<ApplyImpulse3D>()

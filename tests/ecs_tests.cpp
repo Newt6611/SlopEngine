@@ -23,6 +23,7 @@
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/circle_collider_2d.h"
 #include "engine/components/physics_material_2d.h"
+#include "engine/components/physics_material_3d.h"
 #include "engine/components/rigid_body_2d.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
@@ -224,6 +225,66 @@ void Physics3DScene() {
         RunFrame(world, 1.f / 30);
         CHECK(crate.get<Transform>().Position.y < 0.f);
     }
+}
+
+void Physics3DMaterial() {
+    flecs::world world;
+    world.import<Physics3DModule>();
+    auto& system = PhysicsBody3D::System(world.get_mut<PhysicsWorld3D>());
+    const auto& bodies = system.GetBodyInterface();
+    auto ball = world.entity()
+                    .set<PhysicsMaterial3D>({.Friction = .4f, .Restitution = .8f})
+                    .add<Transform>()
+                    .add<SphereCollider3D>()
+                    .set<RigidBody3D>({.Type = BodyType::DYNAMIC});
+    const auto id = ball.get<PhysicsBody3D>().Body;
+    CHECK(bodies.GetFriction(id) == .4f && bodies.GetRestitution(id) == .8f);
+    ball.emit<ApplyImpulse3D>({{3, 0, 0}});
+    ball.set<PhysicsMaterial3D>({.Friction = -1, .Restitution = 2});
+    CHECK(bodies.GetFriction(id) == 0 && bodies.GetRestitution(id) == 1);
+    ball.remove<PhysicsMaterial3D>();
+    CHECK(ball.get<PhysicsBody3D>().Body == id && bodies.GetLinearVelocity(id).GetX() == 3);
+    CHECK(bodies.GetFriction(id) == .2f && bodies.GetRestitution(id) == 0);
+    ball.set<PhysicsMaterial3D>({.Friction = .7f, .Restitution = .5f});
+    ball.set<SphereCollider3D>({.Radius = .25f});
+    const auto rebuilt = ball.get<PhysicsBody3D>().Body;
+    CHECK(bodies.GetFriction(rebuilt) == .7f && bodies.GetRestitution(rebuilt) == .5f);
+}
+
+void Physics3DSlideAndBounce() {
+    flecs::world world;
+    world.import<Physics3DModule>();
+    world.entity()
+        .set<Transform>({.Position = {0, -.5f, 0}})
+        .add<RigidBody3D>()
+        .set<BoxCollider3D>({.Size = {30, 1, 10}})
+        .set<PhysicsMaterial3D>({.Friction = 1});
+    auto slide = [&](float z, float friction) {
+        auto box = world.entity()
+                       .set<Transform>({.Position = {0, .5f, z}})
+                       .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                       .add<BoxCollider3D>()
+                       .set<PhysicsMaterial3D>({.Friction = friction});
+        box.emit<ApplyImpulse3D>({{3, 0, 0}});
+        return box;
+    };
+    auto drop = [&](float z, float restitution) {
+        return world.entity()
+            .set<Transform>({.Position = {-4, 3.5f, z}})
+            .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+            .add<SphereCollider3D>()
+            .set<PhysicsMaterial3D>({.Restitution = restitution});
+    };
+    const auto ice = slide(-2, 0);
+    const auto rough = slide(2, 1);
+    const auto soft = drop(-2, 0);
+    const auto rubber = drop(2, .9f);
+    for (int i = 0; i < 90; ++i)
+        RunFrame(world, 1.f / 60);
+    CHECK(ice.get<Transform>().Position.x > 4.f);
+    CHECK(rough.get<Transform>().Position.x < 1.f);
+    CHECK(std::abs(soft.get<Transform>().Position.y - .5f) < .05f);
+    CHECK(rubber.get<Transform>().Position.y > 2.f);
 }
 
 void Physics3DThrow() {
@@ -2047,6 +2108,8 @@ int main() {
     PhysicsBody3DLifetime();
     Physics3DScene();
     Physics3DColliderPreview();
+    Physics3DMaterial();
+    Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();

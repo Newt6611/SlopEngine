@@ -1,4 +1,5 @@
 #include "engine/components/scene_3d.h"
+#include "engine/components/physics_material_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/box_collider_3d.h"
@@ -62,6 +63,10 @@ void RegisterPhysics3DComponents(flecs::world& ecs) {
         .member(&RigidBody3D::LinearDamping, "LinearDamping")
         .member(&RigidBody3D::AngularDamping, "AngularDamping")
         .member(&RigidBody3D::Continuous, "Continuous")
+        .add<SceneData>();
+    ecs.component<PhysicsMaterial3D>()
+        .member(&PhysicsMaterial3D::Friction, "Friction")
+        .member(&PhysicsMaterial3D::Restitution, "Restitution")
         .add<SceneData>();
     ecs.component<SphereCollider3D>()
         .member(&SphereCollider3D::Radius, "Radius")
