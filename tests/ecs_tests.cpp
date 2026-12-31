@@ -27,6 +27,7 @@
 #include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/raycast_2d.h"
 #include "engine/physics/physics_world_2d.h"
 #include "engine/physics/physics_body_2d.h"
 #include "engine/renderer/canvas_2d.h"
@@ -502,6 +503,37 @@ void PhysicsFiltering() {
         CHECK(contacts == (trigger ? 0 : 1));
         CHECK(overlaps == (trigger ? 1 : 0));
     }
+}
+
+void PhysicsRaycast() {
+    flecs::world world;
+    constexpr glm::vec2 from{1, 2}, to{11, 2};
+    CHECK(!Raycast2D(world, from, to));
+    world.import<Physics2DModule>();
+    CHECK(!Raycast2D(world, from, to));
+    auto wall = world.entity()
+                    .set<Transform>({.Position = {8, 2, 0}})
+                    .add<RigidBody2D>()
+                    .set<BoxCollider2D>({.Size = {2, 2}});
+    auto ring = world.entity()
+                    .set<Transform>({.Position = {4, 2, 0}})
+                    .add<RigidBody2D>()
+                    .set<CircleCollider2D>({.Radius = 1, .IsTrigger = true, .Filter = {2, 1}});
+    const auto near = Raycast2D(world, from, to);
+    CHECK(near && near->Entity == ring);
+    CHECK(glm::distance(near->Point, glm::vec2(3, 2)) < .001f);
+    CHECK(glm::distance(near->Normal, glm::vec2(-1, 0)) < .001f);
+    CHECK(std::abs(near->Distance - 2.f) < .001f);
+    const auto far = Raycast2D(world, from, to, {.Mask = 1});
+    CHECK(far && far->Entity == wall && std::abs(far->Distance - 6.f) < .001f);
+    CHECK(!Raycast2D(world, from, to, {.Category = 4, .Mask = 2}));
+    CHECK(!Raycast2D(world, from, from));
+    CHECK(!Raycast2D(world, from, {2, 2}));
+    const auto inside = Raycast2D(world, {4, 2}, to);
+    CHECK(inside && inside->Entity == wall);
+    ring.destruct();
+    const auto remaining = Raycast2D(world, from, to);
+    CHECK(remaining && remaining->Entity == wall);
 }
 
 void AnimationEasing() {
@@ -1616,6 +1648,7 @@ int main() {
     PhysicsCollisions();
     PhysicsTriggers();
     PhysicsFiltering();
+    PhysicsRaycast();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

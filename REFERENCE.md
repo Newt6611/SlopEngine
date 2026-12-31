@@ -1366,6 +1366,29 @@ ring.get_mut<slop::CircleCollider2D>().Filter.Mask = player | enemy;
 ring.modified<slop::CircleCollider2D>();
 ```
 
+#### 2D raycasts
+
+Include `engine/physics/raycast_2d.h`. Pass two world-space points to query
+the segment between them. In the example, a yellow line extends up to five
+meters below the pink ball and stops at the first solid surface.
+
+```cpp
+constexpr std::uint64_t solid = 1ULL;
+const auto to = from + glm::vec2{0, -5};
+if (auto hit = slop::Raycast2D(world, from, to, {.Category = player, .Mask = solid})) {
+    line.To = hit->Point;
+}
+```
+
+The closest hit contains the Flecs `Entity`, world-space `Point`, surface
+`Normal` and `Distance` in meters from the start. The ray skips shapes already
+overlapping its start. Triggers participate when both filters allow them.
+The example assigns the ring a separate category to exclude it from the ray.
+
+A miss, a zero-length segment or a world without `Physics2DModule` returns
+`std::nullopt`. Queries read the current Box2D state. Run after the physics
+phase to see the results of this frame's simulation.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

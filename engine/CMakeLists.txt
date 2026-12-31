@@ -55,6 +55,8 @@ add_library(engine STATIC
     physics/physics_body_2d.h
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp
+    physics/raycast_2d.h
+    physics/raycast_2d.cpp
     ecs/pipeline.h
     ecs/pipeline.cpp
     components/audio_source.h

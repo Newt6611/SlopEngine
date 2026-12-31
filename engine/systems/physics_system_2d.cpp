@@ -20,12 +20,8 @@ template <typename Event> void EmitContact(flecs::world& world, b2ShapeId first,
     if (!b2Shape_IsValid(first) || !b2Shape_IsValid(second))
         return;
 
-    auto owner = [&](b2ShapeId shape) {
-        const auto data = b2Body_GetUserData(b2Shape_GetBody(shape));
-        return world.entity(reinterpret_cast<flecs::entity_t>(data));
-    };
-    flecs::entity a = owner(first);
-    flecs::entity b = owner(second);
+    auto a = ShapeOwner(world, first);
+    auto b = ShapeOwner(world, second);
     a.emit<Event>({b});
     // A sensor visitor also reports the same overlap with the roles reversed.
     if (!b2Shape_IsSensor(second))
