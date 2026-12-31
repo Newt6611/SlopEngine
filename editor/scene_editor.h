@@ -7,6 +7,7 @@
 #include "engine/assets/sprite.h"
 #include "engine/components/transform.h"
 #include "engine/renderer/sprite_pass.h"
+#include "engine/renderer/renderer.h"
 #include "engine/renderer/forward_render_pipeline.h"
 #include "engine/serialization/slop_file.h"
 #include "picking_pass.h"
@@ -117,7 +118,8 @@ private:
     void GizmoShortcuts();
     bool Gizmo3D(const slop::Camera& camera);
     void View2D(slop::RenderContext&, slop::CommandBuffer&);
-    std::optional<slop::ForwardRenderPipeline> forward_;
+    std::optional<slop::Renderer> renderer_3d_;
+    const slop::ForwardRenderPipeline* forward_ = nullptr; // Owned by renderer_3d_.
     std::unique_ptr<slop::Texture> target_3d_;
     void View3D(slop::RenderContext&, slop::CommandBuffer&);
     bool show_colliders_ = false;

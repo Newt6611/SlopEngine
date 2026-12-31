@@ -21,7 +21,9 @@ std::unique_ptr<GraphicsPipeline> PostProcess2D::CreateEffect(RenderContext& con
         return context.Device.CreateGraphicsPipeline(nullptr, vertex, shader, {},
                                                      {.ColorFormat = format_});
     }
-    return context.Device.CreateGraphicsPipeline(&context.Swapchain, vertex, shader, {});
+    return context.Device.CreateGraphicsPipeline(
+        context.OutputFormat ? nullptr : &context.Swapchain, vertex, shader, {},
+        {.ColorFormat = context.OutputFormat});
 }
 
 TextureBinding PostProcess2D::PrepareTarget(Device& device, TextureSize size,

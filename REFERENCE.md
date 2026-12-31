@@ -874,7 +874,7 @@ renderer.Render(rendering.GetScene(), camera, canvas);
 One call draws the world first, then loads the same color target and
 blends the canvas over it without depth testing. The canvas uses its
 own camera. Empty canvases skip the extra pass. Scene pipelines must store
-their final swapchain color for the overlay.
+their final color attachment for the overlay.
 
 `Renderer` initializes one `SpritePass` at construction. `RenderPipeline2D`
 and `CanvasRenderer` share it across pipeline changes. Ship `sprite.slang`
@@ -1964,7 +1964,7 @@ public:
 
     void Render(slop::RenderContext&, slop::RenderFrame& frame, const slop::RenderScene&,
                 const slop::Camera&) override {
-        slop::ColorAttachment color;
+        slop::ColorAttachment color{.Texture = frame.ColorTarget};
         color.ClearColor = {0.0f, 1.0f, 0.0f, 1.0f};
         auto pass = frame.Commands.BeginRenderPass(color);
     }
@@ -1978,10 +1978,42 @@ renderer.Render({}, camera);
 Call `SetPipeline` between frames. The renderer keeps the current pipeline
 until the new one finishes initialization. `RenderContext` provides the
 device, swapchain and assets. `RenderFrame` provides the command buffer,
-size, light preview flag and access to the shared sprite pass. End every pass before
-returning and leave submission to the renderer.
+size, light preview flag, final color target and shared sprite pass. End every
+pass before returning. The host that created the command buffer submits it.
 To switch back, include `engine/renderer/forward_render_pipeline.h` and call
 `renderer.SetPipeline(std::make_unique<slop::ForwardRenderPipeline>())`.
+
+### Render into a viewport texture
+
+Choose the output format when creating a renderer. A window renderer uses
+`Render` and manages swapchain acquisition and submission. A texture renderer
+uses `RenderTo` and records into a command buffer supplied by the host.
+
+```cpp
+constexpr auto format = slop::TextureFormat::RGBA8_SRGB;
+slop::RenderContext viewport{*device, *swapchain, assets, format};
+slop::Renderer renderer(viewport, std::make_unique<slop::RenderPipeline2D>());
+auto target = device->CreateTexture({
+    1280, 720, format,
+    slop::TextureUsageFlags::COLOR_TARGET | slop::TextureUsageFlags::SAMPLED,
+});
+
+auto commands = device->CreateCommandBuffer();
+renderer.RenderTo(*commands, *target, scene, camera, &canvas);
+// The host can now sample the viewport in another pass.
+commands->Submit();
+```
+
+Omit the last argument for a scene without an overlay. Resizing only requires
+a new target of the same format. The renderer uses the texture's dimensions.
+`RenderTo` leaves the swapchain untouched. Read the command buffer's stats
+for this path. `GetLastFrameStats` tracks window submissions only.
+
+In a custom pipeline, use `context.OutputFormat` to build the final pipeline,
+`context.NeedsSRGBEncoding()` for manual output encoding and
+`frame.ColorTarget` as the final attachment. The target is null for a window.
+For `PostProcess2D`, use `Output::FINAL` for the last effect and
+`Output::TEXTURE` for intermediate passes.
 
 ## Import a static model
 

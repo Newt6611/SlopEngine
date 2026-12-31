@@ -12,7 +12,7 @@ namespace slop {
 // The client chooses pass order and keeps any intermediate targets it needs.
 class PostProcess2D final {
 public:
-    enum class Output { WINDOW, TEXTURE };
+    enum class Output { FINAL, TEXTURE, WINDOW = FINAL };
 
     explicit PostProcess2D(TextureFormat format) : format_(format) {}
     void Init(RenderContext& context, SamplerDesc sampler = {});

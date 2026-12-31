@@ -712,13 +712,17 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     }
     context.Assets.UploadPending();
     constexpr auto format = TextureFormat::RGBA8_SRGB;
-    if (!forward_)
-        forward_.emplace(format).Init(context);
+    if (!renderer_3d_) {
+        auto viewport = context;
+        viewport.OutputFormat = format;
+        auto pipeline = std::make_unique<ForwardRenderPipeline>();
+        forward_ = pipeline.get();
+        renderer_3d_.emplace(viewport, std::move(pipeline));
+    }
     if (!target_3d_ || target_3d_->GetWidth() != w || target_3d_->GetHeight() != h)
         target_3d_ = context.Device.CreateTexture(
             {w, h, format, TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
-    RenderFrame frame{commands, {w, h}, scene.PreviewLight, sprites_, target_3d_.get()};
-    forward_->Render(context, frame, scene, *scene.View);
+    renderer_3d_->RenderTo(commands, *target_3d_, scene, *scene.View);
     ImGui::Image(ImGuiLayer::PreviewImage(*target_3d_), size);
     if (show_colliders_)
         DrawColliders();

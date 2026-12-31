@@ -17,6 +17,8 @@ public:
     Renderer(Device& device, const Swapchain& swapchain, AssetManager& assets,
              std::unique_ptr<RenderPipeline> pipeline);
 
+    Renderer(RenderContext context, std::unique_ptr<RenderPipeline> pipeline);
+
     [[nodiscard]] Device& GetDevice() const { return context_.Device; }
 
     // Snapshot of the last submitted Render call. Zero before rendering or when minimized.
@@ -27,7 +29,13 @@ public:
     void Render(const RenderScene& scene, const Camera& camera, const Canvas2D& canvas,
                 bool preview_light = false);
 
+    // Record into the host's command buffer without acquiring or submitting a drawable.
+    void RenderTo(CommandBuffer& commands, const Texture& target, const RenderScene& scene,
+                  const Camera& camera, const Canvas2D* canvas = nullptr);
+
 private:
+    void Record(RenderFrame& frame, const RenderScene& scene, const Camera& camera,
+                const Canvas2D* canvas);
     void RenderInternal(const RenderScene& scene, const Camera& camera, bool preview_light,
                         const Canvas2D* canvas);
 

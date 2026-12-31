@@ -15,7 +15,7 @@ public:
         post_.Init(context);
         bright_ = post_.CreateEffect(context, "bright_pass", Output::TEXTURE);
         blur_ = post_.CreateEffect(context, "blur", Output::TEXTURE);
-        composite_ = post_.CreateEffect(context, "bloom", Output::WINDOW, 2);
+        composite_ = post_.CreateEffect(context, "bloom", Output::FINAL, 2);
     }
 
     void Render(slop::RenderContext& context, slop::RenderFrame& frame,
@@ -44,8 +44,8 @@ public:
         post_.Draw(frame.Commands, *blur_, {glow}, intermediate_.get(), Blur{2.f / width, 0, 0, 0});
         post_.Draw(frame.Commands, *blur_, {horizontal}, highlights_.get(),
                    Blur{0, 2.f / height, 0, 0});
-        post_.Draw(frame.Commands, *composite_, {original, glow}, nullptr,
-                   Bloom{1.3f, !context.Swapchain.EncodesSRGB(), 1, 1.f});
+        post_.Draw(frame.Commands, *composite_, {original, glow}, frame.ColorTarget,
+                   Bloom{1.3f, context.NeedsSRGBEncoding(), 1, 1.f});
     }
 
 private:

@@ -19,7 +19,7 @@ glm::mat4 PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, c
 
 class ForwardRenderPipeline final : public RenderPipeline {
 public:
-    explicit ForwardRenderPipeline(std::optional<TextureFormat> color_format = std::nullopt);
+    ForwardRenderPipeline();
     ~ForwardRenderPipeline() override;
 
     void Init(RenderContext& context) override;
@@ -46,7 +46,6 @@ private:
     std::unique_ptr<Texture> depth_texture_;
     Pipelines back_culled_;
     Pipelines two_sided_;
-    std::optional<TextureFormat> color_format_;
     bool encode_srgb_ = false;
     glm::mat4 view_projection_{1.f};
     ColorAttachment background_;

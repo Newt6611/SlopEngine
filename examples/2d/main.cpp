@@ -44,12 +44,12 @@ public:
     void Init(slop::RenderContext& context) override {
         using Output = slop::PostProcess2D::Output;
         post_.Init(context);
-        grayscale_ = post_.CreateEffect(context, "grayscale", Output::WINDOW);
+        grayscale_ = post_.CreateEffect(context, "grayscale", Output::FINAL);
         bright_ = post_.CreateEffect(context, "bright_pass", Output::TEXTURE);
         blur_ = post_.CreateEffect(context, "blur", Output::TEXTURE);
-        composite_ = post_.CreateEffect(context, "bloom", Output::WINDOW, 2);
-        bright_preview_ = post_.CreateEffect(context, "bright_pass", Output::WINDOW);
-        blur_preview_ = post_.CreateEffect(context, "blur", Output::WINDOW);
+        composite_ = post_.CreateEffect(context, "bloom", Output::FINAL, 2);
+        bright_preview_ = post_.CreateEffect(context, "bright_pass", Output::FINAL);
+        blur_preview_ = post_.CreateEffect(context, "blur", Output::FINAL);
     }
 
     void Render(slop::RenderContext& context, slop::RenderFrame& frame,
@@ -66,16 +66,16 @@ public:
         const auto clear = glm::convertSRGBToLinear(glm::vec3{0.06f, 0.08f, 0.16f});
         const auto original =
             post_.RenderScene(context, frame, scene, camera, {clear.r, clear.g, clear.b, 1});
-        const std::uint32_t encode_srgb = !context.Swapchain.EncodesSRGB();
+        const std::uint32_t encode_srgb = context.NeedsSRGBEncoding();
         if (input_.GetKeyDown(slop::Key::Q)) {
-            post_.Draw(frame.Commands, *grayscale_, {original}, nullptr, encode_srgb);
+            post_.Draw(frame.Commands, *grayscale_, {original}, frame.ColorTarget, encode_srgb);
             return;
         }
 
         // Only light brighter than SDR white contributes to bloom.
         constexpr float threshold = 1.0f;
         if (input_.GetKeyDown(slop::Key::R)) {
-            post_.Draw(frame.Commands, *bright_preview_, {original}, nullptr,
+            post_.Draw(frame.Commands, *bright_preview_, {original}, frame.ColorTarget,
                        BrightUniform{threshold, encode_srgb});
             return;
         }
@@ -91,7 +91,7 @@ public:
         post_.Draw(frame.Commands, *blur_, {preview_blur ? original : highlights},
                    intermediate_.get(), BlurUniform{1.0f / width, 0.0f, 0});
         if (preview_blur) {
-            post_.Draw(frame.Commands, *blur_preview_, {horizontal}, nullptr,
+            post_.Draw(frame.Commands, *blur_preview_, {horizontal}, frame.ColorTarget,
                        BlurUniform{0.0f, 1.0f / height, encode_srgb});
             return;
         }
@@ -99,7 +99,7 @@ public:
         // Horizontal blur has consumed the sharp highlights, so reuse their texture.
         post_.Draw(frame.Commands, *blur_, {horizontal}, highlights_.get(),
                    BlurUniform{0.0f, 1.0f / height, 0});
-        post_.Draw(frame.Commands, *composite_, {original, highlights}, nullptr,
+        post_.Draw(frame.Commands, *composite_, {original, highlights}, frame.ColorTarget,
                    BloomUniform{0.8f, encode_srgb, !input_.GetKeyDown(slop::Key::L),
                                 std::exp2(static_cast<float>(exposure_stops_))});
     }

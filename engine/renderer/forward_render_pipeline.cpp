@@ -162,14 +162,13 @@ glm::mat4 PushMeshFrameUniforms(CommandBuffer& commands, const Camera& camera, c
     return view_projection;
 }
 
-ForwardRenderPipeline::ForwardRenderPipeline(std::optional<TextureFormat> color_format)
-    : color_format_(color_format) {}
+ForwardRenderPipeline::ForwardRenderPipeline() = default;
 ForwardRenderPipeline::~ForwardRenderPipeline() = default;
 
 void ForwardRenderPipeline::Init(RenderContext& context) {
+    const auto* swapchain = context.OutputFormat ? nullptr : &context.Swapchain;
     auto create_pipelines = [&](CullMode cull) {
-        return Pipelines{CreateMeshPipeline(context, color_format_ ? nullptr : &context.Swapchain,
-                                            cull, color_format_),
+        return Pipelines{CreateMeshPipeline(context, swapchain, cull, context.OutputFormat),
                          CreateMeshPipeline(context, nullptr, cull)};
     };
     back_culled_ = create_pipelines(CullMode::BACK);
@@ -195,7 +194,7 @@ void ForwardRenderPipeline::Init(RenderContext& context) {
         .Filter = Filter::NEAREST,
         .AddressMode = AddressMode::CLAMP_TO_EDGE,
     });
-    encode_srgb_ = !color_format_ && !context.Swapchain.EncodesSRGB();
+    encode_srgb_ = context.NeedsSRGBEncoding();
     log::Info("sRGB output encoding: {}", encode_srgb_ ? "fragment shader" : "color attachment");
     // Clears bypass the fragment shader. Keep the same displayed background on both paths.
     const glm::vec3 background_srgb{0.2f, 0.3f, 0.4f};

@@ -13,7 +13,7 @@ void CanvasRenderer::Render(RenderContext& context, RenderFrame& frame,
 
     // Keep the world color, leaving its depth buffer out of the screen-space pass.
     frame.SpritePass.Render(context, frame.Commands, canvas.GetScene(), canvas.GetCamera(),
-                            {.LoadOp = LoadOp::LOAD});
+                            {.Texture = frame.ColorTarget, .LoadOp = LoadOp::LOAD});
 }
 
 } // namespace slop

@@ -2,6 +2,8 @@
 
 #include "engine/rhi/command_buffer.h"
 
+#include <optional>
+
 namespace slop {
 
 class AssetManager;
@@ -14,6 +16,12 @@ struct RenderContext {
     slop::Device& Device;
     const slop::Swapchain& Swapchain;
     AssetManager& Assets;
+    // Fixed when building the final pass. No format means the window swapchain.
+    std::optional<TextureFormat> OutputFormat{};
+
+    [[nodiscard]] bool NeedsSRGBEncoding() const {
+        return !OutputFormat && !Swapchain.EncodesSRGB();
+    }
 };
 
 struct RenderFrame {
@@ -31,7 +39,7 @@ public:
     // Renderer calls Init once before activating the pipeline.
     virtual void Init(RenderContext& context) = 0;
 
-    // Record passes for this frame. Renderer owns acquisition and submission.
+    // Record passes for this frame. The caller owns acquisition and submission.
     virtual void Render(RenderContext& context, RenderFrame& frame, const RenderScene& scene,
                         const Camera& camera) = 0;
 };

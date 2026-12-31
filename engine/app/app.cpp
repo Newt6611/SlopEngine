@@ -4,7 +4,6 @@
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
 #include "engine/input/sdl_input.h"
-#include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/renderer.h"
 #include "engine/rhi/device.h"
 #include "engine/window/sdl_window.h"
@@ -22,8 +21,7 @@ void App::Submit(const RunConfig& config) {
         log::Fatal("App requires an active camera or an explicit view");
     }
     assets_.UploadPending();
-    // A canvas used as the main scene must not be composited a second time.
-    if (config.Canvas && &config.Scene != &config.Canvas->GetScene()) {
+    if (config.Canvas) {
         renderer_.Render(scene, *view, *config.Canvas, scene.PreviewLight);
     } else {
         renderer_.Render(scene, *view, scene.PreviewLight);

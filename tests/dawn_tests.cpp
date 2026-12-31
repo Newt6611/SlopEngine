@@ -17,6 +17,8 @@
 #include "engine/renderer/model.h"
 #include "engine/renderer/post_process_2d.h"
 #include "engine/renderer/render_scene.h"
+#include "engine/renderer/render_pipeline_2d.h"
+#include "engine/renderer/renderer.h"
 #include "engine/renderer/sprite_batch.h"
 #include "engine/renderer/upload_batch.h"
 #include "engine/rhi/device.h"
@@ -451,6 +453,63 @@ bool CheckBufferCopies(slop::Device& device) {
     return CheckPixels(device, *texture, std::as_bytes(std::span(pixels)));
 }
 
+bool CheckRendererTarget(slop::Device& device, slop::AssetManager& assets) {
+    using namespace slop;
+    struct UnusedWindow final : Swapchain {
+        bool EncodesSRGB() const override { throw std::logic_error("Unexpected swapchain access"); }
+    } window;
+    constexpr auto format = TextureFormat::RGBA8_SRGB;
+    RenderContext context{device, window, assets, format};
+    Renderer renderer(context, std::make_unique<RenderPipeline2D>());
+    auto target = device.CreateTexture({4, 2, format, TextureUsageFlags::COLOR_TARGET});
+    Canvas2D scene({4, 2}), overlay({4, 2});
+    scene.Begin({4, 2});
+    overlay.Begin({4, 2});
+    scene.FillRect({0, 0}, {4, 2}, {1, 0, 0, 1});
+    overlay.FillRect({2, 0}, {2, 2}, {0, 1, 0, 1});
+    auto commands = device.CreateCommandBuffer();
+    renderer.RenderTo(*commands, *target, scene.GetScene(), scene.GetCamera(), &overlay);
+    if (commands->GetRenderStats().RenderPasses != 2)
+        return false;
+    commands->Submit();
+    constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255}, green{0, 255, 0, 255};
+    if (!CheckPixels(device, *target, std::as_bytes(std::span(red)), glm::uvec2{0, 0}) ||
+        !CheckPixels(device, *target, std::as_bytes(std::span(green)), glm::uvec2{3, 1}))
+        return false;
+
+    // Reuse the pipeline across a resize. A canvas used as the scene is only drawn once.
+    target = device.CreateTexture({8, 4, format, TextureUsageFlags::COLOR_TARGET});
+    commands = device.CreateCommandBuffer();
+    renderer.RenderTo(*commands, *target, scene.GetScene(), scene.GetCamera(), &scene);
+    if (commands->GetRenderStats().RenderPasses != 1)
+        return false;
+    commands->Submit();
+    if (!CheckPixels(device, *target, std::as_bytes(std::span(red)), glm::uvec2{7, 3}))
+        return false;
+
+    // A post-process final pass uses the output format, not its HDR intermediate format.
+    PostProcess2D post(TextureFormat::RGBA16_FLOAT);
+    post.Init(context);
+    auto effect = post.CreateEffect(context, "blur", PostProcess2D::Output::FINAL);
+    commands = device.CreateCommandBuffer();
+    std::unique_ptr<Texture> intermediate;
+    auto binding = post.PrepareTarget(device, {8, 4}, intermediate);
+    {
+        auto pass = commands->BeginRenderPass(
+            ColorAttachment{.Texture = intermediate.get(), .ClearColor = {0, 1, 0, 1}});
+    }
+    PostProcess2D::Draw(*commands, *effect, {binding}, target.get(), glm::vec4(0));
+    commands->Submit();
+    if (!CheckPixels(device, *target, std::as_bytes(std::span(green)), glm::uvec2{3, 1}))
+        return false;
+
+    renderer.SetPipeline(std::make_unique<ForwardRenderPipeline>());
+    commands = device.CreateCommandBuffer();
+    renderer.RenderTo(*commands, *target, {}, scene.GetCamera(), &overlay);
+    commands->Submit();
+    return CheckPixels(device, *target, std::as_bytes(std::span(green)), glm::uvec2{7, 3});
+}
+
 bool CheckOffscreen(slop::Device& device, slop::AssetManager& assets) {
     using namespace slop;
     auto source =
@@ -817,7 +876,8 @@ int main() try {
         slop::AssetManager assets(*device);
         if (!CheckGameRuntime(assets) || !CheckRuntime3D(assets) ||
             !CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
-            !CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
+            !CheckRendererTarget(*device, assets) || !CheckOffscreen(*device, assets) ||
+            !CheckUintTarget(*device) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;
         if (assets.LoadShader("rectangle", slop::ShaderStage::FRAGMENT, {.UniformBuffers = 1})
