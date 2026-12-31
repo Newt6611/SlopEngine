@@ -3,7 +3,6 @@
 #include "engine/components/transform.h"
 
 namespace slop {
-namespace {
 
 // Reparenting may happen before the first update or after local edits this frame.
 glm::mat4 CurrentWorldMatrix(flecs::entity entity) {
@@ -14,7 +13,6 @@ glm::mat4 CurrentWorldMatrix(flecs::entity entity) {
     }
     return result;
 }
-} // namespace
 
 flecs::entity AddChild(flecs::entity parent) {
     parent.add(flecs::OrderedChildren);

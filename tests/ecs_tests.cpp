@@ -17,6 +17,8 @@
 #include "engine/components/sprite_renderer.h"
 #include "engine/components/stack_layout.h"
 #include "engine/components/transform.h"
+#include "engine/components/box_collider_2d.h"
+#include "engine/components/rigid_body_2d.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
@@ -24,6 +26,7 @@
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
 #include "engine/physics/physics_world_2d.h"
+#include "engine/physics/physics_body_2d.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/systems/ui_input_system.h"
@@ -76,6 +79,75 @@ void PhysicsWorldLifetime() {
     }
     CHECK(!b2World_IsValid(other));
     CHECK(b2World_IsValid(id));
+}
+
+void PhysicsBodyLifetime() {
+    flecs::world world;
+    auto existing = world.entity().add<Transform>().add<RigidBody2D>().add<BoxCollider2D>();
+    CHECK(!existing.has<PhysicsBody2D>());
+    world.import<Physics2DModule>();
+    CHECK(b2Shape_IsValid(existing.get<PhysicsBody2D>().Box));
+
+    auto entity = world.entity().set<Transform>({.Position = {3, 5, 0}});
+    entity.set<RigidBody2D>({.Type = BodyType::DYNAMIC, .GravityScale = .5f});
+    const auto body = entity.get<PhysicsBody2D>().Body;
+    CHECK(b2Body_GetType(body) == b2_dynamicBody);
+    CHECK(b2Body_GetPosition(body).x == 3 && b2Body_GetPosition(body).y == 5);
+    CHECK(b2Body_GetGravityScale(body) == .5f);
+    CHECK(b2Body_GetShapeCount(body) == 0);
+    entity.set<BoxCollider2D>({.Size = {2, 3}, .Offset = {1, 0}});
+    const auto box = entity.get<PhysicsBody2D>().Box;
+    CHECK(b2Shape_IsValid(box));
+    CHECK(b2Shape_GetPolygon(box).centroid.x == 1);
+    CHECK(b2Body_GetShapeCount(body) == 1);
+    CHECK(std::abs(b2Body_GetMass(body) - 6.f) < .001f);
+    entity.set<BoxCollider2D>({.Size = {4, 3}});
+    CHECK(b2Body_GetShapeCount(body) == 1);
+    CHECK(std::abs(b2Body_GetMass(body) - 12.f) < .001f);
+    entity.remove<BoxCollider2D>();
+    CHECK(!b2Shape_IsValid(box));
+    CHECK(b2Body_IsValid(body) && b2Body_GetShapeCount(body) == 0);
+    entity.set<RigidBody2D>({.Type = BodyType::KINEMATIC});
+    CHECK(b2Body_GetType(body) == b2_kinematicBody);
+    entity.set<BoxCollider2D>({.IsTrigger = true});
+    const auto sensor = entity.get<PhysicsBody2D>().Box;
+    CHECK(b2Shape_IsSensor(sensor));
+    entity.remove<RigidBody2D>();
+    CHECK(!entity.has<PhysicsBody2D>() && !b2Body_IsValid(body) && !b2Shape_IsValid(sensor));
+    entity.add<RigidBody2D>();
+    const auto rebuilt = entity.get<PhysicsBody2D>().Body;
+    CHECK(b2Body_GetType(rebuilt) == b2_staticBody && b2Body_GetShapeCount(rebuilt) == 1);
+    entity.remove<Transform>();
+    CHECK(!entity.has<PhysicsBody2D>() && !b2Body_IsValid(rebuilt));
+
+    auto parent = world.entity().set<Transform>({.Position = {4, 0, 0}});
+    entity.child_of(parent).set<Transform>({.Position = {1, 0, 0}});
+    const auto runtime = entity.get<PhysicsBody2D>();
+    CHECK(b2Body_GetPosition(runtime.Body).x == 5);
+    entity.destruct();
+    CHECK(!b2Body_IsValid(runtime.Body) && !b2Shape_IsValid(runtime.Box));
+
+    auto deferred = world.entity();
+    world.readonly_begin();
+    world.get_stage(0)
+        .entity(deferred.id())
+        .set<BoxCollider2D>({.Size = {2, 1}})
+        .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+        .set<Transform>({.Position = {0, 7, 0}, .Scale = {2, 3, 1}});
+    world.readonly_end();
+    const auto deferred_body = deferred.get<PhysicsBody2D>().Body;
+    CHECK(b2Body_GetPosition(deferred_body).y == 7);
+    CHECK(b2Body_GetShapeCount(deferred_body) == 1);
+    CHECK(std::abs(b2Body_GetMass(deferred_body) - 12.f) < .001f);
+    deferred.set<BoxCollider2D>({.Size = {0, 1}});
+    CHECK(b2Body_GetShapeCount(deferred_body) == 0);
+    deferred.set<BoxCollider2D>({.Size = {1, 1}});
+    CHECK(b2Body_GetShapeCount(deferred_body) == 1);
+    deferred.set<BoxCollider2D>({.IsTrigger = true});
+    CHECK(b2Body_GetShapeCount(deferred_body) == 1);
+    CHECK(b2Shape_IsSensor(deferred.get<PhysicsBody2D>().Box));
+    deferred.clear();
+    CHECK(!b2Body_IsValid(deferred_body));
 }
 
 void AnimationEasing() {
@@ -1180,6 +1252,7 @@ void ParticlePlayback() {
 
 int main() {
     PhysicsWorldLifetime();
+    PhysicsBodyLifetime();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();
