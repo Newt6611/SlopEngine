@@ -37,12 +37,13 @@ flecs::entity AddBox(flecs::world& world, slop::BodyType type, glm::vec2 positio
                                  .BorderColor = {0.02f, 0.04f, 0.09f, 1}});
 }
 
-flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4 color) {
+flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4 color,
+                      slop::CollisionFilter2D filter = {}) {
     constexpr float radius = .46f;
     return world.entity()
         .set<slop::Transform>({.Position = {x, 0, 0}})
         .set<slop::RigidBody2D>({.Type = slop::BodyType::DYNAMIC})
-        .set<slop::CircleCollider2D>({.Radius = radius})
+        .set<slop::CircleCollider2D>({.Radius = radius, .Filter = filter})
         .set<slop::PhysicsMaterial2D>({.Restitution = restitution})
         .set<slop::Circle2D>({.Radius = radius, .Color = color});
 }
@@ -86,22 +87,20 @@ int main(int, char**) {
             {{1, .26f, .15f, 1}, {1, .68f, .12f, 1}, {.07f, .83f, .62f, 1}, {.19f, .54f, 1, 1}}};
         std::array<flecs::entity, 24> boxes{};
         std::array<flecs::entity, 2> balls{};
+        constexpr std::uint64_t player = 1ULL << 1;
         constexpr glm::vec4 idle{.25f, .65f, 1.f, .65f};
         auto ring = world.entity()
                         .set<slop::Transform>({.Position = {-.75f, -1.8f, 0}})
                         .add<slop::RigidBody2D>()
-                        .set<slop::CircleCollider2D>({.Radius = .7f, .IsTrigger = true})
+                        .set<slop::CircleCollider2D>(
+                            {.Radius = .7f, .IsTrigger = true, .Filter = {.Mask = player}})
                         .set<slop::Circle2D>({.Radius = .7f, .Thickness = .06f, .Color = idle});
-        ring.observe<slop::TriggerEnter2D>(
-            [&balls](flecs::entity zone, const slop::TriggerEnter2D& hit) {
-                if (hit.Other == balls[0])
-                    zone.get_mut<slop::Circle2D>().Color = {1.f, .82f, .15f, 1};
-            });
-        ring.observe<slop::TriggerExit2D>(
-            [&balls, idle](flecs::entity zone, const slop::TriggerExit2D& hit) {
-                if (hit.Other == balls[0])
-                    zone.get_mut<slop::Circle2D>().Color = idle;
-            });
+        ring.observe<slop::TriggerEnter2D>([](flecs::entity zone, const slop::TriggerEnter2D&) {
+            zone.get_mut<slop::Circle2D>().Color = {1.f, .82f, .15f, 1};
+        });
+        ring.observe<slop::TriggerExit2D>([idle](flecs::entity zone, const slop::TriggerExit2D&) {
+            zone.get_mut<slop::Circle2D>().Color = idle;
+        });
 
         constexpr glm::vec4 pink{1.f, .1f, .42f, 1};
         auto reset = [&] {
@@ -110,8 +109,9 @@ int main(int, char**) {
                 if (ball)
                     ball.destruct();
             }
-            balls[0] =
-                AddBall(world, -.75f, 0.f, pink).add<slop::Force2D>().add<slop::LinearVelocity2D>();
+            balls[0] = AddBall(world, -.75f, 0.f, pink, {.Category = player})
+                           .add<slop::Force2D>()
+                           .add<slop::LinearVelocity2D>();
             balls[0].observe<slop::CollisionEnter2D>(
                 [floor](flecs::entity ball, const slop::CollisionEnter2D& hit) {
                     if (hit.Other == floor)

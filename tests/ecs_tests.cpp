@@ -468,6 +468,42 @@ void PhysicsTriggers() {
     }
 }
 
+void PhysicsFiltering() {
+    constexpr std::uint64_t player = 1ULL << 63;
+    constexpr std::uint64_t wall = 1ULL << 1;
+    for (bool trigger : {false, true}) {
+        flecs::world world;
+        world.import<Physics2DModule>();
+        auto zone = world.entity()
+                        .add<Transform>()
+                        .add<RigidBody2D>()
+                        .set<BoxCollider2D>({.IsTrigger = trigger, .Filter = {wall, 0}});
+        auto ball = world.entity()
+                        .add<Transform>()
+                        .set<RigidBody2D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                        .set<CircleCollider2D>({.Filter = {player, wall}});
+        int contacts = 0, overlaps = 0;
+        ball.observe<CollisionEnter2D>([&](const CollisionEnter2D&) { ++contacts; });
+        ball.observe<TriggerEnter2D>([&](const TriggerEnter2D&) { ++overlaps; });
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == 0 && overlaps == 0);
+        CHECK(ball.get<Transform>().Position == glm::vec3(0));
+
+        // Allow the player on the box, but exclude the wall on the ball.
+        ball.get_mut<CircleCollider2D>().Filter.Mask = player;
+        ball.modified<CircleCollider2D>();
+        zone.get_mut<BoxCollider2D>().Filter.Mask = player;
+        zone.modified<BoxCollider2D>();
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == 0 && overlaps == 0);
+
+        ball.set<CircleCollider2D>({.Filter = {player, player | wall}});
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == (trigger ? 0 : 1));
+        CHECK(overlaps == (trigger ? 1 : 0));
+    }
+}
+
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
@@ -1579,6 +1615,7 @@ int main() {
     PhysicsMotion();
     PhysicsCollisions();
     PhysicsTriggers();
+    PhysicsFiltering();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

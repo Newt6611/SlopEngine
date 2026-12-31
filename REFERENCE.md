@@ -1339,7 +1339,32 @@ zone.observe<slop::TriggerEnter2D>([ball](const slop::TriggerEnter2D& hit) {
 });
 ```
 
-In the physics example, the blue ring turns gold while the pink ball overlaps it.
+#### Collision filtering
+
+Each box and circle has its own 64-bit `Filter`. `Category` identifies the collider
+(default bit 0). `Mask` selects the categories it accepts (default all bits).
+Both masks must accept the other collider for a collision or trigger overlap.
+A zero mask excludes everything.
+
+In the physics example, only the pink ball belongs to the player category.
+The blue ring turns gold while that ball overlaps it. Other objects pass
+through without sending trigger events.
+
+```cpp
+constexpr std::uint64_t player = 1ULL << 1;
+ball.set<slop::CircleCollider2D>({.Radius = .46f, .Filter = {.Category = player}});
+ring.set<slop::CircleCollider2D>(
+    {.Radius = .7f, .IsTrigger = true, .Filter = {.Mask = player}});
+```
+
+Combine categories with `|`. To update a filter in place, edit the collider
+with `get_mut` and call `modified` so Box2D receives the change.
+
+```cpp
+constexpr std::uint64_t enemy = 1ULL << 2;
+ring.get_mut<slop::CircleCollider2D>().Filter.Mask = player | enemy;
+ring.modified<slop::CircleCollider2D>();
+```
 
 ### Desktop main loop
 

@@ -78,8 +78,16 @@ void RemoveShape(b2ShapeId& shape) {
     shape = {};
 }
 
-b2ShapeDef ShapeDefinition(flecs::entity entity, bool trigger) {
+b2Filter NativeFilter(const CollisionFilter2D& filter) {
+    auto result = b2DefaultFilter();
+    result.categoryBits = filter.Category;
+    result.maskBits = filter.Mask;
+    return result;
+}
+
+b2ShapeDef ShapeDefinition(flecs::entity entity, bool trigger, const CollisionFilter2D& filter) {
     auto def = b2DefaultShapeDef();
+    def.filter = NativeFilter(filter);
     def.isSensor = trigger;
     def.enableContactEvents = !trigger;
     // Box2D requires both the sensor and its visitor to opt in.
@@ -106,12 +114,13 @@ void UpdateBox(flecs::entity entity, PhysicsBody2D& runtime, const BoxCollider2D
     const auto offset = box.Offset * scale;
     const auto polygon = b2MakeOffsetBox(half.x, half.y, {offset.x, offset.y}, b2Rot_identity);
     if (b2Shape_IsValid(runtime.Box) && b2Shape_IsSensor(runtime.Box) == box.IsTrigger) {
+        b2Shape_SetFilter(runtime.Box, NativeFilter(box.Filter));
         b2Shape_SetPolygon(runtime.Box, &polygon);
         b2Body_UpdateMassFromShapes(runtime.Body);
         return;
     }
     RemoveShape(runtime.Box);
-    const auto def = ShapeDefinition(entity, box.IsTrigger);
+    const auto def = ShapeDefinition(entity, box.IsTrigger, box.Filter);
     runtime.Box = b2CreatePolygonShape(runtime.Body, &def, &polygon);
 }
 
@@ -126,12 +135,13 @@ void UpdateCircle(flecs::entity entity, PhysicsBody2D& runtime, const CircleColl
     const auto offset = circle.Offset * scale;
     const b2Circle geometry{{offset.x, offset.y}, radius};
     if (b2Shape_IsValid(runtime.Circle) && b2Shape_IsSensor(runtime.Circle) == circle.IsTrigger) {
+        b2Shape_SetFilter(runtime.Circle, NativeFilter(circle.Filter));
         b2Shape_SetCircle(runtime.Circle, &geometry);
         b2Body_UpdateMassFromShapes(runtime.Body);
         return;
     }
     RemoveShape(runtime.Circle);
-    const auto def = ShapeDefinition(entity, circle.IsTrigger);
+    const auto def = ShapeDefinition(entity, circle.IsTrigger, circle.Filter);
     runtime.Circle = b2CreateCircleShape(runtime.Body, &def, &geometry);
 }
 
@@ -152,15 +162,20 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
     ecs.component<CollisionExit2D>();
     ecs.component<TriggerEnter2D>();
     ecs.component<TriggerExit2D>();
+    ecs.component<CollisionFilter2D>()
+        .member(&CollisionFilter2D::Category, "Category")
+        .member(&CollisionFilter2D::Mask, "Mask");
     ecs.component<BoxCollider2D>()
         .member(&BoxCollider2D::Size, "Size")
         .member(&BoxCollider2D::Offset, "Offset")
-        .member(&BoxCollider2D::IsTrigger, "IsTrigger");
+        .member(&BoxCollider2D::IsTrigger, "IsTrigger")
+        .member(&BoxCollider2D::Filter, "Filter");
 
     ecs.component<CircleCollider2D>()
         .member(&CircleCollider2D::Radius, "Radius")
         .member(&CircleCollider2D::Offset, "Offset")
-        .member(&CircleCollider2D::IsTrigger, "IsTrigger");
+        .member(&CircleCollider2D::IsTrigger, "IsTrigger")
+        .member(&CircleCollider2D::Filter, "Filter");
     ecs.component<PhysicsMaterial2D>()
         .member(&PhysicsMaterial2D::Friction, "Friction")
         .member(&PhysicsMaterial2D::Restitution, "Restitution");
