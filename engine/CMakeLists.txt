@@ -66,6 +66,8 @@ add_library(engine STATIC
     physics/physics_body_3d.h
     physics/physics_debug_draw_2d.h
     physics/physics_debug_draw_2d.cpp
+    physics/physics_debug_draw_3d.h
+    physics/physics_debug_draw_3d.cpp
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp
     physics/physics_world_3d.h

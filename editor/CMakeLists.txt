@@ -20,6 +20,7 @@ add_library(slop_editor STATIC
     prefab_editor.h
     scene_editor.cpp
     viewport_2d.cpp
+    collider_overlay.cpp
     viewport_input.cpp
     viewport_input.h
     workspace.cpp

@@ -1502,6 +1502,12 @@ Q/E to descend or ascend, and hold the right mouse button to look around.
 Release the button or press Esc to free the cursor. R resets the camera
 only. Stop discards camera movement along with the physics simulation.
 
+Toggle **Colliders** in the 3D camera toolbar to overlay wireframes, including
+edges behind meshes. Blue marks static bodies, green dynamic bodies, orange
+kinematic bodies and pink triggers. The edit view uses the authored box or
+sphere and its transform. Play and Pause show the live Jolt shape, including
+its offset. The overlay is local to the editor tab and is never saved.
+
 For the moving lift and ball throws, open the built project and press Play.
 
 ```sh

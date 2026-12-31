@@ -117,6 +117,8 @@ private:
     std::optional<slop::ForwardRenderPipeline> forward_;
     std::unique_ptr<slop::Texture> target_3d_;
     void View3D(slop::RenderContext&, slop::CommandBuffer&);
+    bool show_colliders_ = false;
+    void DrawColliders();
     void TransformGuides();
     void Tree(flecs::entity entity, flecs::entity root = {});
 };

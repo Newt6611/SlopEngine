@@ -32,6 +32,7 @@
 #include "engine/modules/modules.h"
 #include "engine/physics/overlap_2d.h"
 #include "engine/physics/physics_debug_draw_2d.h"
+#include "engine/physics/physics_debug_draw_3d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/physics/physics_world_2d.h"
 #include "engine/physics/physics_world_3d.h"
@@ -1502,6 +1503,40 @@ void CheckMatrix(const glm::mat4& actual, const glm::mat4& expected) {
     }
 }
 
+void Physics3DColliderPreview() {
+    flecs::world world;
+    world.import<TransformModule>();
+    auto parent = world.entity().set<Transform>(
+        {.Position = {4, 5, 6}, .Rotation = glm::angleAxis(.7f, glm::vec3{0, 0, 1})});
+    auto box = AddChild(parent)
+                   .set<Transform>({.Scale = {-2, 3, 4}})
+                   .add<RigidBody3D>()
+                   .set<BoxCollider3D>({.Size = {1, 2, 3}, .Offset = {1, 0, 0}, .IsTrigger = true});
+    auto ball = world.entity()
+                    .set<Transform>({.Position = {10, 0, 0}, .Scale = {1, 2, 3}})
+                    .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                    .set<SphereCollider3D>({.Radius = .25f, .Offset = {0, 1, 0}});
+    const auto box_preview = GetDebugCollider3D(box);
+    const auto ball_preview = GetDebugCollider3D(ball);
+    CHECK(box_preview && !box_preview->Sphere && box_preview->Trigger);
+    CHECK(ball_preview && ball_preview->Sphere && !ball_preview->Trigger);
+    CheckMatrix(box_preview->Model,
+                parent.get<Transform>().GetMatrix() *
+                    Transform{.Position = {-2, 0, 0}, .Scale = {1, 3, 6}}.GetMatrix());
+    CheckMatrix(ball_preview->Model,
+                Transform{.Position = {10, 2, 0}, .Scale = glm::vec3{.75f}}.GetMatrix());
+
+    world.import<Physics3DModule>();
+    CheckMatrix(GetDebugCollider3D(box).value().Model, box_preview->Model);
+    CheckMatrix(GetDebugCollider3D(ball).value().Model, ball_preview->Model);
+    RunFrame(world, 1.f / 30);
+    CHECK(GetDebugCollider3D(ball).value().Model[3].y < 2.f);
+    ball.set<SphereCollider3D>({.Radius = 0});
+    CHECK(!GetDebugCollider3D(ball));
+    box.add<SphereCollider3D>();
+    CHECK(!GetDebugCollider3D(box));
+}
+
 void TransformHierarchy() {
     flecs::world world;
     world.import<TransformModule>();
@@ -2011,6 +2046,7 @@ int main() {
     PhysicsWorld3DLifetime();
     PhysicsBody3DLifetime();
     Physics3DScene();
+    Physics3DColliderPreview();
     Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();

@@ -617,7 +617,8 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
         CancelPick();
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (view2d_ || ImGui::GetContentRegionAvail().x >= 17 * ImGui::GetFontSize())
+        ImGui::SameLine();
     if (view2d_)
         View2D(context, commands);
     else
@@ -643,8 +644,20 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
             if (ImGui::Button("Stop"))
                 runtime_.reset();
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled(!runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics");
+        const auto fits = [](float width) {
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right;
+        };
+        if (fits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                 ImGui::CalcTextSize("Colliders").x))
+            ImGui::SameLine();
+        ImGui::Checkbox("Colliders", &show_colliders_);
+        ImGui::SetItemTooltip("Static: blue  /  Dynamic: green  /  Kinematic: orange  /  Trigger: pink");
+        const char* status = !runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics";
+        if (fits(ImGui::CalcTextSize(status).x)) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", status);
+        }
         if (runtime_ && !runtime_->Paused) {
             const auto size = ImGui::GetContentRegionAvail();
             const auto scale = ImGui::GetIO().DisplayFramebufferScale;
@@ -693,6 +706,8 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     RenderFrame frame{commands, {w, h}, scene.PreviewLight, sprites_, target_3d_.get()};
     forward_->Render(context, frame, scene, *scene.View);
     ImGui::Image(ImGuiLayer::PreviewImage(*target_3d_), size);
+    if (show_colliders_)
+        DrawColliders();
 }
 
 // Editing has no runtime systems. Preview the authored values without advancing the world.
