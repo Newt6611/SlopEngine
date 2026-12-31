@@ -73,7 +73,8 @@ private:
     slop::GameModule game_;
     std::map<std::string, slop::PrefabOverrides> prefab_overrides_;
     [[nodiscard]] slop::SceneDefinition CaptureScene() const;
-    void StartPhysics();
+    void StartRuntime(slop::AssetManager& assets);
+    slop::RenderScene PreviewScene(slop::AssetManager& assets, float aspect) const;
 
     flecs::world world_;
     slop::SceneRegistry scene_types_, project_types_;

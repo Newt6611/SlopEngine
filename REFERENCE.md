@@ -211,8 +211,28 @@ after instantiating the scene and installing the input, camera, viewport
 and physics resources. The editor owns the frame loop. A metadata-only
 module can omit this callback.
 
-Pass the module as the fifth argument to `slop::App` to register components
-and then systems once on the app world. Core phases, input and audio resources
+For a 3D scene, use the same startup path as editor Play. Pass the module
+once to `StartScene3D` and leave the optional module argument on `App` empty.
+
+```cpp
+#include "engine/app/runtime_3d.h"
+
+slop::App app(window, input, assets, renderer);
+auto& world = app.GetWorld();
+const auto instance = slop::StartScene3D(world, scene, assets, CreateGameModule());
+const auto& rendered = world.get<slop::RenderModule>().Rendering.GetScene();
+return app.Run({.Scene = rendered, .MaxDeltaTime = .1f});
+```
+
+Start once per world. The first visible Camera3D becomes active. The host
+provides input and viewport size. The shared runtime updates projection
+before gameplay and resolves models before render extraction. Model paths
+default to the asset root. Supply the scene directory as the fifth argument
+for scenes in a subdirectory.
+
+For code-first worlds without this scene startup step, pass the module as
+the fifth argument to `slop::App` to register components and then systems
+once on the app world. Core phases, input and audio resources
 are available before registration. Prefab loading stays with the world that
 owns the project's prefab data.
 

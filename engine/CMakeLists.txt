@@ -3,6 +3,8 @@ add_library(engine STATIC
     app/game_module.h
     app/app.h
     app/app.cpp
+    app/runtime_3d.h
+    app/runtime_3d.cpp
     assets/audio_cue.h
     audio/audio_bus.h
     audio/audio_system.h

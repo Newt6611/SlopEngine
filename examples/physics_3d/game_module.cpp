@@ -55,7 +55,6 @@ void ThrowBall(flecs::world& world, Playground& game, const slop::Input& input) 
     game.Balls.push_back(ball);
 }
 
-// App registers systems before the scene exists. Capture the starting poses on its first tick.
 void Start(flecs::world& world) {
     Playground game;
     world.each(
@@ -73,8 +72,6 @@ void Start(flecs::world& world) {
 }
 
 void Update(flecs::world& world, float delta) {
-    if (!world.has<Playground>())
-        Start(world);
     auto& game = world.get_mut<Playground>();
     const auto& input = world.get<slop::InputState>().Device;
     const bool reset = input.GetKeyPressed(slop::Key::R);
@@ -104,6 +101,7 @@ void Update(flecs::world& world, float delta) {
 void RegisterComponents(flecs::world& world) { world.component<Playground>(); }
 
 void RegisterSystems(flecs::world& world) {
+    Start(world);
     world.system<>().kind<slop::phase::Gameplay>().immediate().run([](flecs::iter& it) {
         slop::GuardCallback(it, [&] {
             auto world = it.world().get_world();

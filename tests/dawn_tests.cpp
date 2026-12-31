@@ -1,3 +1,5 @@
+#include "engine/app/runtime_3d.h"
+#include "engine/components/scene_3d.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/audio/audio_system.h"
 #include "engine/camera/camera.h"
@@ -37,6 +39,42 @@
 #include <thread>
 
 namespace {
+
+bool CheckRuntime3D(slop::AssetManager& assets) {
+    slop::SceneDefinition scene{"Runtime", {{"hidden", "Hidden", "", {}}, {"eye", "Eye", "", {}}}};
+    scene.Entities[0].Visible = false;
+    scene.Entities[0].Components = {{"Camera3D", {}}, {"DirectionalLight", {}}};
+    scene.Entities[1].Components = {{"Camera3D", {{"VerticalFov", 45.f}}}};
+    scene.Entities[1].Local.Position = {1, 2, 3};
+
+    struct Ready {};
+    const slop::GameModule game{.RegisterComponents = nullptr,
+                                .RegisterPrefabs = nullptr,
+                                .RegisterSystems = [](flecs::world& world) {
+                                    if (world.count<slop::ActiveCamera>() != 1 ||
+                                        !world.has<slop::Viewport3D>() || world.has<Ready>())
+                                        throw std::runtime_error(
+                                            "Invalid 3D runtime registration order");
+                                    world.add<Ready>();
+                                }};
+    flecs::world world;
+    auto instance = slop::StartScene3D(world, scene, assets, game);
+    if (!world.has<Ready>() || !instance.Find("eye").has<slop::ActiveCamera>())
+        return false;
+    auto& viewport = world.get_mut<slop::Viewport3D>();
+    const auto& rendered = world.get<slop::RenderModule>().Rendering.GetScene();
+    for (const auto size : {glm::vec2{800, 600}, glm::vec2{360, 720}}) {
+        viewport.Size = size;
+        slop::RunFrame(world, 1.f / 60);
+        if (!rendered.View || rendered.Sun || rendered.View->GetPosition() != glm::vec3(1, 2, 3) ||
+            rendered.View->GetProjectionMatrix() != viewport.Projection ||
+            viewport.Projection != slop::Camera3D{.VerticalFov = 45.f}
+                                       .MakeCamera(size.x / size.y)
+                                       .GetProjectionMatrix())
+            return false;
+    }
+    return true;
+}
 
 bool CheckSceneLoad(slop::Device& device) {
     namespace fs = std::filesystem;
@@ -719,7 +757,7 @@ int main() try {
                        !CheckSceneLoad(*device)))
             return 1;
         slop::AssetManager assets(*device);
-        if (!CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
+        if (!CheckRuntime3D(assets) || !CheckReadbackLifetime(*device) || !CheckBufferCopies(*device) ||
             !CheckOffscreen(*device, assets) || !CheckUintTarget(*device) || !CheckDepth(*device) ||
             !CheckMeshInstances(*device, assets) || !CheckLighting(*device, assets))
             return 1;

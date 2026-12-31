@@ -3,6 +3,7 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/core/logger.h"
 #include "engine/core/timer.h"
+#include "engine/components/scene_3d.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
@@ -43,6 +44,8 @@ App::App(SDLWindow& window, SDLInput& input, AssetManager& assets, Renderer& ren
                 return;
             assets_.PollChanges(it.delta_time());
             input_.Update();
+            if (auto* viewport = world_.try_get_mut<Viewport3D>())
+                viewport->Size = window_.GetDrawableSize();
             if (active_->Canvas)
                 active_->Canvas->Begin(window_.GetDrawableSize());
         });

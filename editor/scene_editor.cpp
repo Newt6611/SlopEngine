@@ -1,6 +1,7 @@
 #include "scene_editor.h"
 #include "particle_editor.h"
 #include "imgui_layer.h"
+#include "engine/app/runtime_3d.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/components/scene_3d.h"
 #include "engine/rhi/device.h"
@@ -171,27 +172,11 @@ static bool VisibleCamera(flecs::entity entity) {
     return entity.has<Camera3D>() && IsSceneVisible(entity);
 }
 
-void SceneEditor::StartPhysics() {
-    const auto snapshot = CaptureScene();
+void SceneEditor::StartRuntime(AssetManager& assets) {
     auto& runtime = runtime_.emplace();
-    auto& world = runtime.World;
-    world.import<Physics3DModule>();
-    world.emplace<InputState>(runtime.Input);
-    world.import<CameraModule>();
-    RegisterSceneComponents(world);
-    if (game_.RegisterComponents)
-        game_.RegisterComponents(world);
-    if (game_.RegisterPrefabs) {
-        RegisterPrefabComponents(world);
-        game_.RegisterPrefabs(world);
-    }
-    runtime.Scene = snapshot.Instantiate(world, prefab_overrides_);
-    auto camera = std::ranges::find_if(runtime.Scene.Entities, VisibleCamera);
-    if (camera != runtime.Scene.Entities.end())
-        camera->add<ActiveCamera>().add<Camera>();
-    world.emplace<Viewport3D>();
-    if (game_.RegisterSystems)
-        game_.RegisterSystems(world);
+    runtime.World.emplace<InputState>(runtime.Input);
+    runtime.Scene = StartScene3D(runtime.World, CaptureScene(), assets, game_, Path.parent_path(),
+                                 prefab_overrides_);
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -649,7 +634,7 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
         if (!runtime_) {
             if (ImGui::Button("Play")) {
                 runtime_error_.clear();
-                StartPhysics();
+                StartRuntime(context.Assets);
             }
         } else {
             if (ImGui::Button(runtime_->Paused ? "Resume" : "Pause"))
@@ -665,12 +650,6 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
             const auto scale = ImGui::GetIO().DisplayFramebufferScale;
             auto& viewport = runtime_->World.get_mut<Viewport3D>();
             viewport.Size = {size.x * scale.x, size.y * scale.y};
-            auto camera = std::ranges::find_if(runtime_->Scene.Entities, VisibleCamera);
-            if (camera != runtime_->Scene.Entities.end() && size.x > 0 && size.y > 0) {
-                auto view = camera->get<Camera3D>().MakeCamera(viewport.Size.x / viewport.Size.y);
-                camera->set<Camera>(view);
-                viewport.Projection = view.GetProjectionMatrix();
-            }
             runtime_->Input.Update(ImGui::GetCursorScreenPos(), size);
             runtime_->InputFrame = ImGui::GetFrameCount();
             RunFrame(runtime_->World, std::min(ImGui::GetIO().DeltaTime, .1f));
@@ -684,51 +663,24 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     if (!runtime_error_.empty())
         ImGui::TextWrapped("%s", runtime_error_.c_str());
 
-    const auto& entities = runtime_ ? runtime_->Scene.Entities : entities_;
-    const auto camera = std::ranges::find_if(entities, VisibleCamera);
-    if (camera == entities.end()) {
-        ImGui::TextDisabled("No visible Camera3D");
-        return;
-    }
     const auto size = ImGui::GetContentRegionAvail();
     if (size.x < 1 || size.y < 1)
         return;
     const auto scale = ImGui::GetIO().DisplayFramebufferScale;
     const unsigned w = std::max(1u, unsigned(size.x * scale.x));
     const unsigned h = std::max(1u, unsigned(size.y * scale.y));
-    const auto& pose = camera->get<Transform>();
-    auto view = camera->get<Camera3D>().MakeCamera(float(w) / h);
-    view.SetPosition(glm::vec3(pose.WorldMatrix[3]));
-    view.SetRotation(pose.WorldRotation);
-
-    RenderScene scene;
-    for (auto entity : entities) {
-        if (!IsSceneVisible(entity))
-            continue;
-        if (auto* sun = entity.try_get<DirectionalLight>())
-            scene.Sun = *sun;
-        if (auto* point = entity.try_get<PointLight>())
-            scene.PointLights.push_back(*point);
-        if (auto* spot = entity.try_get<SpotLight>())
-            scene.SpotLights.push_back(*spot);
-    }
-    // Runtime systems can spawn models that have no authored SceneIdentity.
-    auto& world = runtime_ ? runtime_->World : world_;
-    std::string model_error;
-    world.each([&](flecs::entity entity, const Model3D& model, const Transform& transform) {
-        const auto& matrix = transform.WorldMatrix;
-        if (!model_error.empty() || model.Path.empty() || !IsSceneVisible(entity) ||
-            glm::determinant(glm::mat3(matrix)) == 0)
-            return;
+    RenderScene preview;
+    if (!runtime_) {
         try {
-            const auto path = std::filesystem::absolute(Path.parent_path() / model.Path);
-            scene.MeshItems.push_back({context.Assets.LoadModel(path), matrix});
+            preview = PreviewScene(context.Assets, float(w) / h);
         } catch (const std::exception& error) {
-            model_error = error.what();
+            ImGui::TextWrapped("%s", error.what());
+            return;
         }
-    });
-    if (!model_error.empty()) {
-        ImGui::TextWrapped("%s", model_error.c_str());
+    }
+    const auto& scene = runtime_ ? runtime_->World.get<RenderModule>().Rendering.GetScene() : preview;
+    if (!scene.View) {
+        ImGui::TextDisabled("No visible Camera3D");
         return;
     }
     context.Assets.UploadPending();
@@ -738,9 +690,47 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     if (!target_3d_ || target_3d_->GetWidth() != w || target_3d_->GetHeight() != h)
         target_3d_ = context.Device.CreateTexture(
             {w, h, format, TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
-    RenderFrame frame{commands, {w, h}, false, sprites_, target_3d_.get()};
-    forward_->Render(context, frame, scene, view);
+    RenderFrame frame{commands, {w, h}, scene.PreviewLight, sprites_, target_3d_.get()};
+    forward_->Render(context, frame, scene, *scene.View);
     ImGui::Image(ImGuiLayer::PreviewImage(*target_3d_), size);
+}
+
+// Editing has no runtime systems. Preview the authored values without advancing the world.
+RenderScene SceneEditor::PreviewScene(AssetManager& assets, float aspect) const {
+    RenderScene scene;
+    for (auto entity : entities_) {
+        if (!IsSceneVisible(entity))
+            continue;
+        const auto& pose = entity.get<Transform>();
+        if (!scene.View && entity.has<Camera3D>()) {
+            scene.View = entity.get<Camera3D>().MakeCamera(aspect);
+            scene.View->SetPosition(glm::vec3(pose.WorldMatrix[3]));
+            scene.View->SetRotation(pose.WorldRotation);
+        }
+        if (auto* sun = entity.try_get<DirectionalLight>())
+            scene.Sun = *sun;
+        if (auto* point = entity.try_get<PointLight>())
+            scene.PointLights.push_back(*point);
+        if (auto* spot = entity.try_get<SpotLight>())
+            scene.SpotLights.push_back(*spot);
+    }
+    // Prefab children can carry their own model without a scene-local ID.
+    std::string model_error;
+    world_.each([&](flecs::entity entity, const Model3D& model, const Transform& transform) {
+        const auto& matrix = transform.WorldMatrix;
+        if (!model_error.empty() || model.Path.empty() || !IsSceneVisible(entity) ||
+            glm::determinant(glm::mat3(matrix)) == 0)
+            return;
+        try {
+            const auto path = std::filesystem::absolute(Path.parent_path() / model.Path);
+            scene.MeshItems.push_back({assets.LoadModel(path), matrix});
+        } catch (const std::exception& error) {
+            model_error = error.what();
+        }
+    });
+    if (!model_error.empty())
+        throw std::runtime_error(model_error);
+    return scene;
 }
 
 void SceneEditor::TransformGuides() {

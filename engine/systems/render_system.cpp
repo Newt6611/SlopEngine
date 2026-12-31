@@ -1,5 +1,6 @@
 #include "engine/systems/render_system.h"
 
+#include "engine/assets/scene.h"
 #include "engine/assets/sprite.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
@@ -44,7 +45,9 @@ void RenderSystem::Update(const flecs::world& ecs) {
     }
 
     ecs.query<const Transform, const MeshRenderer>().each(
-        [&](const Transform& transform, const MeshRenderer& mesh) {
+        [&](flecs::entity entity, const Transform& transform, const MeshRenderer& mesh) {
+            if (!IsSceneVisible(entity))
+                return;
             // A collapsed axis makes the normal matrix singular.
             if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {
                 return;
@@ -94,7 +97,9 @@ void RenderSystem::Update(const flecs::world& ecs) {
 
     // Without a Transform the light is already in world space.
     ecs.query<const DirectionalLight, const Transform*>().each(
-        [&](const DirectionalLight& light, const Transform* pose) {
+        [&](flecs::entity entity, const DirectionalLight& light, const Transform* pose) {
+            if (!IsSceneVisible(entity))
+                return;
             if (scene_.Sun) {
                 log::Fatal("The renderer supports at most one directional light");
             }
@@ -104,14 +109,18 @@ void RenderSystem::Update(const flecs::world& ecs) {
             }
         });
     ecs.query<const PointLight, const Transform*>().each(
-        [&](const PointLight& light, const Transform* pose) {
+        [&](flecs::entity entity, const PointLight& light, const Transform* pose) {
+            if (!IsSceneVisible(entity))
+                return;
             auto& item = scene_.PointLights.emplace_back(light);
             if (pose) {
                 item.Position = glm::vec3{pose->WorldMatrix * glm::vec4{light.Position, 1}};
             }
         });
     ecs.query<const SpotLight, const Transform*>().each(
-        [&](const SpotLight& light, const Transform* pose) {
+        [&](flecs::entity entity, const SpotLight& light, const Transform* pose) {
+            if (!IsSceneVisible(entity))
+                return;
             auto& item = scene_.SpotLights.emplace_back(light);
             if (pose) {
                 item.Position = glm::vec3{pose->WorldMatrix * glm::vec4{light.Position, 1}};
