@@ -24,6 +24,7 @@ struct MeshRenderItem {
     // The caller keeps the model alive through rendering.
     const slop::Model& Model;
     glm::mat4 ModelToWorld;
+    std::optional<std::size_t> MeshIndex{};
 };
 
 // Procedural quads use sprite vertices and no samplers. Fragment slot 0 holds

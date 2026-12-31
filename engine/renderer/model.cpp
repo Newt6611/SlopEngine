@@ -15,7 +15,7 @@
 namespace slop {
 
 Model::Model(Device& device, const ModelData& data)
-    : materials_(data.Materials), meshes_(data.Meshes) {
+    : materials_(data.Materials), meshes_(data.Meshes), nodes_(data.Nodes), roots_(data.Roots) {
     // A static hierarchy only needs to be evaluated once, including meshless parents.
     std::vector<bool> visited(data.Nodes.size());
     auto Visit = [&](auto& self, std::size_t index, const glm::mat4& parent) -> void {
@@ -134,10 +134,13 @@ void Model::Bind(RenderPass& pass) const {
 }
 
 void Model::Draw(CommandBuffer& commands, RenderPass& pass, const glm::mat4& model_transform,
-                 const std::function<void(const MaterialData&)>& bind_material) const {
+                 const std::function<void(const MaterialData&)>& bind_material,
+                 std::optional<std::size_t> selected_mesh) const {
     const bool depth_only = !bind_material;
     Bind(pass);
-    auto instances = GetInstances();
+    // Expanded nodes already carry the full world transform, including meshless ancestors.
+    const MeshInstance single{selected_mesh.value_or(0), glm::mat4(1.f), false};
+    auto instances = selected_mesh ? std::span{&single, 1} : GetInstances();
     // WGSL validates the full declared array even for a partially filled batch.
     std::array<glm::mat4, max_instances_per_draw> model_matrices{};
     // Use float4x4 for both arrays so C++ and Slang agree on column padding.

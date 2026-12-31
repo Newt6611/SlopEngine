@@ -218,7 +218,7 @@ void ForwardRenderPipeline::RenderShadows(CommandBuffer& commands, const Graphic
     pass->BindGraphicsPipeline(pipeline);
     commands.PushVertexUniformData(0, std::as_bytes(std::span{&light_view_projection, 1}));
     for (const auto& item : scene.MeshItems) {
-        item.Model.Draw(commands, *pass, item.ModelToWorld);
+        item.Model.Draw(commands, *pass, item.ModelToWorld, {}, item.MeshIndex);
     }
 }
 
@@ -234,9 +234,12 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
     view_projection_ = PushMeshFrameUniforms(commands, camera, scene, encode_srgb_, light_view_projection);
     const TextureBinding fallback{*white_texture_, *sampler_};
     for (const auto& item : scene.MeshItems) {
-        item.Model.Draw(commands, *pass, item.ModelToWorld, [&](const MaterialData& material) {
-            forward_material_layout.Bind(commands, *pass, item.Model, material, fallback);
-        });
+        item.Model.Draw(
+            commands, *pass, item.ModelToWorld,
+            [&](const MaterialData& material) {
+                forward_material_layout.Bind(commands, *pass, item.Model, material, fallback);
+            },
+            item.MeshIndex);
     }
 }
 

@@ -140,7 +140,7 @@ void PickingPass::RenderMeshes(RenderContext& context, CommandBuffer& commands,
             entries_.push_back({owners[i].id(), i});
         commands.PushFragmentUniformData(0, std::as_bytes(std::span{&it->second, 1}));
         const auto& item = scene.MeshItems[i];
-        item.Model.Draw(commands, *pass, item.ModelToWorld);
+        item.Model.Draw(commands, *pass, item.ModelToWorld, {}, item.MeshIndex);
     }
 }
 

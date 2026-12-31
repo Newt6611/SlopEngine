@@ -52,7 +52,7 @@ void RenderSystem::Update(const flecs::world& ecs) {
             if (glm::determinant(glm::mat3{transform.WorldMatrix}) == 0) {
                 return;
             }
-            scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix});
+            scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix, mesh.MeshIndex});
         });
     ecs.query<const Transform, const SpriteRenderer>().each(
         [&](flecs::entity entity, const Transform& transform, const SpriteRenderer& renderer) {

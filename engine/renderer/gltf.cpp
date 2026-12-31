@@ -290,6 +290,8 @@ ModelData LoadGltfModel(const std::string& path) {
     auto ImportNode = [&](auto& self, const cgltf_node& source) -> std::size_t {
         const auto index = cgltf_node_index(file.get(), &source);
         auto& node = data.Nodes[index];
+        if (source.name)
+            node.Name = source.name;
         cgltf_node_transform_local(&source, glm::value_ptr(node.LocalTransform));
         if (source.mesh) {
             node.MeshIndex = ImportMesh(*source.mesh);

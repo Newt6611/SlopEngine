@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace slop {
@@ -26,6 +27,7 @@ struct NodeData {
     glm::mat4 LocalTransform{1.0f};
     std::optional<std::size_t> MeshIndex;
     std::vector<std::size_t> Children;
+    std::string Name{};
 };
 
 struct MaterialData {
@@ -58,7 +60,11 @@ public:
     void Bind(RenderPass& pass) const;
     // Without a material callback, draw each mesh as one depth-only batch.
     void Draw(CommandBuffer& commands, RenderPass& pass, const glm::mat4& transform,
-              const std::function<void(const MaterialData&)>& bind_material = {}) const;
+              const std::function<void(const MaterialData&)>& bind_material = {},
+              std::optional<std::size_t> mesh_index = {}) const;
+
+    [[nodiscard]] std::span<const NodeData> GetNodes() const { return nodes_; }
+    [[nodiscard]] std::span<const std::size_t> GetRoots() const { return roots_; }
 
     // Instances are grouped by mesh index.
     [[nodiscard]] std::span<const MeshInstance> GetInstances() const { return instances_; }
@@ -78,6 +84,8 @@ private:
     std::vector<MaterialData> materials_;
     std::vector<Mesh> meshes_;
     std::vector<MeshInstance> instances_;
+    std::vector<NodeData> nodes_;
+    std::vector<std::size_t> roots_;
 };
 
 } // namespace slop

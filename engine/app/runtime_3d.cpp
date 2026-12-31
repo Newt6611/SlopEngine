@@ -3,13 +3,52 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/components/mesh_renderer.h"
 #include "engine/components/scene_3d.h"
+#include "engine/ecs/hierarchy.h"
 #include "engine/ecs/pipeline.h"
 #include "engine/modules/modules.h"
+#include "engine/renderer/model.h"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace slop {
+flecs::entity ModelNodes::Find(std::string_view name) const {
+    for (auto entity : Entities) {
+        if (entity.is_alive() && entity.get<ModelNode>().Name == name)
+            return entity;
+    }
+    return {};
+}
+
+void ExpandModel3D(flecs::entity root, const Model& model) {
+    if (root.has<ModelNodes>())
+        throw std::logic_error("Model already expanded");
+
+    // Validate before creating children so a bad local transform leaves the root intact.
+    const auto nodes = model.GetNodes();
+    std::vector<Transform> local(nodes.size());
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (!local[i].SetLocalMatrix(nodes[i].LocalTransform))
+            throw std::runtime_error("Invalid node transform: " + nodes[i].Name);
+    }
+
+    ModelNodes instance;
+    auto add = [&](auto& self, flecs::entity parent, std::size_t index) -> void {
+        const auto& node = nodes[index];
+        auto child = AddChild(parent);
+        child.set<ModelNode>({index, node.Name});
+        child.set<Transform>(local[index]);
+        if (node.MeshIndex)
+            child.emplace<MeshRenderer>(model, node.MeshIndex);
+        instance.Entities.push_back(child);
+        for (auto next : node.Children)
+            self(self, child, next);
+    };
+    for (auto index : model.GetRoots())
+        add(add, root, index);
+    root.remove<MeshRenderer>().set<ModelNodes>(std::move(instance));
+}
+
 SceneInstance StartScene3D(flecs::world& world, const SceneDefinition& scene, AssetManager& assets,
                            GameModule game, const std::filesystem::path& directory,
                            const std::map<std::string, PrefabOverrides>& overrides) {
@@ -47,8 +86,11 @@ SceneInstance StartScene3D(flecs::world& world, const SceneDefinition& scene, As
         game.RegisterSystems(world);
 
     // Include models spawned during gameplay before RenderModule extracts this frame.
-    world.system<const Model3D>().without<MeshRenderer>().kind<phase::RenderExtract>().each(
-        [&assets, directory](flecs::iter& it, std::size_t i, const Model3D& model) {
+    world.system<const Model3D>()
+        .without<MeshRenderer>()
+        .without<ModelNodes>()
+        .kind<phase::RenderExtract>()
+        .each([&assets, directory](flecs::iter& it, std::size_t i, const Model3D& model) {
             if (model.Path.empty() || !IsSceneVisible(it.entity(i)))
                 return;
             GuardCallback(it, [&] {

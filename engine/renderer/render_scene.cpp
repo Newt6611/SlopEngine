@@ -12,7 +12,8 @@ namespace slop {
 bool RenderScene::HasMirroredMeshes() const {
     return std::ranges::any_of(MeshItems, [](const MeshRenderItem& item) {
         return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
-               std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
+               (!item.MeshIndex &&
+                std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored));
     });
 }
 

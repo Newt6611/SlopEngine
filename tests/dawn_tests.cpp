@@ -3,6 +3,8 @@
 #include "engine/renderer/canvas_2d.h"
 #include "engine/app/runtime_3d.h"
 #include "engine/components/scene_3d.h"
+#include "engine/components/mesh_renderer.h"
+#include "engine/ecs/hierarchy.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/audio/audio_system.h"
 #include "engine/camera/camera.h"
@@ -695,7 +697,26 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
         data.Roots.push_back(data.Nodes.size());
         data.Nodes.push_back({glm::translate(glm::mat4(1.f), {x, 0.f, 0.f}), 0, {}});
     }
+    data.Nodes[0].Name = "Hand.R";
+    data.Nodes[1].Name = "Hand.L";
+    data.Nodes.push_back({glm::mat4(1.f), {}, {0, 1}, "Rig"});
+    data.Roots = {2};
     Model model(device, data);
+    flecs::world world;
+    auto root = world.entity().set<Transform>({}).emplace<MeshRenderer>(model);
+    ExpandModel3D(root, model);
+    const auto& nodes = root.get<ModelNodes>();
+    const auto rig = nodes.Find("Rig");
+    auto right = nodes.Find("Hand.R");
+    const auto left = nodes.Find("Hand.L");
+    if (root.has<MeshRenderer>() || nodes.Entities.size() != 3 || !rig || !right || !left ||
+        rig.has<MeshRenderer>() || right.parent() != rig || left.parent() != rig ||
+        right.get<ModelNode>().Index != 0 || right.get<MeshRenderer>().MeshIndex != 0 ||
+        &right.get<MeshRenderer>().Model.get() != &model || CurrentWorldMatrix(right)[3].x != -2.f)
+        return false;
+    right.get_mut<Transform>().Position.x += 2.f;
+    if (CurrentWorldMatrix(right)[3].x != 0.f || CurrentWorldMatrix(left)[3].x != 2.f)
+        return false;
     UploadBatch upload;
     model.QueueUpload(upload, data);
     upload.Submit(device);
@@ -715,17 +736,22 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
     camera.SetAspectRatio(3.f);
     camera.SetPosition({0, 0, 1});
     const auto vp = camera.GetViewProjectionMatrix();
-    const auto render = [&](bool textured) {
+    const auto render = [&](bool textured, bool single = false) {
         auto commands = device.CreateCommandBuffer();
         {
             auto pass = commands->BeginRenderPass(ColorAttachment{.Texture = target.get()});
             pass->BindGraphicsPipeline(*pipeline);
             commands->PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
-            model.Draw(*commands, *pass, glm::mat4(1.f), [&](const MaterialData& material) {
+            const auto bind = [&](const MaterialData& material) {
                 const MaterialData solid{.BaseColorFactor = {0, 0, 1, 1}};
                 mesh_preview_layout.Bind(*commands, *pass, model, textured ? material : solid,
                                          fallback);
-            });
+            };
+            if (single)
+                model.Draw(*commands, *pass, CurrentWorldMatrix(right), bind,
+                           right.get<MeshRenderer>().MeshIndex);
+            else
+                model.Draw(*commands, *pass, glm::mat4(1.f), bind);
             if (textured) {
                 // Shift the left instance to the middle. Replace only the normal map,
                 // retaining the yellow base texture and material uniform from the first draw.
@@ -739,6 +765,10 @@ bool CheckMeshInstances(slop::Device& device, slop::AssetManager& assets) {
         commands->Submit();
         return commands->GetRenderStats();
     };
+    constexpr std::uint8_t center[] = {0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0, 255};
+    if (render(false, true).Triangles != 1 ||
+        !CheckPixels(device, *target, std::as_bytes(std::span(center))))
+        return false;
     const auto stats = render(false);
     constexpr std::uint8_t solid[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255};
     if (stats.IndexedDrawCalls != 1 || stats.Triangles != 2 ||
