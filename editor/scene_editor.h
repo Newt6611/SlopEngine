@@ -29,7 +29,7 @@ public:
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;
     [[nodiscard]] bool CanUndoTransform() const {
-        return !playing_ && !editing_transform_ && !undo_.empty();
+        return !runtime_ && !playing_ && !editing_transform_ && !undo_.empty();
     }
     void UndoTransform();
     void AfterSubmit() override {
@@ -54,6 +54,18 @@ private:
     bool editing_transform_ = false;
     void TransformChanged(flecs::entity entity, const slop::Transform& before);
     void OtherEdit(bool changed = true);
+    struct Runtime3D {
+        flecs::world World;
+        slop::SceneInstance Scene;
+        bool Paused = false;
+    };
+    std::optional<Runtime3D> runtime_;
+    std::string runtime_error_;
+    slop::GameModule game_;
+    std::map<std::string, slop::PrefabOverrides> prefab_overrides_;
+    [[nodiscard]] slop::SceneDefinition CaptureScene() const;
+    void StartPhysics();
+
     flecs::world world_;
     slop::SceneRegistry scene_types_, project_types_;
     struct Instance {

@@ -1468,9 +1468,15 @@ world.get_mut<slop::PhysicsWorld3D>().SetGravity({0, -1.62f, 0});
 ```
 
 Open `examples/physics_3d/playground.slop` in the editor to inspect the
-starting poses, lights, rigid bodies and colliders. The preview stays paused.
-Save, rebuild `physics_3d_example` to copy the scene, then run the executable
-to simulate it. Keep the entity IDs `camera` and `lift` for the game controls.
+starting poses, lights, rigid bodies and colliders. In the 3D camera view,
+**Play** starts Jolt in a separate world using the current scene, including
+unsaved edits. Select a crate in Hierarchy to see its live local position and
+rotation. **Pause** freezes the simulation, **Resume** continues it, and
+**Stop** discards the simulation while preserving edits and undo history.
+
+The editor runs physics only. For the moving lift, camera controls and ball
+throws, save the scene, rebuild `physics_3d_example` and run the executable.
+Keep the entity IDs `camera` and `lift` for the game controls.
 
 The [3D physics example](examples/physics_3d/) uses four unit-sized glTF
 models. Transform scale sets the visual size and collider dimensions.

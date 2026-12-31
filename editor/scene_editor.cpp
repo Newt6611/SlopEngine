@@ -80,7 +80,7 @@ bool EditField(const std::string& name, SceneValue& value) {
 }
 
 SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesystem::path assets)
-    : assets_(std::move(assets)), name_(scene.Name) {
+    : game_(config), assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
     RegisterEditorTypes(world_);
@@ -119,7 +119,6 @@ SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesyst
 }
 
 void SceneEditor::Append(const SceneDefinition& scene) {
-    std::map<std::string, PrefabOverrides> overrides;
     if (!assets_.empty()) {
         for (auto prefab : Prefabs()) {
             const auto* name = prefab.get<PrefabSource>().Name;
@@ -127,17 +126,19 @@ void SceneEditor::Append(const SceneDefinition& scene) {
                     return node.Prefab && node.Prefab->Name == name;
                 })) {
                 if (auto changes = ReadPrefabOverrides(prefab, assets_, project_types_))
-                    overrides.emplace(name, std::move(*changes));
+                    prefab_overrides_.insert_or_assign(name, std::move(*changes));
+                else
+                    prefab_overrides_.erase(name);
             }
         }
     }
-    auto instance = scene.Instantiate(world_, overrides);
+    auto instance = scene.Instantiate(world_, prefab_overrides_);
     entities_.insert(entities_.end(), instance.Entities.begin(), instance.Entities.end());
     for (auto& [id, nodes] : instance.Prefabs)
         instances_[id].Nodes = std::move(nodes);
 }
 
-void SceneEditor::Save(const std::filesystem::path& path) const {
+SceneDefinition SceneEditor::CaptureScene() const {
     SceneDefinition scene{name_, {}};
     for (auto e : entities_) {
         const auto& id = e.get<SceneIdentity>();
@@ -159,7 +160,26 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
             scene.Entities.back().Camera = *camera;
         scene.Entities.back().Components = CaptureSceneComponents(e, scene_types_);
     }
-    SaveScene(path, scene, project_types_);
+    return scene;
+}
+
+void SceneEditor::Save(const std::filesystem::path& path) const {
+    SaveScene(path, CaptureScene(), project_types_);
+}
+
+void SceneEditor::StartPhysics() {
+    const auto snapshot = CaptureScene();
+    auto& runtime = runtime_.emplace();
+    auto& world = runtime.World;
+    world.import<Physics3DModule>();
+    RegisterSceneComponents(world);
+    if (game_.RegisterComponents)
+        game_.RegisterComponents(world);
+    if (game_.RegisterPrefabs) {
+        RegisterPrefabComponents(world);
+        game_.RegisterPrefabs(world);
+    }
+    runtime.Scene = snapshot.Instantiate(world, prefab_overrides_);
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -214,6 +234,7 @@ void SceneEditor::Tree(flecs::entity e, flecs::entity root) {
 }
 
 void SceneEditor::Hierarchy() {
+    ImGui::BeginDisabled(runtime_.has_value());
     bool add = ImGui::Button("+ Entity");
     ImGui::SameLine();
     ImGui::BeginDisabled(!selected_ || part_ != 0);
@@ -231,6 +252,7 @@ void SceneEditor::Hierarchy() {
             ImGui::EndPopup();
         }
     }
+    ImGui::EndDisabled();
     if (add || child || !prefab.empty()) {
         std::string id;
         do {
@@ -316,6 +338,22 @@ void SceneEditor::UndoTransform() {
 }
 
 void SceneEditor::Inspector() {
+    if (runtime_) {
+        ImGui::SeparatorText("Physics preview");
+        ImGui::TextDisabled("Stop to edit the scene.");
+        if (selected_) {
+            const auto& identity = selected_.get<SceneIdentity>();
+            if (auto entity = runtime_->Scene.Find(identity.Id)) {
+                const auto& pose = entity.get<Transform>();
+                const auto& p = pose.Position;
+                const auto r = glm::degrees(glm::eulerAngles(pose.Rotation));
+                ImGui::TextUnformatted(identity.Name.c_str());
+                ImGui::Text("Position  %.2f  %.2f  %.2f", p.x, p.y, p.z);
+                ImGui::Text("Rotation  %.1f  %.1f  %.1f", r.x, r.y, r.z);
+            }
+        }
+        return;
+    }
     if (!selected_) {
         ImGui::SeparatorText("Scene");
         OtherEdit(ImGui::InputText("Name", &name_));
@@ -570,8 +608,10 @@ void SceneEditor::Inspector() {
 }
 
 void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
-    RunFrame(world_, 0);
+    if (!runtime_)
+        RunFrame(world_, 0);
     playback_ += ImGui::GetIO().DeltaTime;
+    ImGui::BeginDisabled(runtime_.has_value());
     if (ImGui::RadioButton("2D", view2d_))
         view2d_ = true;
     ImGui::SameLine();
@@ -579,6 +619,7 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
         view2d_ = playing_ = false;
         CancelPick();
     }
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (view2d_)
         View2D(context, commands);
@@ -587,15 +628,44 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
 }
 
 void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
-    const auto camera = std::ranges::find_if(entities_, [](flecs::entity e) {
+    const auto visible_camera = [](flecs::entity e) {
         return e.has<Camera3D>() && IsSceneVisible(e);
-    });
-    if (camera == entities_.end()) {
+    };
+    if (!runtime_ && !std::ranges::any_of(entities_, visible_camera)) {
         TransformGuides();
         return;
     }
 
-    ImGui::TextDisabled("Camera preview  /  Physics paused");
+    try {
+        if (!runtime_) {
+            if (ImGui::Button("Play")) {
+                runtime_error_.clear();
+                StartPhysics();
+            }
+        } else {
+            if (ImGui::Button(runtime_->Paused ? "Resume" : "Pause"))
+                runtime_->Paused = !runtime_->Paused;
+            ImGui::SameLine();
+            if (ImGui::Button("Stop"))
+                runtime_.reset();
+        }
+        if (runtime_ && !runtime_->Paused)
+            RunFrame(runtime_->World, std::min(ImGui::GetIO().DeltaTime, .1f));
+    } catch (const std::exception& error) {
+        runtime_.reset();
+        runtime_error_ = error.what();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled(!runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics");
+    if (!runtime_error_.empty())
+        ImGui::TextWrapped("%s", runtime_error_.c_str());
+
+    const auto& entities = runtime_ ? runtime_->Scene.Entities : entities_;
+    const auto camera = std::ranges::find_if(entities, visible_camera);
+    if (camera == entities.end()) {
+        ImGui::TextDisabled("No visible Camera3D");
+        return;
+    }
     const auto size = ImGui::GetContentRegionAvail();
     if (size.x < 1 || size.y < 1)
         return;
@@ -608,7 +678,7 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     view.SetRotation(pose.WorldRotation);
 
     RenderScene scene;
-    for (auto entity : entities_) {
+    for (auto entity : entities) {
         if (!IsSceneVisible(entity))
             continue;
         if (auto* sun = entity.try_get<DirectionalLight>())
