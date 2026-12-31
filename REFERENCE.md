@@ -1270,9 +1270,23 @@ Omit the input pointer in `UIResources` to run layout and drawing alone.
 zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
-BeginFrame → CameraControl → Gameplay → Localization → Animation → Transform
+BeginFrame → CameraControl → Gameplay → Localization → Animation → Physics2D → Transform
            → UILayout → UIInput → Audio → RenderExtract → UIRender → Overlay
 ```
+
+Import `Physics2DModule` to simulate boxes in [the physics example](examples/physics_2d/).
+One world unit represents one meter. Each world accumulates frame time and steps Box2D
+at 60 Hz with four substeps. It accepts up to 0.25 seconds per frame to limit catch-up.
+
+| Body type | Who controls position and rotation? |
+| --- | --- |
+| `STATIC` | The transform places walls and floors directly. |
+| `KINEMATIC` | Gameplay or animation sets a target pose. Box2D moves toward it over the frame’s fixed steps, so a platform can carry other bodies. |
+| `DYNAMIC` | Box2D writes local XY and Z rotation back before world matrices are computed. |
+
+Set the starting pose before adding a dynamic body. To animate a character without
+moving its collider, put the sprite on a child and animate the child’s transform.
+Use `set<Transform>()` or `modified<Transform>()` to notify the collider of scale changes.
 
 ### Desktop main loop
 

@@ -6,6 +6,7 @@
 #include "engine/ecs/hierarchy.h"
 #include "engine/physics/physics_body_2d.h"
 #include "engine/physics/physics_world_2d.h"
+#include "engine/systems/physics_system_2d.h"
 
 #include <box2d/box2d.h>
 
@@ -35,6 +36,7 @@ void CreateBody(flecs::entity entity, PhysicsBody2D& runtime) {
     const auto& body = entity.get<RigidBody2D>();
     // The transform system may not have run yet when a scene is instantiated.
     const auto matrix = CurrentWorldMatrix(entity);
+    runtime.LocalScale = entity.get<Transform>().Scale;
     auto def = b2DefaultBodyDef();
     def.type = NativeType(body.Type);
     def.position = {matrix[3].x, matrix[3].y};
@@ -108,15 +110,25 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
     // set<Transform>() can finish assigning the initial pose after OnAdd created the body.
     ecs.observer<const Transform, PhysicsBody2D>()
         .event(flecs::OnSet)
-        .each([](flecs::entity entity, const Transform&, PhysicsBody2D& runtime) {
+        .each([](flecs::entity entity, const Transform& transform, PhysicsBody2D& runtime) {
+            const glm::vec2 scale{transform.Scale};
+            if (!runtime.Initializing && runtime.LocalScale == scale)
+                return;
             const auto matrix = CurrentWorldMatrix(entity);
-            b2Body_SetTransform(runtime.Body, {matrix[3].x, matrix[3].y}, BodyRotation(matrix));
-            if (const auto* box = entity.try_get<BoxCollider2D>())
-                UpdateBox(matrix, runtime, *box);
+            if (runtime.Initializing) {
+                b2Body_SetTransform(runtime.Body, {matrix[3].x, matrix[3].y}, BodyRotation(matrix));
+                runtime.Initializing = false;
+            }
+            if (runtime.LocalScale != scale) {
+                runtime.LocalScale = scale;
+                if (const auto* box = entity.try_get<BoxCollider2D>())
+                    UpdateBox(matrix, runtime, *box);
+            }
         });
     ecs.observer<const RigidBody2D, PhysicsBody2D>()
         .event(flecs::OnSet)
         .each([](const RigidBody2D& body, PhysicsBody2D& runtime) {
+            runtime.Initializing = false;
             b2Body_SetType(runtime.Body, NativeType(body.Type));
             b2Body_SetGravityScale(runtime.Body, body.GravityScale);
             b2Body_SetLinearDamping(runtime.Body, std::max(0.f, body.LinearDamping));
@@ -135,6 +147,7 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
         .each([](flecs::entity entity, const Transform&, const RigidBody2D&) {
             entity.add<PhysicsBody2D>();
         });
+    PhysicsSystem2D::Register(ecs);
 }
 
 } // namespace slop

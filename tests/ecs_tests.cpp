@@ -150,6 +150,132 @@ void PhysicsBodyLifetime() {
     CHECK(!b2Body_IsValid(deferred_body));
 }
 
+void PhysicsFixedStep() {
+    auto drop = [](int fps) {
+        flecs::world world;
+        world.import<Physics2DModule>();
+        const auto& scene =
+            world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+        world.entity()
+            .set<Transform>({.Position = {0, -.5f, 0}})
+            .add<RigidBody2D>()
+            .set<BoxCollider2D>({.Size = {8, 1}});
+        auto box = world.entity()
+                       .set<Transform>({.Position = {0, 4, 2}})
+                       .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+                       .add<BoxCollider2D>()
+                       .add<Rectangle2D>();
+
+        RunFrame(world, 0);
+        CHECK(box.get<Transform>().Position.y == 4);
+        for (int i = 0; i < fps / 2; ++i)
+            RunFrame(world, 1.f / fps);
+        const float midway = box.get<Transform>().Position.y;
+        CHECK(midway > 2.7f && midway < 2.8f);
+        CHECK(scene.SpriteItems.size() == 1);
+        CHECK(scene.SpriteItems.front().ModelToWorld[3].y == midway);
+        for (int i = fps / 2; i < fps * 3; ++i)
+            RunFrame(world, 1.f / fps);
+        const auto& t = box.get<Transform>();
+        CHECK(std::abs(t.Position.y - .5f) < .02f);
+        CHECK(t.Position.z == 2);
+        return midway;
+    };
+    const float expected = drop(60);
+    CHECK(drop(30) == expected);
+    CHECK(drop(120) == expected);
+
+    flecs::world world;
+    world.import<Physics2DModule>();
+    auto parent = world.entity().set<Transform>({.Position = {1, 2, 0}, .Scale = {2, 2, 1}});
+    auto child = AddChild(parent).add<Transform>().set<RigidBody2D>(
+        {.Type = BodyType::DYNAMIC, .GravityScale = 0});
+    const auto body = child.get<PhysicsBody2D>().Body;
+    b2Body_SetLinearVelocity(body, {6, 0});
+    b2Body_SetAngularVelocity(body, 3);
+    RunFrame(world, 1.f / 120);
+    CHECK(child.get<Transform>().Position.x == 0);
+    RunFrame(world, 1.f / 120);
+    const auto& pose = child.get<Transform>();
+    CHECK(std::abs(pose.Position.x - .05f) < .001f);
+    CHECK(std::abs(pose.WorldMatrix[3].x - 1.1f) < .001f);
+    CHECK(std::abs(glm::eulerAngles(pose.Rotation).z - .05f) < .001f);
+}
+
+void PhysicsTransformOwnership() {
+    const AnimationClip lift({AnimationTrack<float>("Transform.Position.y", {{0, 0}, {1, 2}})});
+    const AnimationClip visual({
+        AnimationTrack<float>("Transform.Position.x", {{0, 0}, {1, 10}}),
+        AnimationTrack<float>("Visual/Transform.Position.x", {{0, 0}, {1, 1}}),
+    });
+    AnimationLibrary clips;
+    clips.AddClip("Lift", lift);
+    clips.AddClip("Visual", visual);
+
+    for (int fps : {30, 60, 120}) {
+        flecs::world world;
+        world.import<AnimationModule>();
+        world.import<Physics2DModule>();
+        auto platform = world.entity()
+                            .add<Transform>()
+                            .set<RigidBody2D>({.Type = BodyType::KINEMATIC})
+                            .set<BoxCollider2D>({.Size = {5, 1}})
+                            .emplace<AnimationPlayer>(clips);
+        platform.get_mut<AnimationPlayer>().Play("Lift");
+        auto rider = world.entity()
+                         .set<Transform>({.Position = {0, 1, 0}})
+                         .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+                         .add<BoxCollider2D>()
+                         .emplace<AnimationPlayer>(clips);
+        auto child = AddChild(rider).set_name("Visual").add<Transform>();
+        rider.get_mut<AnimationPlayer>().Play("Visual");
+        const auto body = platform.get<PhysicsBody2D>().Body;
+        for (int i = 0; i < fps / 2; ++i) {
+            RunFrame(world, 1.f / fps);
+            if (fps == 120 && i == 0) {
+                CHECK(platform.get<Transform>().Position.y > 0);
+                CHECK(b2Body_GetPosition(body).y == 0);
+            }
+        }
+        CHECK(std::abs(b2Body_GetPosition(body).y - 1) < .001f);
+        CHECK(std::abs(b2Body_GetLinearVelocity(body).y - 2) < .001f);
+        CHECK(std::abs(rider.get<Transform>().Position.y - 2) < .03f);
+        CHECK(std::abs(rider.get<Transform>().Position.x) < .01f);
+        CHECK(std::abs(child.get<Transform>().WorldMatrix[3].x - .5f) < .01f);
+
+        platform.get_mut<AnimationPlayer>().Pause();
+        rider.get_mut<AnimationPlayer>().Pause();
+        rider.set<Transform>({.Position = {50, 100, 0}});
+        CHECK(std::abs(b2Body_GetPosition(rider.get<PhysicsBody2D>().Body).x) < .01f);
+        RunFrame(world, 1.f / 60);
+        CHECK(std::abs(rider.get<Transform>().Position.x) < .01f);
+        CHECK(std::abs(b2Body_GetLinearVelocity(body).y) < .001f);
+
+        platform.get_mut<Transform>().Position.x = .1f;
+        RunFrame(world, 1.f / 60);
+        CHECK(std::abs(b2Body_GetPosition(body).x - .1f) < .001f);
+        CHECK(std::abs(b2Body_GetLinearVelocity(body).x - 6) < .001f);
+    }
+}
+
+void PhysicsGameplaySpawn() {
+    flecs::world world;
+    world.import<Physics2DModule>();
+    flecs::entity box;
+    world.system<>().kind<phase::Gameplay>().immediate().run([&](flecs::iter&) {
+        if (box)
+            return;
+        box = world.entity()
+                  .set<Transform>({.Position = {2, 3, 0}})
+                  .set<RigidBody2D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                  .add<BoxCollider2D>();
+        box.set<Transform>({.Position = {100, 100, 0}, .Scale = {2, 3, 1}});
+    });
+    RunFrame(world, 1.f / 60);
+    CHECK(box.get<Transform>().Position == glm::vec3(2, 3, 0));
+    CHECK(std::abs(b2Body_GetMass(box.get<PhysicsBody2D>().Body) - 6.f) < .001f);
+}
+
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
@@ -1253,6 +1379,9 @@ void ParticlePlayback() {
 int main() {
     PhysicsWorldLifetime();
     PhysicsBodyLifetime();
+    PhysicsFixedStep();
+    PhysicsTransformOwnership();
+    PhysicsGameplaySpawn();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

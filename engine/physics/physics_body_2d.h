@@ -1,6 +1,7 @@
 #pragma once
 
 #include <box2d/id.h>
+#include <glm/vec2.hpp>
 
 namespace slop {
 
@@ -8,6 +9,8 @@ namespace slop {
 struct PhysicsBody2D {
     b2BodyId Body{};
     b2ShapeId Box{};
+    glm::vec2 LocalScale{1.f};
+    bool Initializing = true;
 };
 
 } // namespace slop

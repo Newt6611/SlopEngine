@@ -1,0 +1,78 @@
+#include "engine/systems/physics_system_2d.h"
+
+#include "engine/components/rigid_body_2d.h"
+#include "engine/components/transform.h"
+#include "engine/ecs/hierarchy.h"
+#include "engine/ecs/phases.h"
+#include "engine/physics/physics_body_2d.h"
+#include "engine/physics/physics_world_2d.h"
+
+#include <box2d/box2d.h>
+
+#include <cmath>
+
+namespace slop {
+
+void PhysicsSystem2D::Register(flecs::world& ecs) {
+    // End the initial set<Transform>() window before gameplay and animation edit the pose.
+    ecs.system<PhysicsBody2D>().kind<phase::BeginFrame>().each(
+        [](PhysicsBody2D& runtime) { runtime.Initializing = false; });
+
+    auto& physics = ecs.get_mut<PhysicsWorld2D>();
+    ecs.system<>().kind<phase::Physics2D>().run(
+        [&physics](flecs::iter& it) { physics.Prepare(it.delta_time()); });
+
+    ecs.system<const RigidBody2D, PhysicsBody2D>().kind<phase::Physics2D>().each(
+        [&physics](flecs::entity entity, const RigidBody2D& body, PhysicsBody2D& runtime) {
+            runtime.Initializing = false;
+            if (body.Type == BodyType::DYNAMIC)
+                return;
+
+            const auto matrix = CurrentWorldMatrix(entity);
+            const b2WorldTransform target{{matrix[3].x, matrix[3].y},
+                                          b2MakeRot(std::atan2(matrix[0].y, matrix[0].x))};
+            if (body.Type == BodyType::KINEMATIC) {
+                // Include every fixed step in this frame. A stationary target stops the body.
+                if (physics.SimulationTime() > 0)
+                    b2Body_SetTargetTransform(runtime.Body, target, physics.SimulationTime(), true);
+                return;
+            }
+
+            const auto pose = b2Body_GetTransform(runtime.Body);
+            if (pose.p.x != target.p.x || pose.p.y != target.p.y || pose.q.c != target.q.c ||
+                pose.q.s != target.q.s)
+                b2Body_SetTransform(runtime.Body, target.p, target.q);
+        });
+
+    ecs.system<>().kind<phase::Physics2D>().run([&physics](flecs::iter&) { physics.Advance(); });
+
+    // Box2D reports world poses. Resolve parents first and write only local XY and Z rotation.
+    ecs.system<Transform, const RigidBody2D, const PhysicsBody2D, const Transform*>()
+        .kind<phase::Physics2D>()
+        .term_at(3)
+        .cascade(flecs::ChildOf)
+        .each([](flecs::entity entity, Transform& local, const RigidBody2D& body,
+                 const PhysicsBody2D& runtime, const Transform* parent) {
+            if (body.Type != BodyType::DYNAMIC)
+                return;
+            const auto pose = b2Body_GetTransform(runtime.Body);
+            glm::vec2 position{pose.p.x, pose.p.y};
+            glm::vec2 axis{pose.q.c, pose.q.s};
+            if (parent) {
+                const auto matrix = CurrentWorldMatrix(entity.parent());
+                const glm::mat2 basis(matrix);
+                if (std::abs(glm::determinant(basis)) < 1e-8f)
+                    return;
+                const auto inverse = glm::inverse(basis);
+                position = inverse * (position - glm::vec2(matrix[3]));
+                axis = inverse * axis;
+            }
+            if (local.Scale.x < 0)
+                axis = -axis;
+            local.Position.x = position.x;
+            local.Position.y = position.y;
+            local.Rotation = glm::angleAxis(std::atan2(axis.y, axis.x), glm::vec3(0, 0, 1));
+        });
+}
+
+} // namespace slop

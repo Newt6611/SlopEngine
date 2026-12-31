@@ -82,6 +82,8 @@ add_library(engine STATIC
     systems/sprite_animation_system.h
     systems/sprite_animation_system.cpp
     systems/transform_system.h
+    systems/physics_system_2d.h
+    systems/physics_system_2d.cpp
     systems/transform_system.cpp
     systems/ui_input_system.h
     systems/ui_input_system.cpp
