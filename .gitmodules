@@ -39,3 +39,6 @@
 [submodule "submodule/yaml-cpp"]
 	path = submodule/yaml-cpp
 	url = https://github.com/jbeder/yaml-cpp.git
+[submodule "submodule/imguizmo"]
+	path = submodule/imguizmo
+	url = https://github.com/CedricGuillemet/ImGuizmo.git

@@ -53,6 +53,8 @@ private:
     double playback_ = 0;
     float zoom_ = 54;
     bool view2d_ = true, playing_ = false;
+    enum class GizmoTool { TRANSLATE, ROTATE, SCALE };
+    GizmoTool tool_ = GizmoTool::TRANSLATE;
     float pixels_ = 40;
     glm::vec2 center_{};
     flecs::entity dragging_, pick_guide_;

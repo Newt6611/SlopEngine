@@ -10,6 +10,7 @@
 #include <backends/imgui_impl_wgpu.h>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <ImGuizmo.h>
 
 #include <algorithm>
 
@@ -82,6 +83,7 @@ void ImGuiLayer::BeginFrame() {
     ImGui_ImplWGPU_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
     if (ImGui::IsKeyPressed(ImGuiKey_F3, false))
         ShowPerformance = !ShowPerformance;
 

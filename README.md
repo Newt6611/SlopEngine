@@ -123,5 +123,6 @@ The [Git submodule list](.gitmodules) tracks these libraries under `submodule/`.
 | [stb](https://github.com/nothings/stb) | Image loading and font rasterization |
 | [miniaudio](https://github.com/mackron/miniaudio) | Audio playback |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Editor interface |
+| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | 2D transform handles (W Translate, R Rotate, S Scale) |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp) and [simdjson](https://github.com/simdjson/simdjson) | YAML assets and JSON localization files |
 | [spdlog](https://github.com/gabime/spdlog) | Logging |

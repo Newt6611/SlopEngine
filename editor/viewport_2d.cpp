@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
+#include <ImGuizmo.h>
 
 namespace editor {
 using namespace slop;
@@ -111,10 +113,105 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         if (size.x < 1 || size.y < 1)
             return;
     }
-    ImGui::InvisibleButton("##canvas", area,
-                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const auto& io = ImGui::GetIO();
-    const bool pick = !playing_ && ImGui::IsItemClicked();
+    const auto scale = io.DisplayFramebufferScale;
+    unsigned w = std::max(1u, unsigned(size.x * scale.x)),
+             h = std::max(1u, unsigned(size.y * scale.y));
+    if (!target_)
+        sprites_.Init(context, TextureFormat::RGBA8_SRGB);
+    if (!target_ || target_->GetWidth() != w || target_->GetHeight() != h)
+        target_ = context.Device.CreateTexture(
+            {w, h, TextureFormat::RGBA8_SRGB,
+             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(Point(start), Point(start + size), true);
+    draw->AddImage(ImGuiLayer::PreviewImage(*target_), Point(start), Point(start + size));
+
+    auto movable = [](flecs::entity e) {
+        return e && !(e.has<Control>() && (e.has<Rectangle2D>() || e.has<Slider>()));
+    };
+    auto changed = [&](flecs::entity e) {
+        e.modified<Transform>();
+        Dirty = true;
+        RunFrame(world_, 0);
+        layout();
+    };
+    auto move = [&](flecs::entity e, Vec world_delta) {
+        const auto parent = e.parent();
+        const glm::mat2 basis =
+            parent ? glm::mat2(parent.get<Transform>().WorldMatrix) : glm::mat2(1);
+        if (std::abs(glm::determinant(basis)) <= 1e-8f)
+            return;
+        e.get_mut<Transform>().Position += glm::vec3(glm::inverse(basis) * world_delta, 0);
+        changed(e);
+    };
+
+    if (!playing_ && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
+        (ImGui::IsWindowFocused() || ImGui::IsWindowHovered())) {
+        if (ImGui::IsKeyChordPressed(ImGuiKey_W))
+            tool_ = GizmoTool::TRANSLATE;
+        if (ImGui::IsKeyChordPressed(ImGuiKey_R))
+            tool_ = GizmoTool::ROTATE;
+        if (ImGui::IsKeyChordPressed(ImGuiKey_S))
+            tool_ = GizmoTool::SCALE;
+    }
+
+    // Give the handles first chance to capture a click before the canvas button.
+    bool using_gizmo = false;
+    if (!playing_ && movable(selected_)) {
+        const Vec half = size * .5f / pixels;
+        const auto projection = glm::orthoRH_NO(-half.x, half.x, -half.y, half.y, .1f, 100.f);
+        const auto camera_view = glm::translate(glm::mat4(1), glm::vec3(-center, -10.f));
+        const auto position = Position(selected_);
+        auto model = glm::translate(glm::mat4(1), glm::vec3(position, 0));
+        ImGuizmo::SetDrawlist(draw);
+        ImGuizmo::SetRect(start.x, start.y, size.x, size.y);
+        ImGuizmo::SetOrthographic(true);
+        auto operation = ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y;
+        if (tool_ == GizmoTool::ROTATE) {
+            operation = ImGuizmo::ROTATE_Z;
+        } else if (tool_ == GizmoTool::SCALE) {
+            operation = ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y;
+            // Orient the handles in world space, without baking parent scale into local TRS.
+            const auto& t = selected_.get<Transform>();
+            model *= glm::mat4_cast(t.WorldRotation);
+            // A collapsed axis still needs a direction for the handle.
+            const auto extent = glm::max(glm::abs(Vec(t.Scale)), Vec(.001f));
+            model = glm::scale(model, glm::vec3(extent, 1.f));
+        }
+        const auto mode = tool_ == GizmoTool::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+        if (ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(projection),
+                                 operation, mode, glm::value_ptr(model))) {
+            if (tool_ == GizmoTool::TRANSLATE) {
+                move(selected_, Vec(model[3]) - position);
+            } else if (tool_ == GizmoTool::ROTATE) {
+                auto& t = selected_.get_mut<Transform>();
+                float angle = std::atan2(model[0].y, model[0].x);
+                const auto parent = selected_.parent();
+                if (parent && glm::determinant(glm::mat2(parent.get<Transform>().WorldMatrix)) < 0)
+                    angle = -angle;
+                t.Rotation = glm::normalize(glm::angleAxis(angle, glm::vec3(0, 0, 1)) * t.Rotation);
+                changed(selected_);
+            } else {
+                auto& local = selected_.get_mut<Transform>().Scale;
+                local.x = std::copysign(glm::length(glm::vec3(model[0])), local.x);
+                local.y = std::copysign(glm::length(glm::vec3(model[1])), local.y);
+                changed(selected_);
+            }
+        }
+        using_gizmo = ImGuizmo::IsUsing();
+        if (using_gizmo)
+            CancelPick();
+    }
+    draw->PopClipRect();
+    // ImGuizmo checks the previous frame's hovered item too. Leave the idle canvas
+    // without an ImGui ID and capture only drags that start outside the handles.
+    if (playing_ || (!using_gizmo && (ImGui::IsMouseDown(0) || ImGui::IsMouseDown(2))))
+        ImGui::InvisibleButton("##canvas", area,
+                               ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+    else
+        ImGui::Dummy(area);
+    const bool pick = !playing_ && !using_gizmo && ImGui::IsItemClicked();
     Vec middle = start + size * .5f;
     // Preview interaction without mutating the authored Button or firing game callbacks.
     flecs::entity_t hovered_button = 0;
@@ -161,40 +258,17 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             if (!selected_ && pick_guide_ && pick_guide_.is_alive())
                 selected_ = pick_guide_;
             part_ = 0;
-            dragging_ = selected_;
-            if (dragging_ && dragging_.has<Control>() && (dragging_.has<Rectangle2D>() || dragging_.has<Slider>()))
-                dragging_ = {};
+            dragging_ = movable(selected_) ? selected_ : flecs::entity{};
             if (dragging_)
                 grab_ = pick_origin_ - Position(dragging_);
         }
         if (!ImGui::IsItemActive() || !ImGui::IsMouseDown(0))
             dragging_ = {};
-        if (dragging_ && ImGui::IsMouseDragging(0)) {
-            auto parent = dragging_.parent();
-            glm::mat2 basis =
-                parent ? glm::mat2(parent.get<Transform>().WorldMatrix) : glm::mat2(1);
-            if (std::abs(glm::determinant(basis)) > 1e-8f) {
-                auto delta = glm::inverse(basis) * (world - grab_ - Position(dragging_));
-                auto& t = dragging_.get_mut<Transform>();
-                t.Position += glm::vec3(delta, 0);
-                dragging_.modified<Transform>();
-                Dirty = true;
-                RunFrame(world_, 0);
-                layout();
-            }
-        }
+        if (dragging_ && ImGui::IsMouseDragging(0))
+            move(dragging_, world - grab_ - Position(dragging_));
     }
     Vec origin = size * .5f - center * flip * pixels;
     auto screen = [&](Vec world) { return Point(start + origin + world * flip * pixels); };
-    const auto scale = io.DisplayFramebufferScale;
-    unsigned w = std::max(1u, unsigned(size.x * scale.x)),
-             h = std::max(1u, unsigned(size.y * scale.y));
-    if (!target_)
-        sprites_.Init(context, TextureFormat::RGBA8_SRGB);
-    if (!target_ || target_->GetWidth() != w || target_->GetHeight() != h)
-        target_ = context.Device.CreateTexture(
-            {w, h, TextureFormat::RGBA8_SRGB,
-             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
     Canvas2D canvas(size);
     canvas.Begin({int(w), int(h)});
     if (!playing_)
@@ -350,11 +424,9 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         const auto pixel = glm::clamp(uv * Vec(w, h), Vec(0), Vec(w - 1, h - 1));
         picking_->CopyPixel(context.Device, commands, glm::uvec2(pixel));
     }
-    auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(Point(start), Point(start + size), true);
-    draw->AddImage(ImGuiLayer::PreviewImage(*target_), Point(start), Point(start + size));
     if (limited)
-        draw->AddText(Point(start + Vec{12, 10}), IM_COL32_WHITE,
+        draw->AddText(Point(start + Vec{12, 32}), IM_COL32_WHITE,
                       "Preview limited to 100,000 particles");
     if (!playing_) {
         constexpr auto accent = IM_COL32(71, 234, 183, 255);
@@ -386,9 +458,12 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             }
             draw->AddCircleFilled(pos, 3, e == selected_ ? accent : IM_COL32_WHITE);
         }
+        const auto tool = tool_ == GizmoTool::TRANSLATE ? "[W] Translate" :
+                          tool_ == GizmoTool::ROTATE ? "[R] Rotate" : "[S] Scale";
+        draw->AddText(Point(start + Vec{10, 10}), accent, tool);
         draw->AddText(Point(start + Vec{10, size.y - 24}), IM_COL32(179, 198, 220, 255),
                       entities_.empty() ? "+ Entity in Hierarchy to start"
-                                        : "Drag to move    Middle-drag to pan    Wheel to zoom");
+                                        : "W Translate    R Rotate    S Scale    Middle-drag to pan    Wheel to zoom");
     }
     draw->PopClipRect();
 }

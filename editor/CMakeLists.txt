@@ -1,6 +1,7 @@
 set(imgui_dir "${PROJECT_SOURCE_DIR}/submodule/imgui")
-if(NOT EXISTS "${imgui_dir}/imgui.cpp")
-    message(FATAL_ERROR "Editor requires git submodule update --init submodule/imgui")
+set(imguizmo_dir "${PROJECT_SOURCE_DIR}/submodule/imguizmo/src")
+if(NOT EXISTS "${imgui_dir}/imgui.cpp" OR NOT EXISTS "${imguizmo_dir}/ImGuizmo.cpp")
+    message(FATAL_ERROR "Editor requires git submodule update --init submodule/imgui submodule/imguizmo")
 endif()
 
 add_library(slop_editor STATIC
@@ -20,6 +21,7 @@ add_library(slop_editor STATIC
     scene_editor.cpp
     viewport_2d.cpp
     workspace.cpp
+    ${imguizmo_dir}/ImGuizmo.cpp
     ${imgui_dir}/imgui.cpp
     ${imgui_dir}/imgui_draw.cpp
     ${imgui_dir}/imgui_tables.cpp
@@ -29,7 +31,7 @@ add_library(slop_editor STATIC
     ${imgui_dir}/backends/imgui_impl_wgpu.cpp
 )
 slop_configure_target(slop_editor)
-target_include_directories(slop_editor PRIVATE "${imgui_dir}")
+target_include_directories(slop_editor PRIVATE "${imgui_dir}" "${imguizmo_dir}")
 target_link_libraries(slop_editor PUBLIC engine PRIVATE SDL3::SDL3-static dawn::webgpu_dawn)
 target_compile_definitions(slop_editor PRIVATE IMGUI_IMPL_WEBGPU_BACKEND_DAWN
     SLOP_MODULE_SUFFIX="${CMAKE_SHARED_LIBRARY_SUFFIX}")
