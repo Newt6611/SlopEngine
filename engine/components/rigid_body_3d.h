@@ -2,6 +2,7 @@
 
 #include "engine/components/body_type.h"
 
+#include <flecs.h>
 #include <glm/vec3.hpp>
 
 namespace slop {
@@ -18,6 +19,14 @@ struct RigidBody3D {
 // World-space impulse at the center of mass, in N·s.
 struct ApplyImpulse3D {
     glm::vec3 Value{0.f};
+};
+
+struct CollisionEnter3D {
+    flecs::entity Other;
+};
+
+struct CollisionExit3D {
+    flecs::entity Other;
 };
 
 } // namespace slop

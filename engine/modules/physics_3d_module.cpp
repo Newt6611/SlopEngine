@@ -164,6 +164,8 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
     ecs.emplace<PhysicsWorld3D>();
     // Scene files use the same component paths in module and preview worlds.
     ecs.scope(0, [&] { RegisterPhysics3DComponents(ecs); });
+    ecs.component<CollisionEnter3D>();
+    ecs.component<CollisionExit3D>();
     ecs.component<ApplyImpulse3D>().member(&ApplyImpulse3D::Value, "Value");
 
     ecs.component<PhysicsBody3D>()

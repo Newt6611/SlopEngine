@@ -1,5 +1,6 @@
 #include "engine/physics/physics_world_3d.h"
 
+#include "engine/components/rigid_body_3d.h"
 #include "engine/core/logger.h"
 #include "engine/physics/physics_body_3d.h"
 
@@ -8,6 +9,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -15,6 +17,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
+#include <vector>
 
 namespace slop {
 namespace {
@@ -64,6 +67,25 @@ private:
     inline static JPH::TraceFunction previous_trace_ = nullptr;
 };
 
+// Our single-threaded Jolt job system calls these while bodies are locked.
+struct ContactListener final : JPH::ContactListener {
+    struct Contact {
+        JPH::BodyID First;
+        JPH::BodyID Second;
+        bool Enter;
+    };
+    std::vector<Contact> Pending;
+
+    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
+                        JPH::ContactSettings&) override {
+        Pending.push_back({a.GetID(), b.GetID(), true});
+    }
+
+    void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
+        Pending.push_back({pair.GetBody1ID(), pair.GetBody2ID(), false});
+    }
+};
+
 } // namespace
 
 struct PhysicsWorld3D::State {
@@ -74,6 +96,7 @@ struct PhysicsWorld3D::State {
     JPH::ObjectVsBroadPhaseLayerFilterTable BroadPhaseFilter;
     JPH::TempAllocatorImplWithMallocFallback Scratch{4 * 1024 * 1024};
     JPH::JobSystemSingleThreaded Jobs{JPH::cMaxPhysicsJobs};
+    ContactListener Contacts;
     JPH::PhysicsSystem System;
     double Accumulator = 0;
     int Steps = 0;
@@ -83,6 +106,7 @@ struct PhysicsWorld3D::State {
         constexpr unsigned max_pairs = 16384;
         constexpr unsigned max_contacts = 4096;
         System.Init(max_bodies, 0, max_pairs, max_contacts, Layers, BroadPhaseFilter, Pairs);
+        System.SetContactListener(&Contacts);
     }
 
     JPH::ObjectVsBroadPhaseLayerFilterTable CreateFilter() {
@@ -126,6 +150,28 @@ void PhysicsWorld3D::Simulate() {
         if (error != JPH::EPhysicsUpdateError::None)
             log::Error("Jolt update failed (flags {})", static_cast<unsigned>(error));
     }
+}
+
+void PhysicsWorld3D::DispatchContacts(flecs::world world) {
+    const auto& bodies = state_->System.GetBodyLockInterfaceNoLock();
+    for (const auto& contact : state_->Contacts.Pending) {
+        // Removal can arrive one update after a body was destroyed or replaced.
+        const auto* first = bodies.TryGetBody(contact.First);
+        const auto* second = bodies.TryGetBody(contact.Second);
+        if (!first || !second || first->IsSensor() || second->IsSensor())
+            continue;
+
+        auto a = world.entity(first->GetUserData());
+        auto b = world.entity(second->GetUserData());
+        if (contact.Enter) {
+            a.emit<CollisionEnter3D>({b});
+            b.emit<CollisionEnter3D>({a});
+        } else {
+            a.emit<CollisionExit3D>({b});
+            b.emit<CollisionExit3D>({a});
+        }
+    }
+    state_->Contacts.Pending.clear();
 }
 
 } // namespace slop

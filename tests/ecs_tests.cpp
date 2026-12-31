@@ -251,6 +251,49 @@ void Physics3DMaterial() {
     CHECK(bodies.GetFriction(rebuilt) == .7f && bodies.GetRestitution(rebuilt) == .5f);
 }
 
+void Physics3DCollisions() {
+    for (bool trigger : {false, true}) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto floor = world.entity().add<Transform>().add<RigidBody3D>().set<BoxCollider3D>(
+            {.IsTrigger = trigger});
+        auto ball = world.entity()
+                        .set<Transform>({.Position = {0, .99f, 0}})
+                        .add<SphereCollider3D>()
+                        .set<RigidBody3D>({.Type = BodyType::DYNAMIC});
+        int enters = 0, exits = 0;
+        for (auto self : {floor, ball}) {
+            auto other = self == floor ? ball : floor;
+            self.observe<CollisionEnter3D>([&, other](const CollisionEnter3D& hit) {
+                CHECK(hit.Other == other);
+                ++enters;
+            });
+            self.observe<CollisionExit3D>([&, other](const CollisionExit3D& hit) {
+                CHECK(hit.Other == other);
+                ++exits;
+            });
+        }
+        for (int i = 0; i < 5; ++i)
+            RunFrame(world, 1.f / 30);
+        if (trigger) {
+            RunFrame(world, .25f);
+            RunFrame(world, .25f);
+            CHECK(enters == 0 && exits == 0);
+            continue;
+        }
+        CHECK(enters == 2 && exits == 0);
+        ball.emit<ApplyImpulse3D>({{0, 3, 0}});
+        RunFrame(world, .1f);
+        CHECK(enters == 2 && exits == 2);
+        for (int i = 0; i < 18; ++i)
+            RunFrame(world, 1.f / 30);
+        CHECK(enters == 4 && exits == 2);
+        ball.destruct();
+        RunFrame(world, 1.f / 30);
+        CHECK(exits == 2);
+    }
+}
+
 void Physics3DSlideAndBounce() {
     flecs::world world;
     world.import<Physics3DModule>();
@@ -2109,6 +2152,7 @@ int main() {
     Physics3DScene();
     Physics3DColliderPreview();
     Physics3DMaterial();
+    Physics3DCollisions();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

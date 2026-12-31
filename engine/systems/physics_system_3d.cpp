@@ -72,6 +72,9 @@ void PhysicsSystem3D::Register(flecs::world& ecs) {
             local.Position = pose.Position;
             local.Rotation = pose.Rotation;
         });
+
+    ecs.system<>().kind<phase::Physics3D>().run(
+        [&physics](flecs::iter& it) { physics.DispatchContacts(it.world()); });
 }
 
 } // namespace slop

@@ -4,6 +4,10 @@
 
 #include <memory>
 
+namespace flecs {
+struct world;
+}
+
 namespace slop {
 
 class PhysicsWorld3D final {
@@ -23,6 +27,7 @@ private:
     void Prepare(float delta_seconds);
     [[nodiscard]] float SimulationTime() const;
     void Simulate();
+    void DispatchContacts(flecs::world world);
 
     struct State;
     std::unique_ptr<State> state_;

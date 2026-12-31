@@ -1569,7 +1569,23 @@ a transform with shear or zero scale disables the body until corrected.
 Set the starting pose before the first frame. Use `set` or call `modified`
 after editing scale, rigid body settings or collider settings. These changes
 rebuild the Jolt body and reset velocity. `IsTrigger` creates a sensor.
-3D contact events are not implemented yet.
+
+#### Collision events
+
+```cpp
+ball.observe<slop::CollisionEnter3D>([floor](const slop::CollisionEnter3D& hit) {
+    if (hit.Other == floor) {
+        // The ball made contact with the floor.
+    }
+});
+```
+
+Both solid bodies receive `CollisionEnter3D` and `CollisionExit3D` after
+dynamic transforms have been synchronized. Each event carries the other
+entity in `Other`. A persistent contact emits no additional events.
+These events follow Jolt's active contacts, so sleeping can end a contact
+and waking can start it again. Sensors and pairs with a destroyed or
+replaced body are skipped.
 
 #### Friction and bounce
 
