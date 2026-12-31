@@ -4,6 +4,7 @@
 #include "editor.h"
 #include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
+#include "engine/components/transform.h"
 #include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
 #include "picking_pass.h"
@@ -11,6 +12,8 @@
 #include <flecs.h>
 #include <imgui.h>
 #include <map>
+#include <optional>
+#include <vector>
 #include <unordered_map>
 
 namespace editor {
@@ -24,7 +27,13 @@ public:
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
     void AssetSaved(const std::filesystem::path& path) override;
+    [[nodiscard]] bool CanUndoTransform() const {
+        return !playing_ && !editing_transform_ && !undo_.empty();
+    }
+    void UndoTransform();
     void AfterSubmit() override {
+        if (!ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive())
+            editing_transform_ = false;
         if (picking_)
             picking_->AfterSubmit();
     }
@@ -33,6 +42,17 @@ public:
     void Preview(slop::RenderContext&, slop::CommandBuffer&) override;
 
 private:
+    struct TransformEdit {
+        flecs::entity Entity;
+        glm::vec3 Position;
+        glm::quat Rotation;
+        glm::vec3 Scale;
+    };
+    std::vector<TransformEdit> undo_;
+    std::optional<std::size_t> clean_depth_;
+    bool editing_transform_ = false;
+    void TransformChanged(flecs::entity entity, const slop::Transform& before);
+    void OtherEdit(bool changed = true);
     flecs::world world_;
     slop::SceneRegistry scene_types_, project_types_;
     struct Instance {

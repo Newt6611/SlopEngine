@@ -367,6 +367,13 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
             close_requested |= ImGui::MenuItem("Quit");
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Edit")) {
+            auto* scene = dynamic_cast<SceneEditor*>(active_);
+            const char* shortcut = ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd+Z" : "Ctrl+Z";
+            if (ImGui::MenuItem("Undo Transform", shortcut, false, scene && scene->CanUndoTransform()))
+                scene->UndoTransform();
+            ImGui::EndMenu();
+        }
         if (!prefab_paths_.empty() && ImGui::BeginMenu("Prefabs")) {
             for (const auto& [file, name] : prefab_paths_)
                 if (ImGui::MenuItem(name.c_str()))
@@ -382,6 +389,11 @@ void Workspace::Draw(ImGuiLayer& ui, CommandBuffer& commands, bool close_request
     }
     ui.DockSpace(reset);
     if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+        if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+            ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
+            if (auto* scene = dynamic_cast<SceneEditor*>(active_))
+                scene->UndoTransform();
+        }
         open_ |= ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O);
         if (active_) {
             if (active_->CanSave()) {

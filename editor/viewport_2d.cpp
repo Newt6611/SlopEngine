@@ -130,9 +130,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     auto movable = [](flecs::entity e) {
         return e && !(e.has<Control>() && (e.has<Rectangle2D>() || e.has<Slider>()));
     };
-    auto changed = [&](flecs::entity e) {
-        e.modified<Transform>();
-        Dirty = true;
+    auto changed = [&](flecs::entity e, const Transform& before) {
+        TransformChanged(e, before);
         RunFrame(world_, 0);
         layout();
     };
@@ -142,8 +141,9 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
             parent ? glm::mat2(parent.get<Transform>().WorldMatrix) : glm::mat2(1);
         if (std::abs(glm::determinant(basis)) <= 1e-8f)
             return;
+        const auto before = e.get<Transform>();
         e.get_mut<Transform>().Position += glm::vec3(glm::inverse(basis) * world_delta, 0);
-        changed(e);
+        changed(e, before);
     };
 
     if (!playing_ && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
@@ -182,6 +182,7 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         const auto mode = tool_ == GizmoTool::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
         if (ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(projection),
                                  operation, mode, glm::value_ptr(model))) {
+            const auto before = selected_.get<Transform>();
             if (tool_ == GizmoTool::TRANSLATE) {
                 move(selected_, Vec(model[3]) - position);
             } else if (tool_ == GizmoTool::ROTATE) {
@@ -191,12 +192,12 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
                 if (parent && glm::determinant(glm::mat2(parent.get<Transform>().WorldMatrix)) < 0)
                     angle = -angle;
                 t.Rotation = glm::normalize(glm::angleAxis(angle, glm::vec3(0, 0, 1)) * t.Rotation);
-                changed(selected_);
+                changed(selected_, before);
             } else {
                 auto& local = selected_.get_mut<Transform>().Scale;
                 local.x = std::copysign(glm::length(glm::vec3(model[0])), local.x);
                 local.y = std::copysign(glm::length(glm::vec3(model[1])), local.y);
-                changed(selected_);
+                changed(selected_, before);
             }
         }
         using_gizmo = ImGuizmo::IsUsing();

@@ -248,7 +248,7 @@ void SceneEditor::Hierarchy() {
             CancelPick();
             selected_ = entities_.back();
             part_ = 0;
-            Dirty = true;
+            OtherEdit();
             prefab_error_.clear();
         } catch (const std::exception& error) {
             prefab_error_ = error.what();
@@ -266,10 +266,54 @@ void SceneEditor::Hierarchy() {
             Tree(e);
 }
 
+void SceneEditor::OtherEdit(bool changed) {
+    if (changed) {
+        // Undoing a transform must never clear an unrelated unsaved edit.
+        clean_depth_.reset();
+        Dirty = true;
+    }
+}
+
+void SceneEditor::TransformChanged(flecs::entity entity, const Transform& before) {
+    const auto& current = entity.get<Transform>();
+    if (before.Position == current.Position && before.Rotation == current.Rotation &&
+        before.Scale == current.Scale)
+        return;
+
+    // A continuous drag may change TRS on many frames. Keep only its starting pose.
+    if (!editing_transform_ || !Dirty || undo_.back().Entity != entity) {
+        if (!Dirty)
+            clean_depth_ = undo_.size();
+        undo_.push_back({entity, before.Position, before.Rotation, before.Scale});
+        editing_transform_ = true;
+    }
+    entity.modified<Transform>();
+    Dirty = true;
+}
+
+void SceneEditor::UndoTransform() {
+    if (!CanUndoTransform())
+        return;
+    CancelPick();
+    const auto edit = undo_.back();
+    undo_.pop_back();
+    if (!edit.Entity.is_alive() || !edit.Entity.has<Transform>())
+        return;
+
+    auto& t = edit.Entity.get_mut<Transform>();
+    t.Position = edit.Position;
+    t.Rotation = edit.Rotation;
+    t.Scale = edit.Scale;
+    edit.Entity.modified<Transform>();
+    if (!Dirty)
+        clean_depth_.reset();
+    Dirty = clean_depth_ != undo_.size();
+}
+
 void SceneEditor::Inspector() {
     if (!selected_) {
         ImGui::SeparatorText("Scene");
-        Dirty |= ImGui::InputText("Name", &name_);
+        OtherEdit(ImGui::InputText("Name", &name_));
         ImGui::TextDisabled("%zu entities", entities_.size());
         ImGui::SeparatorText("Components");
         ImGui::TextDisabled("%zu registered", reflected_types_.size());
@@ -301,15 +345,16 @@ void SceneEditor::Inspector() {
     ImGui::PushID(int(selected_.id()));
     if (part_ == 0) {
         auto& identity = selected_.get_mut<SceneIdentity>();
-        Dirty |= ImGui::InputText("Name", &identity.Name);
+        OtherEdit(ImGui::InputText("Name", &identity.Name));
         if (view2d_)
-            Dirty |= ImGui::Checkbox("Visible", &identity.Visible);
+            OtherEdit(ImGui::Checkbox("Visible", &identity.Visible));
         const bool managed = view2d_ && selected_.has<Control>() && selected_.has<Rectangle2D>();
         if (managed)
             ImGui::TextDisabled("Control layout sets the 2D bounds.");
         ImGui::BeginDisabled(managed);
         ImGui::SeparatorText(view2d_ ? "Transform2D" : "Local Transform");
         auto& t = selected_.get_mut<Transform>();
+        const auto before = t;
         auto angles = glm::degrees(glm::eulerAngles(t.Rotation));
         bool changed;
         if (view2d_) {
@@ -329,18 +374,16 @@ void SceneEditor::Inspector() {
             }
             changed |= ImGui::DragFloat3("Scale", &t.Scale.x, .01f);
         }
-        if (changed) {
-            selected_.modified<Transform>();
-            Dirty = true;
-        }
+        if (changed)
+            TransformChanged(selected_, before);
         ImGui::EndDisabled();
     }
     if (auto it = instances_.find(selected_.id()); it != instances_.end()) {
         auto& instance = it->second;
         const auto& source = selected_.target(flecs::IsA).get<PrefabSource>();
         ImGui::SeparatorText("Prefab instance");
-        Dirty |= EditPrefabNode(source, instance.Nodes.at(part_), project_types_, assets_,
-                                instance.Visual.Reload);
+        OtherEdit(EditPrefabNode(source, instance.Nodes.at(part_), project_types_, assets_,
+                                 instance.Visual.Reload));
         if (!instance.Visual.Error.empty()) {
             ImGui::TextWrapped("%s", instance.Visual.Error.c_str());
             if (ImGui::Button("Retry"))
@@ -358,10 +401,10 @@ void SceneEditor::Inspector() {
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove")) {
             selected_.remove<T>();
-            Dirty = true;
+            OtherEdit();
         } else if (edit(selected_.get_mut<T>())) {
             selected_.modified<T>();
-            Dirty = true;
+            OtherEdit();
         }
         ImGui::PopID();
     };
@@ -463,7 +506,7 @@ void SceneEditor::Inspector() {
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove")) {
             selected_.remove(id);
-            Dirty = true;
+            OtherEdit();
         } else {
             auto fields = type.Read(selected_);
             for (const auto& field : type.Fields) {
@@ -477,7 +520,7 @@ void SceneEditor::Inspector() {
                     continue;
                 }
                 type.Write(selected_, {{field.Name, value}});
-                Dirty = true;
+                OtherEdit();
             }
         }
         ImGui::PopID();
@@ -488,25 +531,25 @@ void SceneEditor::Inspector() {
     if (ImGui::BeginPopup("Components")) {
         if (ImGui::MenuItem("Sprite2D", nullptr, false, !selected_.has<Sprite2D>())) {
             selected_.add<Sprite2D>();
-            Dirty = true;
+            OtherEdit();
         }
         if (ImGui::MenuItem("ParticleEmitter2D", nullptr, false,
                             !selected_.has<ParticleEmitter2D>())) {
             selected_.add<ParticleEmitter2D>();
             playback_ = 0;
-            Dirty = true;
+            OtherEdit();
         }
         bool hasCamera =
             std::ranges::any_of(entities_, [](flecs::entity e) { return e.has<Camera2D>(); });
         if (ImGui::MenuItem("Camera2D", nullptr, false, !hasCamera)) {
             selected_.add<Camera2D>();
-            Dirty = true;
+            OtherEdit();
         }
         for (const auto& type : scene_types_) {
             auto id = type.Id(world_);
             if (ImGui::MenuItem(type.Name.c_str(), nullptr, false, !selected_.has(id))) {
                 selected_.add(id);
-                Dirty = true;
+                OtherEdit();
             }
         }
         ImGui::EndPopup();
