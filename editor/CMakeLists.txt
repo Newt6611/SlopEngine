@@ -20,6 +20,8 @@ add_library(slop_editor STATIC
     prefab_editor.h
     scene_editor.cpp
     viewport_2d.cpp
+    viewport_input.cpp
+    viewport_input.h
     workspace.cpp
     ${imguizmo_dir}/ImGuizmo.cpp
     ${imgui_dir}/imgui.cpp

@@ -167,11 +167,17 @@ void SceneEditor::Save(const std::filesystem::path& path) const {
     SaveScene(path, CaptureScene(), project_types_);
 }
 
+static bool VisibleCamera(flecs::entity entity) {
+    return entity.has<Camera3D>() && IsSceneVisible(entity);
+}
+
 void SceneEditor::StartPhysics() {
     const auto snapshot = CaptureScene();
     auto& runtime = runtime_.emplace();
     auto& world = runtime.World;
     world.import<Physics3DModule>();
+    world.emplace<InputState>(runtime.Input);
+    world.import<CameraModule>();
     RegisterSceneComponents(world);
     if (game_.RegisterComponents)
         game_.RegisterComponents(world);
@@ -180,6 +186,9 @@ void SceneEditor::StartPhysics() {
         game_.RegisterPrefabs(world);
     }
     runtime.Scene = snapshot.Instantiate(world, prefab_overrides_);
+    auto camera = std::ranges::find_if(runtime.Scene.Entities, VisibleCamera);
+    if (camera != runtime.Scene.Entities.end())
+        camera->add<ActiveCamera>().add<Camera>();
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -628,10 +637,7 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
 }
 
 void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
-    const auto visible_camera = [](flecs::entity e) {
-        return e.has<Camera3D>() && IsSceneVisible(e);
-    };
-    if (!runtime_ && !std::ranges::any_of(entities_, visible_camera)) {
+    if (!runtime_ && !std::ranges::any_of(entities_, VisibleCamera)) {
         TransformGuides();
         return;
     }
@@ -649,19 +655,24 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
             if (ImGui::Button("Stop"))
                 runtime_.reset();
         }
-        if (runtime_ && !runtime_->Paused)
+        ImGui::SameLine();
+        ImGui::TextDisabled(!runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics");
+        if (runtime_ && !runtime_->Paused) {
+            runtime_->Input.Update(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
+            runtime_->InputFrame = ImGui::GetFrameCount();
             RunFrame(runtime_->World, std::min(ImGui::GetIO().DeltaTime, .1f));
+        } else if (runtime_) {
+            runtime_->Input.Release();
+        }
     } catch (const std::exception& error) {
         runtime_.reset();
         runtime_error_ = error.what();
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled(!runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics");
     if (!runtime_error_.empty())
         ImGui::TextWrapped("%s", runtime_error_.c_str());
 
     const auto& entities = runtime_ ? runtime_->Scene.Entities : entities_;
-    const auto camera = std::ranges::find_if(entities, visible_camera);
+    const auto camera = std::ranges::find_if(entities, VisibleCamera);
     if (camera == entities.end()) {
         ImGui::TextDisabled("No visible Camera3D");
         return;

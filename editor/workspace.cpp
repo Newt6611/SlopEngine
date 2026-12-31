@@ -95,6 +95,8 @@ void Workspace::Assets() {
 }
 
 void Workspace::Activate(Document* next) {
+    if (active_ && active_ != next)
+        active_->Deactivate();
     if (active_ != next && preview_audio_)
         preview_audio_->StopOneShots();
     active_ = next;

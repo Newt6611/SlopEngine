@@ -12,6 +12,7 @@ public:
     virtual void Inspector() = 0;
     virtual void Preview(slop::RenderContext&, slop::CommandBuffer&) = 0;
     virtual void AssetSaved(const std::filesystem::path&) {}
+    virtual void Deactivate() {}
     virtual void AfterSubmit() {}
     virtual void Hierarchy() {}
 

@@ -1474,9 +1474,15 @@ unsaved edits. Select a crate in Hierarchy to see its live local position and
 rotation. **Pause** freezes the simulation, **Resume** continues it, and
 **Stop** discards the simulation while preserving edits and undo history.
 
-The editor runs physics only. For the moving lift, camera controls and ball
-throws, save the scene, rebuild `physics_3d_example` and run the executable.
-Keep the entity IDs `camera` and `lift` for the game controls.
+During Play, the first visible Camera3D can use a FlyCameraController.
+Focus the Workspace and keep the cursor over the image. Use WASD to fly,
+Q/E to descend or ascend, and hold the right mouse button to look around.
+Release the button or press Esc to free the cursor. R resets the camera
+only. Stop discards camera movement along with the physics simulation.
+
+For the moving lift and ball throws, save the scene, rebuild
+`physics_3d_example` and run the executable. Keep the entity IDs `camera`
+and `lift` for the game controls.
 
 The [3D physics example](examples/physics_3d/) uses four unit-sized glTF
 models. Transform scale sets the visual size and collider dimensions.

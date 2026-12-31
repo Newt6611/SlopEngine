@@ -1,6 +1,7 @@
 #pragma once
 
 #include "document.h"
+#include "viewport_input.h"
 #include "editor.h"
 #include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
@@ -32,7 +33,13 @@ public:
         return !runtime_ && !playing_ && !editing_transform_ && !undo_.empty();
     }
     void UndoTransform();
+    void Deactivate() override {
+        if (runtime_)
+            runtime_->Input.Release();
+    }
     void AfterSubmit() override {
+        if (runtime_ && runtime_->InputFrame != ImGui::GetFrameCount())
+            runtime_->Input.Release();
         if (!ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive())
             editing_transform_ = false;
         if (picking_)
@@ -55,6 +62,8 @@ private:
     void TransformChanged(flecs::entity entity, const slop::Transform& before);
     void OtherEdit(bool changed = true);
     struct Runtime3D {
+        ViewportInput Input;
+        int InputFrame = -1;
         flecs::world World;
         slop::SceneInstance Scene;
         bool Paused = false;
