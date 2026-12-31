@@ -42,3 +42,6 @@
 [submodule "submodule/imguizmo"]
 	path = submodule/imguizmo
 	url = https://github.com/CedricGuillemet/ImGuizmo.git
+[submodule "submodule/box2d"]
+	path = submodule/box2d
+	url = https://github.com/erincatto/box2d.git

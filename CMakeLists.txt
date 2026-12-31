@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(slop_engine LANGUAGES C CXX)
 
 foreach(dependency IN ITEMS
-        miniaudio/CMakeLists.txt sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
+        box2d/CMakeLists.txt miniaudio/CMakeLists.txt sdl/CMakeLists.txt glm/CMakeLists.txt flecs/CMakeLists.txt stb/stb_image.h stb/stb_truetype.h
         simdjson/CMakeLists.txt yaml-cpp/CMakeLists.txt cgltf/cgltf.h mikktspace/mikktspace.c spdlog/CMakeLists.txt
         slang/CMakeLists.txt slang/external/miniz/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodule/${dependency}")
@@ -15,6 +15,8 @@ set(SDL_STATIC ON)
 set(SDL_GPU OFF)
 set(SDL_TEST_LIBRARY OFF)
 add_subdirectory(submodule/sdl EXCLUDE_FROM_ALL)
+
+add_subdirectory(submodule/box2d EXCLUDE_FROM_ALL)
 
 set(MINIAUDIO_INSTALL OFF)
 add_subdirectory(submodule/miniaudio EXCLUDE_FROM_ALL)
@@ -152,7 +154,7 @@ if(PROJECT_IS_TOP_LEVEL)
         add_test(NAME slop.dawn COMMAND slop_dawn_tests)
         add_executable(slop_ecs_tests tests/ecs_tests.cpp)
         slop_configure_target(slop_ecs_tests)
-        target_link_libraries(slop_ecs_tests PRIVATE engine)
+        target_link_libraries(slop_ecs_tests PRIVATE engine box2d::box2d)
         add_test(NAME slop.ecs COMMAND slop_ecs_tests)
 
         add_executable(slop_audio_tests tests/audio_tests.cpp)

@@ -23,12 +23,14 @@
 #include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/physics_world_2d.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/systems/ui_input_system.h"
 #include "engine/systems/ui_layout_system.h"
 #include "engine/systems/ui_render_system.h"
 
+#include <box2d/box2d.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -51,6 +53,30 @@ using namespace slop;
 struct Health {
     int Value;
 };
+
+void PhysicsWorldLifetime() {
+    flecs::world first;
+    first.import<CoreModule>();
+    CHECK(!first.has<PhysicsWorld2D>());
+
+    first.import<Physics2DModule>();
+    const auto id = first.get<PhysicsWorld2D>().GetId();
+    CHECK(b2World_IsValid(id));
+    first.import<Physics2DModule>();
+    CHECK(b2StoreWorldId(first.get<PhysicsWorld2D>().GetId()) == b2StoreWorldId(id));
+
+    b2WorldId other{};
+    {
+        flecs::world second;
+        second.import<Physics2DModule>();
+        other = second.get<PhysicsWorld2D>().GetId();
+        CHECK(b2World_IsValid(other));
+        CHECK(b2StoreWorldId(other) != b2StoreWorldId(id));
+        RunFrame(second, 0);
+    }
+    CHECK(!b2World_IsValid(other));
+    CHECK(b2World_IsValid(id));
+}
 
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
@@ -1153,6 +1179,7 @@ void ParticlePlayback() {
 } // namespace
 
 int main() {
+    PhysicsWorldLifetime();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

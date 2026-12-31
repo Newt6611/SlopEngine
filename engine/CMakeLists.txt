@@ -46,6 +46,9 @@ add_library(engine STATIC
     ecs/phases.h
     modules/modules.h
     modules/modules.cpp
+    modules/physics_2d_module.cpp
+    physics/physics_world_2d.h
+    physics/physics_world_2d.cpp
     ecs/pipeline.h
     ecs/pipeline.cpp
     components/audio_source.h
@@ -167,5 +170,5 @@ if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR)
 else()
     target_link_libraries(engine PUBLIC flecs::flecs_static)
 endif()
-target_link_libraries(engine PUBLIC glm::glm PRIVATE dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson yaml-cpp::yaml-cpp slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm PRIVATE box2d::box2d dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson yaml-cpp::yaml-cpp slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

@@ -15,6 +15,10 @@ struct CoreModule {
     explicit CoreModule(flecs::world& ecs);
 };
 
+struct Physics2DModule {
+    explicit Physics2DModule(flecs::world& ecs);
+};
+
 struct TransformModule {
     explicit TransformModule(flecs::world& ecs);
 };
