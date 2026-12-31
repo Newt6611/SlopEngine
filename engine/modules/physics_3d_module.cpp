@@ -166,6 +166,8 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
     ecs.scope(0, [&] { RegisterPhysics3DComponents(ecs); });
     ecs.component<CollisionEnter3D>();
     ecs.component<CollisionExit3D>();
+    ecs.component<TriggerEnter3D>();
+    ecs.component<TriggerExit3D>();
     ecs.component<ApplyImpulse3D>().member(&ApplyImpulse3D::Value, "Value");
 
     ecs.component<PhysicsBody3D>()

@@ -1584,8 +1584,23 @@ Both solid bodies receive `CollisionEnter3D` and `CollisionExit3D` after
 dynamic transforms have been synchronized. Each event carries the other
 entity in `Other`. A persistent contact emits no additional events.
 These events follow Jolt's active contacts, so sleeping can end a contact
-and waking can start it again. Sensors and pairs with a destroyed or
-replaced body are skipped.
+and waking can start it again. Pairs with a destroyed or replaced body
+are skipped.
+
+#### Trigger events
+
+Set `IsTrigger` on a box or sphere to detect overlaps without blocking motion.
+
+```cpp
+zone.set<slop::BoxCollider3D>({.IsTrigger = true});
+zone.observe<slop::TriggerEnter3D>([](const slop::TriggerEnter3D& hit) {
+    // hit.Other entered the zone.
+});
+```
+
+When either collider is a trigger, both entities receive `TriggerEnter3D`
+and `TriggerExit3D` in place of collision events. Two triggers also report
+each overlap once per side. The same Jolt contact lifetime rules apply.
 
 #### Friction and bounce
 

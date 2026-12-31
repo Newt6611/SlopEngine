@@ -294,6 +294,46 @@ void Physics3DCollisions() {
     }
 }
 
+void Physics3DTriggers() {
+    for (bool visitor_is_trigger : {false, true}) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto zone = world.entity()
+                        .add<Transform>()
+                        .add<RigidBody3D>()
+                        .set<BoxCollider3D>({.IsTrigger = true});
+        auto ball = world.entity()
+                        .set<Transform>({.Position = {-2, 0, 0}})
+                        .set<SphereCollider3D>({.IsTrigger = visitor_is_trigger})
+                        .set<RigidBody3D>({.Type = BodyType::DYNAMIC, .GravityScale = 0});
+        int enters[2]{}, exits[2]{};
+        for (int i = 0; i < 2; ++i) {
+            auto self = i == 0 ? zone : ball;
+            auto other = i == 0 ? ball : zone;
+            self.observe<TriggerEnter3D>([&, i, other](const TriggerEnter3D& hit) {
+                CHECK(hit.Other == other);
+                ++enters[i];
+            });
+            self.observe<TriggerExit3D>([&, i, other](const TriggerExit3D& hit) {
+                CHECK(hit.Other == other);
+                ++exits[i];
+            });
+            self.observe<CollisionEnter3D>([](const CollisionEnter3D&) { CHECK(false); });
+            self.observe<CollisionExit3D>([](const CollisionExit3D&) { CHECK(false); });
+        }
+        ball.emit<ApplyImpulse3D>({{4, 0, 0}});
+        for (int i = 0; i < 15; ++i)
+            RunFrame(world, 1.f / 30);
+        CHECK(enters[0] == 1 && enters[1] == 1);
+        CHECK(exits[0] == 0 && exits[1] == 0);
+        for (int i = 0; i < 15; ++i)
+            RunFrame(world, 1.f / 30);
+        CHECK(enters[0] == 1 && enters[1] == 1);
+        CHECK(exits[0] == 1 && exits[1] == 1);
+        CHECK(std::abs(ball.get<Transform>().Position.x - 2.f) < .001f);
+    }
+}
+
 void Physics3DSlideAndBounce() {
     flecs::world world;
     world.import<Physics3DModule>();
@@ -2153,6 +2193,7 @@ int main() {
     Physics3DColliderPreview();
     Physics3DMaterial();
     Physics3DCollisions();
+    Physics3DTriggers();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

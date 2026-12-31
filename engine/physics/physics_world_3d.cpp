@@ -67,6 +67,11 @@ private:
     inline static JPH::TraceFunction previous_trace_ = nullptr;
 };
 
+template <typename Event> void EmitContact(flecs::entity a, flecs::entity b) {
+    a.emit<Event>({b});
+    b.emit<Event>({a});
+}
+
 // Our single-threaded Jolt job system calls these while bodies are locked.
 struct ContactListener final : JPH::ContactListener {
     struct Contact {
@@ -158,17 +163,20 @@ void PhysicsWorld3D::DispatchContacts(flecs::world world) {
         // Removal can arrive one update after a body was destroyed or replaced.
         const auto* first = bodies.TryGetBody(contact.First);
         const auto* second = bodies.TryGetBody(contact.Second);
-        if (!first || !second || first->IsSensor() || second->IsSensor())
+        if (!first || !second)
             continue;
 
         auto a = world.entity(first->GetUserData());
         auto b = world.entity(second->GetUserData());
-        if (contact.Enter) {
-            a.emit<CollisionEnter3D>({b});
-            b.emit<CollisionEnter3D>({a});
+        if (first->IsSensor() || second->IsSensor()) {
+            if (contact.Enter)
+                EmitContact<TriggerEnter3D>(a, b);
+            else
+                EmitContact<TriggerExit3D>(a, b);
+        } else if (contact.Enter) {
+            EmitContact<CollisionEnter3D>(a, b);
         } else {
-            a.emit<CollisionExit3D>({b});
-            b.emit<CollisionExit3D>({a});
+            EmitContact<CollisionExit3D>(a, b);
         }
     }
     state_->Contacts.Pending.clear();

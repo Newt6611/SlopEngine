@@ -29,4 +29,13 @@ struct CollisionExit3D {
     flecs::entity Other;
 };
 
+// Sent to both entities when at least one collider is a trigger.
+struct TriggerEnter3D {
+    flecs::entity Other;
+};
+
+struct TriggerExit3D {
+    flecs::entity Other;
+};
+
 } // namespace slop
