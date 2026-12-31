@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flecs.h>
 #include <glm/vec2.hpp>
 
 namespace slop {
@@ -26,6 +27,15 @@ struct Force2D {
 // Emit once for an instantaneous change in momentum (N·s).
 struct ApplyImpulse2D {
     glm::vec2 Value{0.f};
+};
+
+// Sent to both entities when a pair of solid colliders starts or stops touching.
+struct CollisionEnter2D {
+    flecs::entity Other;
+};
+
+struct CollisionExit2D {
+    flecs::entity Other;
 };
 
 } // namespace slop

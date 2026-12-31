@@ -40,6 +40,9 @@ void CreateBody(flecs::entity entity, PhysicsBody2D& runtime) {
     const auto matrix = CurrentWorldMatrix(entity);
     runtime.LocalScale = entity.get<Transform>().Scale;
     auto def = b2DefaultBodyDef();
+    // Components can move between archetypes. Store the stable ID, never a component pointer.
+    static_assert(sizeof(flecs::entity_t) <= sizeof(void*));
+    def.userData = reinterpret_cast<void*>(entity.id());
     def.type = NativeType(body.Type);
     def.position = {matrix[3].x, matrix[3].y};
     def.rotation = BodyRotation(matrix);
@@ -78,6 +81,7 @@ void RemoveShape(b2ShapeId& shape) {
 b2ShapeDef ShapeDefinition(flecs::entity entity, bool trigger) {
     auto def = b2DefaultShapeDef();
     def.isSensor = trigger;
+    def.enableContactEvents = !trigger;
     def.material = Surface(entity.try_get<PhysicsMaterial2D>());
     return def;
 }
@@ -142,6 +146,8 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
     ecs.component<LinearVelocity2D>().member(&LinearVelocity2D::Value, "Value");
     ecs.component<Force2D>().member(&Force2D::Value, "Value");
     ecs.component<ApplyImpulse2D>().member(&ApplyImpulse2D::Value, "Value");
+    ecs.component<CollisionEnter2D>();
+    ecs.component<CollisionExit2D>();
     ecs.component<BoxCollider2D>()
         .member(&BoxCollider2D::Size, "Size")
         .member(&BoxCollider2D::Offset, "Offset")

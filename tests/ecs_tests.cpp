@@ -394,6 +394,40 @@ void PhysicsMotion() {
     }
 }
 
+void PhysicsCollisions() {
+    flecs::world world;
+    world.import<Physics2DModule>();
+    auto floor = world.entity().add<Transform>().add<RigidBody2D>().add<BoxCollider2D>();
+    auto ball = world.entity()
+                    .set<Transform>({.Position = {0, .99f, 0}})
+                    .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+                    .set<CircleCollider2D>({.Radius = .5f});
+    int enters = 0, exits = 0;
+    for (auto self : {floor, ball}) {
+        auto other = self == floor ? ball : floor;
+        self.observe<CollisionEnter2D>([&, other](const CollisionEnter2D& hit) {
+            CHECK(hit.Other == other);
+            ++enters;
+        });
+        self.observe<CollisionExit2D>([&, other](const CollisionExit2D& hit) {
+            CHECK(hit.Other == other);
+            ++exits;
+        });
+    }
+    for (int i = 0; i < 5; ++i)
+        RunFrame(world, 1.f / 30);
+    CHECK(enters == 2 && exits == 0);
+    ball.set<LinearVelocity2D>({{0, 3}});
+    RunFrame(world, 1.f / 15);
+    CHECK(enters == 2 && exits == 2);
+    for (int i = 0; i < 30; ++i)
+        RunFrame(world, 1.f / 30);
+    CHECK(enters == 4 && exits == 2);
+    ball.destruct();
+    RunFrame(world, 1.f / 30);
+    CHECK(exits == 2);
+}
+
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
@@ -1503,6 +1537,7 @@ int main() {
     PhysicsCircleMaterial();
     PhysicsBounceAndFriction();
     PhysicsMotion();
+    PhysicsCollisions();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

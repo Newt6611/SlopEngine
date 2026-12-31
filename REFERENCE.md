@@ -1311,6 +1311,21 @@ The optional `LinearVelocity2D` component reports velocity after physics. Use
 `set` or `modified` to send a new velocity to the body. Emit impulses after
 the body and collider exist. Gravity and collisions still affect the next step.
 
+The pink ball turns pale when it touches the floor and returns to pink when it
+leaves. Observe contacts on either entity and use `Other` to identify its partner.
+
+```cpp
+ball.observe<slop::CollisionEnter2D>([floor](const slop::CollisionEnter2D& hit) {
+    if (hit.Other == floor)
+        slop::log::Info("Landed");
+});
+```
+
+Both entities receive `CollisionEnter2D` and `CollisionExit2D` per solid collider
+pair during the fixed step, before transform writeback. Continued contact emits
+no additional events. Triggers are excluded. Destroying a collider skips the
+exit notification for that pair.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

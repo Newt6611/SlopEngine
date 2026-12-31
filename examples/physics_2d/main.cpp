@@ -73,7 +73,7 @@ int main(int, char**) {
         camera.add<slop::ActiveCamera>();
 
         constexpr glm::vec4 steel{.23f, .34f, .51f, 1};
-        AddBox(world, slop::BodyType::STATIC, {0, -4.4f}, {15, .4f}, 0, steel);
+        const auto floor = AddBox(world, slop::BodyType::STATIC, {0, -4.4f}, {15, .4f}, 0, steel);
         for (float side : {-1.f, 1.f}) {
             AddBox(world, slop::BodyType::STATIC, {side * 7.3f, -2}, {.4f, 4.4f}, 0, steel);
             // The left ramp is slippery. The right ramp grips the boxes.
@@ -86,14 +86,24 @@ int main(int, char**) {
             {{1, .26f, .15f, 1}, {1, .68f, .12f, 1}, {.07f, .83f, .62f, 1}, {.19f, .54f, 1, 1}}};
         std::array<flecs::entity, 24> boxes{};
         std::array<flecs::entity, 2> balls{};
+        constexpr glm::vec4 pink{1.f, .1f, .42f, 1};
         auto reset = [&] {
             for (auto ball : balls) {
                 if (ball)
                     ball.destruct();
             }
-            balls[0] = AddBall(world, -.75f, 0.f, {1.f, .1f, .42f, 1})
-                           .add<slop::Force2D>()
-                           .add<slop::LinearVelocity2D>();
+            balls[0] =
+                AddBall(world, -.75f, 0.f, pink).add<slop::Force2D>().add<slop::LinearVelocity2D>();
+            balls[0].observe<slop::CollisionEnter2D>(
+                [floor](flecs::entity ball, const slop::CollisionEnter2D& hit) {
+                    if (hit.Other == floor)
+                        ball.get_mut<slop::Circle2D>().Color = {1.f, .72f, .85f, 1};
+                });
+            balls[0].observe<slop::CollisionExit2D>(
+                [floor, pink](flecs::entity ball, const slop::CollisionExit2D& hit) {
+                    if (hit.Other == floor)
+                        ball.get_mut<slop::Circle2D>().Color = pink;
+                });
             balls[1] = AddBall(world, .75f, .9f, {.57f, 1.f, .12f, 1});
             for (auto box : boxes) {
                 if (box)

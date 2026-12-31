@@ -13,6 +13,25 @@
 
 namespace slop {
 
+namespace {
+
+template <typename Event> void EmitContact(flecs::world& world, b2ShapeId first, b2ShapeId second) {
+    // Box2D can report an end event after a collider has been destroyed.
+    if (!b2Shape_IsValid(first) || !b2Shape_IsValid(second))
+        return;
+
+    auto owner = [&](b2ShapeId shape) {
+        const auto data = b2Body_GetUserData(b2Shape_GetBody(shape));
+        return world.entity(reinterpret_cast<flecs::entity_t>(data));
+    };
+    flecs::entity a = owner(first);
+    flecs::entity b = owner(second);
+    a.emit<Event>({b});
+    b.emit<Event>({a});
+}
+
+} // namespace
+
 void PhysicsSystem2D::Register(flecs::world& ecs) {
     // End the initial set<Transform>() window before gameplay and animation edit the pose.
     ecs.system<PhysicsBody2D>().kind<phase::BeginFrame>().each(
@@ -45,7 +64,8 @@ void PhysicsSystem2D::Register(flecs::world& ecs) {
         });
 
     const auto forces = ecs.query<const PhysicsBody2D, const Force2D>();
-    ecs.system<>().kind<phase::Physics2D>().run([&physics, forces](flecs::iter&) {
+    ecs.system<>().kind<phase::Physics2D>().run([&physics, forces](flecs::iter& it) {
+        auto world = it.world();
         for (int i = 0; i < physics.StepCount(); ++i) {
             // Box2D clears accumulated forces after each step, including catch-up steps.
             forces.each([](const PhysicsBody2D& runtime, const Force2D& force) {
@@ -53,6 +73,17 @@ void PhysicsSystem2D::Register(flecs::world& ecs) {
                     b2Body_ApplyForceToCenter(runtime.Body, {force.Value.x, force.Value.y}, true);
             });
             physics.Step();
+
+            // The next fixed step replaces these event arrays.
+            const auto contacts = b2World_GetContactEvents(physics.GetId());
+            for (int j = 0; j < contacts.beginCount; ++j) {
+                const auto& contact = contacts.beginEvents[j];
+                EmitContact<CollisionEnter2D>(world, contact.shapeIdA, contact.shapeIdB);
+            }
+            for (int j = 0; j < contacts.endCount; ++j) {
+                const auto& contact = contacts.endEvents[j];
+                EmitContact<CollisionExit2D>(world, contact.shapeIdA, contact.shapeIdB);
+            }
         }
     });
 
