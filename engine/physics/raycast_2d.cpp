@@ -2,10 +2,9 @@
 
 #include "engine/physics/physics_body_2d.h"
 #include "engine/physics/physics_world_2d.h"
+#include "engine/physics/query_shape_2d.h"
 
 #include <glm/geometric.hpp>
-
-#include <cmath>
 
 namespace slop {
 
@@ -36,14 +35,15 @@ float CollectClosest(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction
 }
 
 std::optional<RaycastHit2D> CastShape(const flecs::world& world, glm::vec2 from, glm::vec2 to,
-                                      const b2ShapeProxy& shape, CollisionFilter2D filter) {
+                                      const std::optional<b2ShapeProxy>& shape,
+                                      CollisionFilter2D filter) {
     const auto* physics = world.try_get<PhysicsWorld2D>();
-    if (!physics || from == to)
+    if (!physics || !shape || from == to)
         return std::nullopt;
 
     const auto delta = to - from;
     b2RayResult hit{};
-    b2World_CastShape(physics->GetId(), {from.x, from.y}, &shape, {delta.x, delta.y},
+    b2World_CastShape(physics->GetId(), {from.x, from.y}, &*shape, {delta.x, delta.y},
                       {filter.Category, filter.Mask}, CollectClosest, &hit);
     return ClosestHit(world, delta, hit);
 }
@@ -64,19 +64,12 @@ std::optional<RaycastHit2D> Raycast2D(const flecs::world& world, glm::vec2 from,
 
 std::optional<RaycastHit2D> CircleCast2D(const flecs::world& world, glm::vec2 from, glm::vec2 to,
                                          float radius, CollisionFilter2D filter) {
-    if (!(radius > 0) || !std::isfinite(radius))
-        return std::nullopt;
-    const b2Vec2 center{};
-    return CastShape(world, from, to, b2MakeProxy(&center, 1, radius), filter);
+    return CastShape(world, from, to, detail::CircleProxy(radius), filter);
 }
 
 std::optional<RaycastHit2D> BoxCast2D(const flecs::world& world, glm::vec2 from, glm::vec2 to,
                                       glm::vec2 size, CollisionFilter2D filter) {
-    const auto half = size * .5f;
-    if (!(half.x > 0 && half.y > 0) || !std::isfinite(half.x) || !std::isfinite(half.y))
-        return std::nullopt;
-    const auto box = b2MakeBox(half.x, half.y);
-    return CastShape(world, from, to, b2MakeProxy(box.vertices, box.count, 0), filter);
+    return CastShape(world, from, to, detail::BoxProxy(size), filter);
 }
 
 } // namespace slop

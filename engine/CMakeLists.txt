@@ -52,11 +52,14 @@ add_library(engine STATIC
     components/circle_collider_2d.h
     components/collision_filter_2d.h
     components/physics_material_2d.h
+    physics/overlap_2d.h
+    physics/overlap_2d.cpp
     physics/physics_body_2d.h
     physics/physics_debug_draw_2d.h
     physics/physics_debug_draw_2d.cpp
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp
+    physics/query_shape_2d.h
     physics/raycast_2d.h
     physics/raycast_2d.cpp
     ecs/pipeline.h

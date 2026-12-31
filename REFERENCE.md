@@ -1410,6 +1410,26 @@ flat floor, the center travels about 1.65 m. Box2D allows a small contact
 tolerance. Zero-distance hits are ignored, including starting overlaps.
 Nonpositive or nonfinite dimensions return `std::nullopt`.
 
+#### 2D overlap queries
+
+Hold **Q** in the physics example for a circle or **E** for a rectangle.
+Cyan borders highlight dynamic crates overlapping the area around the pink
+ball. Release the key to clear the highlight.
+
+Include `engine/physics/overlap_2d.h` to query a fixed area in world space.
+The circle takes a radius. The axis-aligned box takes full width and height.
+
+```cpp
+const auto nearby = slop::OverlapCircle2D(world, center, 3.f, {.Mask = solid});
+const auto inside = slop::OverlapBox2D(world, center, {7.f, 4.f});
+```
+
+Both return a snapshot of matching Flecs entities. Partial overlap counts.
+An entity with multiple matching colliders appears once. Triggers and the
+entity at the center can be included if both collision filters allow it.
+No matches, invalid dimensions or a missing physics world yield an empty
+vector. Queries do not move bodies or emit contact events.
+
 #### 2D physics debug drawing
 
 Press **F6** in the physics example to toggle the overlay. Box2D supplies

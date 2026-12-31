@@ -27,6 +27,7 @@
 #include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/overlap_2d.h"
 #include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/physics/physics_world_2d.h"
@@ -37,6 +38,7 @@
 #include "engine/systems/ui_layout_system.h"
 #include "engine/systems/ui_render_system.h"
 
+#include <algorithm>
 #include <box2d/box2d.h>
 #include <cmath>
 #include <cstdio>
@@ -571,6 +573,37 @@ void PhysicsShapeCasts() {
     CHECK(!Raycast2D(world, {1, 3.25f}, {10, 3.25f}));
     const auto edge = BoxCast2D(world, {1, 3.25f}, {10, 3.25f}, {1, 1}, {.Mask = 1});
     CHECK(edge && edge->Entity == wall);
+}
+
+void PhysicsOverlaps() {
+    flecs::world world;
+    constexpr glm::vec2 center{10, 5};
+    CHECK(OverlapCircle2D(world, center, 1).empty());
+    world.import<Physics2DModule>();
+    auto target = world.entity()
+                      .set<Transform>({.Position = {center, 0}})
+                      .add<RigidBody2D>()
+                      .add<BoxCollider2D>()
+                      .add<CircleCollider2D>();
+    auto trigger = world.entity()
+                       .set<Transform>({.Position = {11.25f, 5, 0}})
+                       .add<RigidBody2D>()
+                       .set<CircleCollider2D>({.Radius = .5f, .IsTrigger = true, .Filter = {2, 1}});
+    const auto hits = OverlapCircle2D(world, center, 1);
+    CHECK(hits.size() == 2);
+    CHECK(std::ranges::count(hits, target) == 1);
+    CHECK(std::ranges::count(hits, trigger) == 1);
+    const auto solids = OverlapBox2D(world, center, {2, 1}, {.Mask = 1});
+    CHECK(solids.size() == 1 && solids.front() == target);
+    CHECK(OverlapCircle2D(world, center, 1, {.Category = 4, .Mask = 2}).empty());
+    CHECK(OverlapBox2D(world, center, {1, 4}, {.Mask = 2}).empty());
+    // The query bounds meet the circle's bounds at a corner, but the shapes miss.
+    CHECK(OverlapCircle2D(world, {12, 5.75f}, .5f).empty());
+    CHECK(OverlapBox2D(world, {12, 5.75f}, {.6f, .6f}).empty());
+    CHECK(OverlapBox2D(world, center, {0, 1}).empty());
+    CHECK(OverlapCircle2D(world, center, -1).empty());
+    target.destruct();
+    CHECK(OverlapBox2D(world, center, {2, 1}, {.Mask = 1}).empty());
 }
 
 void PhysicsDebugDrawing() {
@@ -1724,6 +1757,7 @@ int main() {
     PhysicsFiltering();
     PhysicsRaycast();
     PhysicsShapeCasts();
+    PhysicsOverlaps();
     PhysicsDebugDrawing();
     ClippedSprite();
     ParticlePlayback();

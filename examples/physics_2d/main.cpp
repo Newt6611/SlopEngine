@@ -10,6 +10,7 @@
 #include "engine/core/logger.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/overlap_2d.h"
 #include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
@@ -23,8 +24,11 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace {
+
+constexpr glm::vec4 box_border{.02f, .04f, .09f, 1};
 
 flecs::entity AddBox(flecs::world& world, slop::BodyType type, glm::vec2 position, glm::vec2 size,
                      float angle, glm::vec4 color) {
@@ -37,7 +41,7 @@ flecs::entity AddBox(flecs::world& world, slop::BodyType type, glm::vec2 positio
                                  .Color = color,
                                  .CornerRadius = .05f,
                                  .BorderWidth = .035f,
-                                 .BorderColor = {0.02f, 0.04f, 0.09f, 1}});
+                                 .BorderColor = box_border});
 }
 
 flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4 color,
@@ -55,12 +59,11 @@ flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4
 
 int main(int, char**) {
     try {
-        slop::SDLWindow window(
-            {.Title =
-                 "Box2D | 1 ray, 2 circle, 3 box | A/D push, Space jump, S stop, R reset, F6 debug",
-             .Width = 960,
-             .Height = 540,
-             .Resizable = true});
+        slop::SDLWindow window({.Title = "Box2D | 1-3 casts, hold Q/E overlap | A/D push, Space "
+                                         "jump, S stop, R reset, F6 debug",
+                                .Width = 960,
+                                .Height = 540,
+                                .Resizable = true});
         slop::SDLInput input(window);
         auto device = slop::CreateDevice();
         auto swapchain = device->CreateSwapchain(window);
@@ -152,6 +155,14 @@ int main(int, char**) {
         constexpr float cast_radius = .35f;
         constexpr glm::vec2 cast_size{1.2f, .4f};
         constexpr glm::vec4 gold{1.f, .82f, .15f, 1.f};
+        constexpr glm::vec4 cyan{.1f, 1.f, 1.f, 1.f};
+        auto area = world.entity()
+                        .add<slop::Transform>()
+                        .set<slop::Circle2D>({.Radius = 0, .Thickness = .04f, .Color = cyan})
+                        .set<slop::Rectangle2D>({.Size = {0, 0},
+                                                 .Color = {0, 1, 1, .08f},
+                                                 .BorderWidth = .04f,
+                                                 .BorderColor = cyan});
         auto preview = world.entity().add<slop::Transform>();
         world.system<>().kind<slop::phase::Gameplay>().immediate().run([&](flecs::iter& it) {
             slop::GuardCallback(it, [&] {
@@ -206,6 +217,32 @@ int main(int, char**) {
             if (hit)
                 line.To.y = line.From.y - hit->Distance;
             preview.get_mut<slop::Transform>().Position = {line.To, 0};
+        });
+        world.system<>().kind<slop::phase::Physics2D>().run([&](flecs::iter& it) {
+            const bool circle = input.GetKeyDown(slop::Key::Q);
+            const bool box = !circle && input.GetKeyDown(slop::Key::E);
+            auto& radius = area.get_mut<slop::Circle2D>().Radius;
+            auto& size = area.get_mut<slop::Rectangle2D>().Size;
+            if (!circle && !box && radius == 0 && size.x == 0)
+                return;
+
+            const auto center = glm::vec2(balls[0].get<slop::Transform>().Position);
+            area.get_mut<slop::Transform>().Position = {center, 0};
+            radius = circle ? 3.f : 0.f;
+            size = box ? glm::vec2{7, 4} : glm::vec2{0};
+            for (auto crate : boxes)
+                crate.get_mut<slop::Rectangle2D>().BorderColor = box_border;
+
+            std::vector<flecs::entity> matches;
+            if (circle)
+                matches = slop::OverlapCircle2D(it.world(), center, radius, {.Mask = solid});
+            else if (box)
+                matches = slop::OverlapBox2D(it.world(), center, size, {.Mask = solid});
+            for (auto hit : matches) {
+                if (hit.has<slop::Rectangle2D>() &&
+                    hit.get<slop::RigidBody2D>().Type == slop::BodyType::DYNAMIC)
+                    hit.get_mut<slop::Rectangle2D>().BorderColor = cyan;
+            }
         });
         return app.Run({.Scene = scene, .MaxDeltaTime = .1f});
     } catch (const slop::log::FatalError&) {
