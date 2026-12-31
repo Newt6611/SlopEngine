@@ -1651,6 +1651,25 @@ using the same two-way category rules as collisions.
 Shapes containing the start are skipped. A miss, a zero-length segment
 or a world without `Physics3DModule` returns `std::nullopt`.
 
+#### 3D shape casts
+
+Use `SphereCast3D` or `BoxCast3D` from the same header when the moving
+object has width. The endpoints describe the center's path. The sphere
+takes a radius and the axis-aligned box takes full width, height and depth.
+
+```cpp
+auto sphere = slop::SphereCast3D(world, from, to, .5f);
+auto box = slop::BoxCast3D(world, from, to, {1, 1, 2}, {.Mask = 1});
+```
+
+Both return the closest `RaycastHit3D` using the same filtering and trigger
+rules as a ray. Initial overlaps are skipped. Nonpositive dimensions and
+zero-length paths return `std::nullopt`.
+
+`Distance` measures how far the center moved. `Point` lies on the target.
+For example, a sphere of radius 0.5 moving straight toward a wall 5 units
+from its center makes contact after traveling 4.5 units.
+
 #### Friction and bounce
 
 Add an optional `PhysicsMaterial3D` to the same entity as the rigid body
