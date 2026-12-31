@@ -1496,6 +1496,15 @@ unsaved edits. Select a crate in Hierarchy to see its live local position and
 rotation. **Pause** freezes the simulation, **Resume** continues it, and
 **Stop** discards the simulation while preserving edits and undo history.
 
+In edit mode, click a visible model to select it or click the background
+to clear selection. GPU picking uses the nearest visible mesh surface and
+works without physics colliders. Models inside a prefab select its scene
+root. Use Hierarchy for entities without a visible mesh.
+
+Drag the gizmo handles to edit the selection. **W** moves along world axes,
+**R** rotates around local axes and **S** scales along local axes. Each drag
+is one transform undo step. Play and Pause disable these editing controls.
+
 During Play, the first visible Camera3D can use a FlyCameraController.
 Focus the Workspace and keep the cursor over the image. Use WASD to fly,
 Q/E to descend or ascend, and hold the right mouse button to look around.
@@ -1504,8 +1513,8 @@ only. Stop discards camera movement along with the physics simulation.
 
 Toggle **Colliders** in the 3D camera toolbar to overlay wireframes, including
 edges behind meshes. Blue marks static bodies, green dynamic bodies, orange
-kinematic bodies and pink triggers. The edit view uses the authored box or
-sphere and its transform. Play and Pause show the live Jolt shape, including
+kinematic bodies and pink triggers. The edit view uses the authored collider
+and its transform. Play and Pause show the live Jolt shape, including
 its offset. The overlay is local to the editor tab and is never saved.
 
 For the moving lift and ball throws, open the built project and press Play.
@@ -1535,10 +1544,10 @@ those falling below y = -15 m.
 #### 3D rigid bodies and colliders
 
 Include `engine/components/transform.h`, `engine/components/rigid_body_3d.h`
-and either `engine/components/box_collider_3d.h` or
-`engine/components/sphere_collider_3d.h`. Each body needs exactly one collider.
-Adding both suspends the body until one is removed. Add the components in
-any order.
+and one collider header from `engine/components/` such as `box_collider_3d.h`,
+`sphere_collider_3d.h` or `capsule_collider_3d.h`. Each body needs exactly
+one collider. Adding more suspends the body until only one remains.
+Add the components in any order.
 
 ```cpp
 auto crate = world.entity()
@@ -1558,6 +1567,22 @@ auto ball = world.entity()
     .set<slop::RigidBody3D>({.Type = slop::BodyType::DYNAMIC, .Mass = 1.5f, .Continuous = true})
     .set<slop::SphereCollider3D>({.Radius = .27f});
 ball.emit<slop::ApplyImpulse3D>({{0, 0, -48}});
+```
+
+A capsule extends along local Y. Rotate the transform to change its axis.
+`CylinderHeight` measures the straight section between the cap centers.
+At unit scale, total height is `CylinderHeight + 2 * Radius`. Both dimensions
+must be positive. The radius uses the larger absolute X or Z scale, and
+the cylinder length uses the absolute Y scale.
+
+For a 1.8-unit capsule with its origin at the feet, use the following
+component on the rigid body.
+
+```yaml
+CapsuleCollider3D:
+  Radius: 0.3
+  CylinderHeight: 1.2
+  Offset: [0, 0.9, 0]
 ```
 
 The default body is static. Both physics modules use the same `BodyType`
@@ -1589,7 +1614,7 @@ are skipped.
 
 #### Trigger events
 
-Set `IsTrigger` on a box or sphere to detect overlaps without blocking motion.
+Set `IsTrigger` on a collider to detect overlaps without blocking motion.
 
 ```cpp
 zone.set<slop::BoxCollider3D>({.IsTrigger = true});
@@ -1604,7 +1629,7 @@ each overlap once per side. The same Jolt contact lifetime rules apply.
 
 #### 3D collision filtering
 
-Box and sphere colliders have a 64-bit `Filter`. Set `Category` to the bits
+All 3D colliders have a 64-bit `Filter`. Set `Category` to the bits
 the collider belongs to (default 1) and `Mask` to the categories it accepts
 (default all bits). Both masks must accept the other collider. A zero mask
 disables contacts and trigger events.
@@ -1690,7 +1715,7 @@ produce an empty vector.
 #### Friction and bounce
 
 Add an optional `PhysicsMaterial3D` to the same entity as the rigid body
-and its box or sphere. In the editor, stop Play and select `deck` to edit
+and its collider. In the editor, stop Play and select `deck` to edit
 the surface in the Inspector. The playground uses low friction on the deck
 and a bouncy material on thrown balls.
 

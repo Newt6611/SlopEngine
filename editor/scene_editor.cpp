@@ -615,8 +615,10 @@ void SceneEditor::Preview(RenderContext& context, CommandBuffer& commands) {
         RunFrame(world_, 0);
     playback_ += ImGui::GetIO().DeltaTime;
     ImGui::BeginDisabled(runtime_.has_value());
-    if (ImGui::RadioButton("2D", view2d_))
+    if (ImGui::RadioButton("2D", view2d_)) {
+        CancelPick();
         view2d_ = true;
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("3D", !view2d_)) {
         view2d_ = playing_ = false;
@@ -641,6 +643,7 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
         if (!runtime_) {
             if (ImGui::Button("Play")) {
                 runtime_error_.clear();
+                CancelPick();
                 StartRuntime(context.Assets);
             }
         } else {
@@ -688,10 +691,15 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     const auto scale = ImGui::GetIO().DisplayFramebufferScale;
     const unsigned w = std::max(1u, unsigned(size.x * scale.x));
     const unsigned h = std::max(1u, unsigned(size.y * scale.y));
+    std::vector<flecs::entity> owners;
     RenderScene preview;
     if (!runtime_) {
         try {
-            preview = PreviewScene(context.Assets, float(w) / h);
+            if (auto result = picking_ ? picking_->Poll(world_) : std::nullopt) {
+                selected_ = *result;
+                part_ = 0;
+            }
+            preview = PreviewScene(context.Assets, float(w) / h, owners);
         } catch (const std::exception& error) {
             ImGui::TextWrapped("%s", error.what());
             return;
@@ -714,10 +722,31 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     ImGui::Image(ImGuiLayer::PreviewImage(*target_3d_), size);
     if (show_colliders_)
         DrawColliders();
+    if (runtime_)
+        return;
+
+    const bool clicked = ImGui::IsItemClicked();
+    const auto origin = ImGui::GetItemRectMin();
+    const bool using_gizmo = Gizmo3D(*scene.View);
+    const bool pick = clicked && !using_gizmo;
+    if (!pick && (!selected_ || std::ranges::find(owners, selected_) == owners.end()))
+        return;
+    if (!picking_)
+        picking_.emplace(context);
+    picking_->RenderMeshes(context, commands, scene, owners, {w, h});
+    if (selected_)
+        picking_->Outline(commands, *target_3d_, selected_, std::clamp(int(std::round(2 * scale.x)), 1, 6));
+    if (pick) {
+        const auto mouse = ImGui::GetMousePos();
+        const glm::vec2 uv{(mouse.x - origin.x) / size.x, (mouse.y - origin.y) / size.y};
+        const auto pixel = glm::clamp(uv * glm::vec2(w, h), glm::vec2(0), glm::vec2(w - 1, h - 1));
+        picking_->CopyPixel(context.Device, commands, glm::uvec2(pixel));
+    }
 }
 
 // Editing has no runtime systems. Preview the authored values without advancing the world.
-RenderScene SceneEditor::PreviewScene(AssetManager& assets, float aspect) const {
+RenderScene SceneEditor::PreviewScene(AssetManager& assets, float aspect,
+                                      std::vector<flecs::entity>& owners) const {
     RenderScene scene;
     for (auto entity : entities_) {
         if (!IsSceneVisible(entity))
@@ -745,6 +774,10 @@ RenderScene SceneEditor::PreviewScene(AssetManager& assets, float aspect) const 
         try {
             const auto path = std::filesystem::absolute(Path.parent_path() / model.Path);
             scene.MeshItems.push_back({assets.LoadModel(path), matrix});
+            auto owner = entity;
+            while (owner && !owner.has<SceneIdentity>())
+                owner = owner.parent();
+            owners.push_back(owner);
         } catch (const std::exception& error) {
             model_error = error.what();
         }

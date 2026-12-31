@@ -3,8 +3,10 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/model.h"
 #include "engine/renderer/render_scene.h"
 #include "engine/rhi/device.h"
+#include <unordered_map>
 
 #include <algorithm>
 #include <cstring>
@@ -56,10 +58,7 @@ void PickingPass::Outline(CommandBuffer& commands, const Texture& color, flecs::
 const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& commands,
                                    const SpritePass& sprites, const RenderScene& scene,
                                    const Camera& camera, TextureSize size) {
-    if (!target_ || target_->GetWidth() != size.Width || target_->GetHeight() != size.Height)
-        target_ = context.Device.CreateTexture(
-            {size.Width, size.Height, TextureFormat::R32_UINT,
-             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+    EnsureTarget(context.Device, size);
     auto pass =
         commands.BeginRenderPass(ColorAttachment{.Texture = target_.get(), .ClearColor = {}});
     pass->BindGraphicsPipeline(*pipeline_);
@@ -93,6 +92,56 @@ const Texture& PickingPass::Render(RenderContext& context, CommandBuffer& comman
         }
     }
     return *target_;
+}
+
+void PickingPass::EnsureTarget(Device& device, TextureSize size) {
+    if (!target_ || target_->GetWidth() != size.Width || target_->GetHeight() != size.Height)
+        target_ =
+            device.CreateTexture({size.Width, size.Height, TextureFormat::R32_UINT,
+                                  TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+}
+
+void PickingPass::RenderMeshes(RenderContext& context, CommandBuffer& commands,
+                               const RenderScene& scene, std::span<const flecs::entity> owners,
+                               TextureSize size) {
+    constexpr auto depth_format = TextureFormat::DEPTH16_UNORM;
+    const bool mirrored = scene.HasMirroredMeshes();
+    auto& pipeline = mirrored ? mesh_two_sided_ : mesh_;
+    if (!pipeline) {
+        const auto& vertex =
+            context.Assets.LoadShader("shadow", ShaderStage::VERTEX, {.UniformBuffers = 2});
+        const auto& fragment =
+            context.Assets.LoadShader("mesh_picking", ShaderStage::FRAGMENT, {.UniformBuffers = 1});
+        auto layout = Vertex::GetLayout();
+        layout.Attributes = layout.Attributes.first(1);
+        pipeline = context.Device.CreateGraphicsPipeline(
+            nullptr, vertex, fragment, layout,
+            {.CullMode = mirrored ? CullMode::NONE : CullMode::BACK,
+             .ColorFormat = TextureFormat::R32_UINT,
+             .Depth = DepthState{depth_format}});
+    }
+    EnsureTarget(context.Device, size);
+    if (!depth_ || depth_->GetWidth() != size.Width || depth_->GetHeight() != size.Height)
+        depth_ = context.Device.CreateTexture(
+            {size.Width, size.Height, depth_format, TextureUsageFlags::DEPTH_STENCIL_TARGET});
+    auto pass =
+        commands.BeginRenderPass(ColorAttachment{.Texture = target_.get(), .ClearColor = {}},
+                                 DepthAttachment{.Texture = *depth_});
+    pass->BindGraphicsPipeline(*pipeline);
+    const auto vp = scene.View->GetViewProjectionMatrix();
+    commands.PushVertexUniformData(0, std::as_bytes(std::span{&vp, 1}));
+
+    // Several model nodes can belong to the same editable prefab root.
+    Begin();
+    std::unordered_map<flecs::entity_t, std::uint32_t> ids;
+    for (std::size_t i = 0; i < scene.MeshItems.size(); ++i) {
+        const auto [it, added] = ids.try_emplace(owners[i].id(), entries_.size() + 1);
+        if (added)
+            entries_.push_back({owners[i].id(), i});
+        commands.PushFragmentUniformData(0, std::as_bytes(std::span{&it->second, 1}));
+        const auto& item = scene.MeshItems[i];
+        item.Model.Draw(commands, *pass, item.ModelToWorld);
+    }
 }
 
 void PickingPass::CopyPixel(Device& device, CommandBuffer& commands, glm::uvec2 pixel) {

@@ -420,6 +420,10 @@ void ReflectedScene(const std::filesystem::path& path) {
                                   {"Camera3D", {{"VerticalFov", 40.f}}},
                                   {"RigidBody3D", {{"Type", std::string("KINEMATIC")}}},
                                   {"PhysicsMaterial3D", {{"Friction", .05f}, {"Restitution", .8f}}},
+                                  {"CapsuleCollider3D",
+                                   {{"Radius", .3f}, {"CylinderHeight", 1.4f},
+                                    {"Offset", glm::vec3(0, 1, 0)}, {"IsTrigger", true},
+                                    {"Filter", CollisionFilter3D{4, 2}}}},
                                   {"SphereCollider3D",
                                    {{"Radius", .27f},
                                     {"Filter", CollisionFilter3D{1ULL << 63, 3}}}}});

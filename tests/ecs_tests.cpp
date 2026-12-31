@@ -19,6 +19,7 @@
 #include "engine/components/transform.h"
 #include "engine/components/box_collider_2d.h"
 #include "engine/components/box_collider_3d.h"
+#include "engine/components/capsule_collider_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/circle_collider_2d.h"
@@ -1788,6 +1789,47 @@ void CheckMatrix(const glm::mat4& actual, const glm::mat4& expected) {
     }
 }
 
+void Physics3DCapsule() {
+    flecs::world world;
+    world.import<TransformModule>();
+    auto body = world.entity()
+                    .set<Transform>({.Scale = {1, 2, 3}})
+                    .add<RigidBody3D>()
+                    .set<CapsuleCollider3D>({.Radius = .25f,
+                                             .CylinderHeight = 2,
+                                             .Offset = {0, 1, 0},
+                                             .IsTrigger = true,
+                                             .Filter = {2, 1}});
+    const auto preview = GetDebugCollider3D(body);
+    CHECK(preview && preview->Shape == ColliderShape3D::CAPSULE && preview->Trigger);
+    CheckMatrix(preview->Model,
+                Transform{.Position = {0, 2, 0}, .Scale = {.75f, 2.75f, .75f}}.GetMatrix());
+    world.import<Physics3DModule>();
+    CheckMatrix(GetDebugCollider3D(body).value().Model, preview->Model);
+    const auto cap = Raycast3D(world, {0, 8, 0}, {0, 2, 0});
+    CHECK(cap && cap->Entity == body && std::abs(cap->Point.y - 4.75f) < .001f);
+    CHECK(OverlapSphere3D(world, {0, 2, 0}, .1f, {.Mask = 1}).empty());
+    CHECK(OverlapSphere3D(world, {.7f, 2, 0}, .1f).size() == 1);
+    CHECK(OverlapSphere3D(world, {.7f, 4.7f, 0}, .1f).empty());
+
+    body.add<BoxCollider3D>();
+    CHECK(!body.has<PhysicsBody3D>());
+    body.remove<BoxCollider3D>();
+    CHECK(GetDebugCollider3D(body));
+    body.set<CapsuleCollider3D>({.CylinderHeight = 0});
+    CHECK(!GetDebugCollider3D(body));
+    body.set<CapsuleCollider3D>({});
+    body.set<Transform>({.Position = {0, 3, 0}});
+    body.set<RigidBody3D>({.Type = BodyType::DYNAMIC});
+    world.entity()
+        .set<Transform>({.Position = {0, -.5f, 0}})
+        .add<RigidBody3D>()
+        .add<BoxCollider3D>();
+    for (int i = 0; i < 90; ++i)
+        RunFrame(world, 1.f / 60);
+    CHECK(std::abs(body.get<Transform>().Position.y - 1.f) < .03f);
+}
+
 void Physics3DColliderPreview() {
     flecs::world world;
     world.import<TransformModule>();
@@ -1803,8 +1845,8 @@ void Physics3DColliderPreview() {
                     .set<SphereCollider3D>({.Radius = .25f, .Offset = {0, 1, 0}});
     const auto box_preview = GetDebugCollider3D(box);
     const auto ball_preview = GetDebugCollider3D(ball);
-    CHECK(box_preview && !box_preview->Sphere && box_preview->Trigger);
-    CHECK(ball_preview && ball_preview->Sphere && !ball_preview->Trigger);
+    CHECK(box_preview && box_preview->Shape == ColliderShape3D::BOX && box_preview->Trigger);
+    CHECK(ball_preview && ball_preview->Shape == ColliderShape3D::SPHERE && !ball_preview->Trigger);
     CheckMatrix(box_preview->Model,
                 parent.get<Transform>().GetMatrix() *
                     Transform{.Position = {-2, 0, 0}, .Scale = {1, 3, 6}}.GetMatrix());
@@ -2339,6 +2381,7 @@ int main() {
     Physics3DRaycast();
     Physics3DShapeCasts();
     Physics3DOverlaps();
+    Physics3DCapsule();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

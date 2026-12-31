@@ -3,6 +3,7 @@
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/box_collider_3d.h"
+#include "engine/components/capsule_collider_3d.h"
 #include "component_registry.h"
 
 #include "engine/components/button_motion.h"
@@ -73,6 +74,13 @@ void RegisterPhysics3DComponents(flecs::world& ecs) {
     ecs.component<CollisionFilter3D>()
         .member(&CollisionFilter3D::Category, "Category")
         .member(&CollisionFilter3D::Mask, "Mask");
+    ecs.component<CapsuleCollider3D>()
+        .member(&CapsuleCollider3D::Radius, "Radius")
+        .member(&CapsuleCollider3D::CylinderHeight, "CylinderHeight")
+        .member(&CapsuleCollider3D::Offset, "Offset")
+        .member(&CapsuleCollider3D::IsTrigger, "IsTrigger")
+        .member(&CapsuleCollider3D::Filter, "Filter")
+        .add<SceneData>();
     ecs.component<SphereCollider3D>()
         .member(&SphereCollider3D::Radius, "Radius")
         .member(&SphereCollider3D::Offset, "Offset")

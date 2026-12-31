@@ -55,6 +55,19 @@ void Grid(Canvas2D& canvas, Vec origin, float pixels) {
 }
 } // namespace
 
+void SceneEditor::GizmoShortcuts() {
+    const auto& io = ImGui::GetIO();
+    if (!io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
+        (ImGui::IsWindowFocused() || ImGui::IsWindowHovered())) {
+        if (ImGui::IsKeyChordPressed(ImGuiKey_W))
+            tool_ = GizmoTool::TRANSLATE;
+        if (ImGui::IsKeyChordPressed(ImGuiKey_R))
+            tool_ = GizmoTool::ROTATE;
+        if (ImGui::IsKeyChordPressed(ImGuiKey_S))
+            tool_ = GizmoTool::SCALE;
+    }
+}
+
 void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
     if (ImGui::Button(playing_ ? "Stop" : "Play")) {
         playing_ = !playing_;
@@ -146,15 +159,8 @@ void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
         changed(e, before);
     };
 
-    if (!playing_ && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
-        (ImGui::IsWindowFocused() || ImGui::IsWindowHovered())) {
-        if (ImGui::IsKeyChordPressed(ImGuiKey_W))
-            tool_ = GizmoTool::TRANSLATE;
-        if (ImGui::IsKeyChordPressed(ImGuiKey_R))
-            tool_ = GizmoTool::ROTATE;
-        if (ImGui::IsKeyChordPressed(ImGuiKey_S))
-            tool_ = GizmoTool::SCALE;
-    }
+    if (!playing_)
+        GizmoShortcuts();
 
     // Give the handles first chance to capture a click before the canvas button.
     bool using_gizmo = false;

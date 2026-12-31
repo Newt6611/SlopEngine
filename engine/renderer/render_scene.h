@@ -66,6 +66,7 @@ struct RenderScene {
     std::vector<PointLight> PointLights;
     std::vector<SpotLight> SpotLights;
 
+    [[nodiscard]] bool HasMirroredMeshes() const;
     void AddRectangle(const Rectangle2D& rect, const glm::mat4& model);
     void AddCircle(const Circle2D& circle, const glm::mat4& model);
     void AddLine(const Line2D& line, const glm::mat4& model);

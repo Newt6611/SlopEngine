@@ -1,11 +1,20 @@
 #include "engine/renderer/render_scene.h"
 
 #include "engine/components/scene_2d.h"
+#include "engine/renderer/model.h"
+#include <glm/matrix.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace slop {
+
+bool RenderScene::HasMirroredMeshes() const {
+    return std::ranges::any_of(MeshItems, [](const MeshRenderItem& item) {
+        return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
+               std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
+    });
+}
 
 void RenderScene::AddRectangle(const Rectangle2D& rect, const glm::mat4& model) {
     const float limit = .5f * std::min(rect.Size.x, rect.Size.y);

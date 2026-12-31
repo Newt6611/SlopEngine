@@ -6,10 +6,12 @@
 
 namespace slop {
 
-// Maps a unit-radius sphere or a box spanning [-1, 1] into world space.
+enum class ColliderShape3D { BOX, SPHERE, CAPSULE };
+
+// Model maps the shape's unit bounding box [-1, 1] into world space.
 struct DebugCollider3D {
     glm::mat4 Model;
-    bool Sphere;
+    ColliderShape3D Shape;
     bool Trigger;
 };
 

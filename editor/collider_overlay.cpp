@@ -64,19 +64,32 @@ void SceneEditor::DrawColliders() {
             if (Clip(a, b))
                 draw->AddLine(screen(a), screen(b), color, 1.5f);
         };
-        if (shape->Sphere) {
-            constexpr int segments = 40;
-            for (int axis = 0; axis < 3; ++axis) {
-                const auto& u = mvp[axis];
-                const auto& v = mvp[(axis + 1) % 3];
-                auto previous = mvp[3] + u;
-                for (int i = 1; i <= segments; ++i) {
-                    const float angle = glm::two_pi<float>() * i / segments;
-                    const auto next = mvp[3] + u * std::cos(angle) + v * std::sin(angle);
-                    line(previous, next);
-                    previous = next;
+        auto arc = [&](glm::vec4 center, glm::vec4 u, glm::vec4 v, int segments) {
+            auto previous = center + u;
+            for (int i = 1; i <= segments; ++i) {
+                const float angle = glm::two_pi<float>() * i / 40;
+                const auto next = center + u * std::cos(angle) + v * std::sin(angle);
+                line(previous, next);
+                previous = next;
+            }
+        };
+        if (shape->Shape == slop::ColliderShape3D::CAPSULE) {
+            // Keep both caps round even when the cylinder is stretched.
+            const float ratio = glm::length(shape->Model[0]) / glm::length(shape->Model[1]);
+            const auto cap = mvp[1] * ratio;
+            const auto half = mvp[1] - cap;
+            for (float sign : {-1.f, 1.f}) {
+                const auto center = mvp[3] + sign * half;
+                arc(center, mvp[0], mvp[2], 40);
+                for (int axis : {0, 2}) {
+                    arc(center, mvp[axis], sign * cap, 20);
+                    const auto side = mvp[3] + sign * mvp[axis];
+                    line(side - half, side + half);
                 }
             }
+        } else if (shape->Shape == slop::ColliderShape3D::SPHERE) {
+            for (int axis = 0; axis < 3; ++axis)
+                arc(mvp[3], mvp[axis], mvp[(axis + 1) % 3], 40);
         } else {
             std::array<glm::vec4, 8> corners;
             for (int i = 0; i < 8; ++i) {

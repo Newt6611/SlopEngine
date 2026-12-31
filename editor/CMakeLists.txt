@@ -20,6 +20,7 @@ add_library(slop_editor STATIC
     prefab_editor.h
     scene_editor.cpp
     viewport_2d.cpp
+    viewport_3d.cpp
     collider_overlay.cpp
     viewport_input.cpp
     viewport_input.h
@@ -50,6 +51,7 @@ slop_configure_game(editor sprite.slang fullscreen.slang mesh.slang shadow.slang
 add_custom_command(TARGET editor_shaders POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/picking.slang"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mesh_picking.slang"
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/outline.slang" "$<TARGET_FILE_DIR:editor>/shaders/"
     VERBATIM
 )

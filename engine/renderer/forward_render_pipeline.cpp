@@ -243,12 +243,7 @@ void ForwardRenderPipeline::RenderMainPass(CommandBuffer& commands,
 
 void ForwardRenderPipeline::Render(RenderContext& context, RenderFrame& frame,
                                    const RenderScene& scene, const Camera& camera) {
-    // Both passes must agree on winding, including mirrored entity transforms.
-    const bool mirrored = std::ranges::any_of(scene.MeshItems, [](const MeshRenderItem& item) {
-        return glm::determinant(glm::mat3(item.ModelToWorld)) < 0.0f ||
-               std::ranges::any_of(item.Model.GetInstances(), &MeshInstance::Mirrored);
-    });
-    const auto& pipelines = mirrored ? two_sided_ : back_culled_;
+    const auto& pipelines = scene.HasMirroredMeshes() ? two_sided_ : back_culled_;
     const auto size = frame.Size;
     if (!depth_texture_ || depth_texture_->GetWidth() != size.Width ||
         depth_texture_->GetHeight() != size.Height) {

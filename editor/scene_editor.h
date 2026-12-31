@@ -74,7 +74,8 @@ private:
     std::map<std::string, slop::PrefabOverrides> prefab_overrides_;
     [[nodiscard]] slop::SceneDefinition CaptureScene() const;
     void StartRuntime(slop::AssetManager& assets);
-    slop::RenderScene PreviewScene(slop::AssetManager& assets, float aspect) const;
+    slop::RenderScene PreviewScene(slop::AssetManager& assets, float aspect,
+                                   std::vector<flecs::entity>& owners) const;
 
     flecs::world world_;
     slop::SceneRegistry scene_types_, project_types_;
@@ -113,6 +114,8 @@ private:
     std::unique_ptr<slop::Texture> target_;
     std::unordered_map<std::string, const slop::Sprite*> textures_;
     std::unordered_map<std::string, slop::Font*> fonts_;
+    void GizmoShortcuts();
+    bool Gizmo3D(const slop::Camera& camera);
     void View2D(slop::RenderContext&, slop::CommandBuffer&);
     std::optional<slop::ForwardRenderPipeline> forward_;
     std::unique_ptr<slop::Texture> target_3d_;

@@ -2,6 +2,7 @@
 #include "engine/modules/modules.h"
 
 #include "engine/components/box_collider_3d.h"
+#include "engine/components/capsule_collider_3d.h"
 #include "engine/components/physics_material_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/sphere_collider_3d.h"
@@ -14,6 +15,7 @@
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
@@ -99,6 +101,16 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
         offset = sphere->Offset * pose.Scale;
         trigger = sphere->IsTrigger;
         filter = sphere->Filter;
+    } else if (const auto* capsule = entity.try_get<CapsuleCollider3D>()) {
+        const auto scale = glm::abs(pose.Scale);
+        const float radius = capsule->Radius * std::max(scale.x, scale.z);
+        const float half = .5f * capsule->CylinderHeight * scale.y;
+        if (!(radius > 0 && half > 0) || !std::isfinite(half + radius))
+            return;
+        shape = new JPH::CapsuleShape(half, radius);
+        offset = capsule->Offset * pose.Scale;
+        trigger = capsule->IsTrigger;
+        filter = capsule->Filter;
     } else {
         const auto& box = entity.get<BoxCollider3D>();
         const auto half = .5f * box.Size * glm::abs(pose.Scale);
@@ -139,7 +151,7 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
 }
 
 // A Jolt body currently takes one shape. A second collider suspends it until removed.
-template <typename Collider, typename Other> void RegisterCollider(flecs::world& ecs) {
+template <typename Collider, typename Other, typename Third> void RegisterCollider(flecs::world& ecs) {
     ecs.observer<const Transform, const RigidBody3D, const Collider, PhysicsBody3D>()
         .event(flecs::OnSet)
         .each([](flecs::iter& it, std::size_t i, const Transform&, const RigidBody3D&,
@@ -148,6 +160,7 @@ template <typename Collider, typename Other> void RegisterCollider(flecs::world&
         });
     ecs.observer<const Transform, const RigidBody3D, const Collider>()
         .template without<Other>()
+        .template without<Third>()
         .event(flecs::OnRemove)
         .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const Collider&) {
             if (!ecs_is_fini(entity.world().c_ptr()))
@@ -155,6 +168,7 @@ template <typename Collider, typename Other> void RegisterCollider(flecs::world&
         });
     ecs.observer<const Transform, const RigidBody3D, const Collider>()
         .template without<Other>()
+        .template without<Third>()
         .event(flecs::OnAdd)
         .yield_existing()
         .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const Collider&) {
@@ -180,8 +194,9 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
             UpdateBody(entity, runtime, false);
         })
         .on_remove(DestroyBody);
-    RegisterCollider<BoxCollider3D, SphereCollider3D>(ecs);
-    RegisterCollider<SphereCollider3D, BoxCollider3D>(ecs);
+    RegisterCollider<BoxCollider3D, SphereCollider3D, CapsuleCollider3D>(ecs);
+    RegisterCollider<SphereCollider3D, BoxCollider3D, CapsuleCollider3D>(ecs);
+    RegisterCollider<CapsuleCollider3D, BoxCollider3D, SphereCollider3D>(ecs);
     // Surface edits preserve the body's pose, velocity and identity.
     ecs.observer<const PhysicsMaterial3D>()
         .event(flecs::OnAdd)
