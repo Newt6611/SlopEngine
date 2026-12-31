@@ -1623,6 +1623,29 @@ Set the starting pose before the first frame. Use `set` or call `modified`
 after editing scale, rigid body settings or collider settings. These changes
 rebuild the Jolt body and reset velocity. `IsTrigger` creates a sensor.
 
+#### 3D character controller
+
+`CharacterController3D` uses Jolt's `CharacterVirtual` at the world's fixed
+physics rate. Put it on a root entity with a `Transform` at the feet and
+no `RigidBody3D`. The upright capsule uses world units independent of mesh
+scale. Height includes both caps and must exceed twice the radius.
+
+```cpp
+#include "engine/components/character_controller_3d.h"
+
+auto player = world.entity().add<slop::Transform>()
+    .set<slop::CharacterController3D>({.Radius = .35f, .Height = 1.8f});
+player.get_mut<slop::CharacterController3D>().DesiredVelocity = {2.f, 0.f};
+```
+
+Set the requested world X/Z velocity in metres per second during gameplay.
+Zero stops horizontal input. On a jump press, set `JumpSpeed` once to a positive
+upward speed in metres per second. The next physics step consumes the request
+and applies it only on the ground. Physics handles gravity, floor contact and
+sliding against rigid bodies, then writes the foot position and `Grounded`.
+Changing position teleports the controller. This virtual capsule has no
+inner rigid body, so rays and other virtual characters do not see it.
+
 #### 3D joints
 
 Include `engine/components/joint_3d.h`. Add one `Joint3D` to a body to

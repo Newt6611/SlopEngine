@@ -26,7 +26,8 @@ private:
     friend class PhysicsSystem3D;
     void Prepare(float delta_seconds);
     [[nodiscard]] float SimulationTime() const;
-    void Simulate();
+    static void RegisterCharacters(flecs::world& world);
+    void Simulate(flecs::world world);
     void DispatchContacts(flecs::world world);
 
     struct State;

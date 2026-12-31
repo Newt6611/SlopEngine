@@ -56,6 +56,7 @@ add_library(engine STATIC
     components/rigid_body_2d.h
     components/rigid_body_3d.h
     components/joint_3d.h
+    components/character_controller_3d.h
     components/scene_3d.h
     components/body_type.h
     components/box_collider_2d.h

@@ -23,6 +23,7 @@
 #include "engine/components/capsule_collider_3d.h"
 #include "engine/components/rigid_body_3d.h"
 #include "engine/components/joint_3d.h"
+#include "engine/components/character_controller_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/circle_collider_2d.h"
 #include "engine/components/physics_material_2d.h"
@@ -512,6 +513,56 @@ void Physics3DSlideAndBounce() {
     CHECK(rough.get<Transform>().Position.x < 1.f);
     CHECK(std::abs(soft.get<Transform>().Position.y - .5f) < .05f);
     CHECK(rubber.get<Transform>().Position.y > 2.f);
+}
+
+void Physics3DCharacter() {
+    flecs::world world;
+    world.import<Physics3DModule>();
+    auto floor = world.entity()
+                     .set<Transform>({.Position = {0, -.5f, 0}})
+                     .add<RigidBody3D>()
+                     .set<BoxCollider3D>({.Size = {20, 1, 20}});
+    world.entity()
+        .set<Transform>({.Position = {2, 2, 0}})
+        .add<RigidBody3D>()
+        .set<BoxCollider3D>({.Size = {1, 4, 12}});
+    auto e = world.entity()
+                 .set<Transform>({.Position = {0, 3, 0}})
+                 .set<CharacterController3D>({.Radius = .4f, .Height = 2.f});
+    auto advance = [&](int n) {
+        for (int i = 0; i < n; ++i)
+            RunFrame(world, 1.f / 60);
+    };
+    advance(90);
+    CHECK(e.get<CharacterController3D>().Grounded);
+    CHECK(std::abs(e.get<Transform>().Position.y) < .01f);
+    e.get_mut<CharacterController3D>().JumpSpeed = 5.f;
+    RunFrame(world, 0.f);
+    CHECK(e.get<CharacterController3D>().JumpSpeed == 5.f);
+    advance(15);
+    CHECK(!e.get<CharacterController3D>().Grounded && e.get<Transform>().Position.y > .8f);
+    CHECK(e.get<CharacterController3D>().JumpSpeed == 0.f);
+    e.get_mut<CharacterController3D>().JumpSpeed = 5.f;
+    advance(15);
+    CHECK(std::abs(e.get<Transform>().Position.y - 1.23f) < .05f);
+    advance(40);
+    CHECK(e.get<CharacterController3D>().Grounded);
+    CHECK(std::abs(e.get<Transform>().Position.y) < .01f);
+    e.get_mut<CharacterController3D>().DesiredVelocity = {3, 1};
+    advance(60);
+    auto p = e.get<Transform>().Position;
+    CHECK(p.x > 1 && p.x <= 1.11f && std::abs(p.z - 1.f) < .02f);
+    e.get_mut<CharacterController3D>().DesiredVelocity = {};
+    advance(15);
+    CHECK(glm::distance(e.get<Transform>().Position, p) < .01f);
+    e.remove<CharacterController3D>();
+    e.set<Transform>({.Position = {-2, 0, 0}});
+    e.set<CharacterController3D>({.DesiredVelocity = {1, 0}});
+    RunFrame(world, .1f);
+    CHECK(std::abs(e.get<Transform>().Position.x + 1.9f) < .01f);
+    floor.destruct();
+    advance(30);
+    CHECK(!e.get<CharacterController3D>().Grounded && e.get<Transform>().Position.y < -1);
 }
 
 void Physics3DJoints() {
@@ -2449,6 +2500,7 @@ int main() {
     Physics3DOverlaps();
     Physics3DCapsule();
     Physics3DSlideAndBounce();
+    Physics3DCharacter();
     Physics3DJoints();
     Physics3DJointMotors();
     Physics3DThrow();

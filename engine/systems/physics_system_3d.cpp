@@ -12,6 +12,7 @@
 namespace slop {
 
 void PhysicsSystem3D::Register(flecs::world& ecs) {
+    PhysicsWorld3D::RegisterCharacters(ecs);
     auto& physics = ecs.get_mut<PhysicsWorld3D>();
     auto& bodies = PhysicsBody3D::System(physics).GetBodyInterface();
 
@@ -43,7 +44,7 @@ void PhysicsSystem3D::Register(flecs::world& ecs) {
             }
         });
 
-    ecs.system<>().kind<phase::Physics3D>().run([&physics](flecs::iter&) { physics.Simulate(); });
+    ecs.system<>().kind<phase::Physics3D>().run([&physics](flecs::iter& it) { physics.Simulate(it.world()); });
 
     // Resolve dynamic parents first. TransformSystem builds world matrices afterwards.
     ecs.system<Transform, const RigidBody3D, const PhysicsBody3D, const Transform*>()

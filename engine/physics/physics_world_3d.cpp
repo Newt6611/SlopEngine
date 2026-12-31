@@ -1,28 +1,85 @@
 #include "engine/physics/physics_world_3d.h"
 
+#include "engine/components/character_controller_3d.h"
 #include "engine/components/rigid_body_3d.h"
+#include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/physics/physics_body_3d.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/RegisterTypes.h>
+#include <cmath>
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace slop {
 namespace {
 
 constexpr double step = 1.0 / 60.0;
+
+struct CharacterRuntime {
+    JPH::Ref<JPH::CharacterVirtual> Character;
+    float Radius = 0, Height = 0;
+};
+
+void MoveCharacter(JPH::PhysicsSystem& system, JPH::TempAllocator& scratch, flecs::entity entity,
+                   Transform& pose, CharacterController3D& control, CharacterRuntime& runtime) {
+    const float jump = std::exchange(control.JumpSpeed, 0.f);
+    const float radius = control.Radius;
+    const float height = control.Height;
+    if (entity.parent() || entity.has<RigidBody3D>() || !(radius > 0 && height > 2 * radius) ||
+        !std::isfinite(height) || !std::isfinite(glm::length(control.DesiredVelocity))) {
+        runtime.Character = nullptr;
+        control.Grounded = false;
+        return;
+    }
+    const auto p = pose.Position;
+    const JPH::RVec3 start{p.x, p.y, p.z};
+    auto& character = runtime.Character;
+    // Recreate on teleport so the previous floor and falling speed cannot carry over.
+    if (!character || radius != runtime.Radius || height != runtime.Height ||
+        character->GetPosition() != start) {
+        JPH::CharacterVirtualSettings settings;
+        settings.mShape = new JPH::CapsuleShape(height * .5f - radius, radius);
+        settings.mShapeOffset = JPH::Vec3(0, height * .5f, 0);
+        settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius);
+        character = new JPH::CharacterVirtual(&settings, start, JPH::Quat::sIdentity(), entity.id(),
+                                              &system);
+        runtime.Radius = radius;
+        runtime.Height = height;
+    }
+    using Ground = JPH::CharacterBase::EGroundState;
+    character->UpdateGroundVelocity();
+    auto velocity = JPH::Vec3(0, character->GetLinearVelocity().GetY(), 0);
+    if (character->GetGroundState() == Ground::OnGround) {
+        velocity = character->GetGroundVelocity();
+        if (jump > 0 && std::isfinite(jump))
+            velocity += JPH::Vec3::sAxisY() * jump;
+    }
+    velocity += JPH::Vec3(control.DesiredVelocity.x, 0, control.DesiredVelocity.y);
+    const auto gravity = system.GetGravity();
+    character->SetLinearVelocity(velocity + gravity * float(step));
+    character->ExtendedUpdate(float(step), gravity, {},
+                              system.GetDefaultBroadPhaseLayerFilter(PhysicsBody3D::Moving),
+                              system.GetDefaultLayerFilter(PhysicsBody3D::Moving),
+                              QueryFilter3D(control.Filter), {}, scratch);
+    const auto result = character->GetPosition();
+    pose.Position = {result.GetX(), result.GetY(), result.GetZ()};
+    control.Grounded = character->GetGroundState() == Ground::OnGround;
+}
 
 void Trace(const char* format, ...) {
     char message[1024]{};
@@ -152,8 +209,27 @@ void PhysicsWorld3D::Prepare(float delta_seconds) {
 
 float PhysicsWorld3D::SimulationTime() const { return static_cast<float>(state_->Steps * step); }
 
-void PhysicsWorld3D::Simulate() {
+void PhysicsWorld3D::RegisterCharacters(flecs::world& world) {
+    world.component<CharacterRuntime>();
+    world.observer<const CharacterController3D>()
+        .event(flecs::OnAdd)
+        .yield_existing()
+        .each([](flecs::entity e, const CharacterController3D&) { e.add<CharacterRuntime>(); });
+    world.observer<const CharacterController3D>()
+        .event(flecs::OnRemove)
+        .each([](flecs::entity e, const CharacterController3D&) {
+            if (!ecs_is_fini(e.world().c_ptr()))
+                e.remove<CharacterRuntime>();
+        });
+}
+
+void PhysicsWorld3D::Simulate(flecs::world world) {
     for (int i = 0; i < state_->Steps; ++i) {
+        world.each<CharacterController3D>([&](flecs::entity e, CharacterController3D& control) {
+            if (auto* pose = e.try_get_mut<Transform>())
+                MoveCharacter(state_->System, state_->Scratch, e, *pose, control,
+                              e.get_mut<CharacterRuntime>());
+        });
         const auto error =
             state_->System.Update(static_cast<float>(step), 1, &state_->Scratch, &state_->Jobs);
         if (error != JPH::EPhysicsUpdateError::None)
