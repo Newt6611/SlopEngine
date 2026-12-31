@@ -1649,6 +1649,18 @@ radians with limits spanning zero. `SWING_TWIST` also takes a circular
 The physics phase creates the constraint once both bodies exist and reconnects
 it after either body is rebuilt. Use `upper.remove<slop::Joint3D>()` to detach.
 
+Add `JointMotor3D` to the hinge or swing-twist entity to drive it toward
+the desired rotation relative to the connected body. Use `set` to change
+the target and `remove<JointMotor3D>()` to go passive while keeping limits.
+For a free-moving body such as a ragdoll pelvis, use `WORLD_ORIENTATION`
+without a connected entity. Its motor applies torque toward a world rotation
+and leaves all three translation axes free.
+
+```cpp
+pelvis.set<slop::Joint3D>({.Type = slop::JointType3D::WORLD_ORIENTATION});
+pelvis.set<slop::JointMotor3D>({.Stiffness = 2400, .Damping = 500, .MaxTorque = 780});
+```
+
 #### Collision events
 
 ```cpp

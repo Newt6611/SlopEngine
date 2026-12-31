@@ -571,6 +571,51 @@ void Physics3DJoints() {
     }
 }
 
+void Physics3DJointMotors() {
+    for (auto type : {JointType3D::HINGE, JointType3D::SWING_TWIST,
+                      JointType3D::WORLD_ORIENTATION}) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto& physics = world.get_mut<PhysicsWorld3D>();
+        physics.SetGravity({0, 0, 0});
+        auto& system = PhysicsBody3D::System(physics);
+        auto pivot = world.entity().add<Transform>().add<RigidBody3D>().add<BoxCollider3D>();
+        const bool free = type == JointType3D::WORLD_ORIENTATION;
+        auto body = world.entity()
+                        .set<Transform>({.Position = {2, 0, 0}})
+                        .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                        .set<SphereCollider3D>({.Radius = .25f})
+                        .set<Joint3D>({.Connected = free ? 0 : pivot.id(),
+                                       .Type = type,
+                                       .ConnectedFrame = {.Anchor = {2, 0, 0}}});
+        const auto axis = type == JointType3D::SWING_TWIST ? glm::vec3(0, 0, 1)
+                                                           : glm::vec3(1, 0, 0);
+        auto drive = [&](float angle) {
+            const auto target = glm::angleAxis(angle, axis);
+            body.set<JointMotor3D>({.Target = target});
+            for (int i = 0; i < 60; ++i)
+                RunFrame(world, 1.f / 60);
+            CHECK(std::abs(glm::dot(body.get<Transform>().Rotation, target)) > .9999f);
+            CHECK(system.GetConstraints().size() == 1);
+        };
+        drive(.6f);
+        drive(-.4f);
+        body.modified<RigidBody3D>();
+        if (free)
+            body.emit<ApplyImpulse3D>({{2, 0, 0}});
+        RunFrame(world, 1.f / 60);
+        CHECK(system.GetConstraints().size() == 1);
+        CHECK(!free || body.get<Transform>().Position.x > 2.f);
+        body.remove<JointMotor3D>();
+        auto& bodies = system.GetBodyInterface();
+        bodies.SetAngularVelocity(body.get<PhysicsBody3D>().Body, {2, 0, 0});
+        for (int i = 0; i < 10; ++i)
+            RunFrame(world, 1.f / 60);
+        CHECK(bodies.GetAngularVelocity(body.get<PhysicsBody3D>().Body).GetX() > 1.f);
+        CHECK(system.GetConstraints().size() == 1);
+    }
+}
+
 void Physics3DThrow() {
     flecs::world world;
     world.import<Physics3DModule>();
@@ -2405,6 +2450,7 @@ int main() {
     Physics3DCapsule();
     Physics3DSlideAndBounce();
     Physics3DJoints();
+    Physics3DJointMotors();
     Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();

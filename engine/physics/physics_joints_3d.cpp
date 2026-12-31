@@ -7,6 +7,7 @@
 
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 
 #include <cmath>
@@ -91,6 +92,52 @@ JPH::TwoBodyConstraint* Create(JPH::BodyInterface& bodies, const Joint3D& joint,
     settings.mNormalHalfConeAngle = settings.mPlaneHalfConeAngle = joint.SwingHalfAngle;
     return create(settings);
 }
+
+void Drive(JPH::TwoBodyConstraint& link, const JointMotor3D* motor) {
+    const bool enabled = motor && motor->Stiffness > 0 && motor->Damping >= 0 &&
+                         motor->MaxTorque > 0 && glm::length(motor->Target) > 0 &&
+                         std::isfinite(motor->Stiffness + motor->Damping + motor->MaxTorque +
+                                       glm::length(motor->Target));
+    const auto state = enabled ? JPH::EMotorState::Position : JPH::EMotorState::Off;
+    JPH::MotorSettings settings;
+    JPH::Quat target = JPH::Quat::sIdentity();
+    if (enabled) {
+        settings.mSpringSettings = {JPH::ESpringMode::StiffnessAndDamping, motor->Stiffness,
+                                    motor->Damping};
+        settings.SetTorqueLimit(motor->MaxTorque);
+        const auto q = glm::normalize(motor->Target);
+        target = JPH::Quat(q.x, q.y, q.z, q.w);
+    }
+    switch (link.GetSubType()) {
+    case JPH::EConstraintSubType::Hinge: {
+        auto& hinge = static_cast<JPH::HingeConstraint&>(link);
+        hinge.GetMotorSettings() = settings;
+        hinge.SetTargetOrientationBS(target);
+        hinge.SetMotorState(state);
+        break;
+    }
+    case JPH::EConstraintSubType::SwingTwist: {
+        auto& swing = static_cast<JPH::SwingTwistConstraint&>(link);
+        swing.GetSwingMotorSettings() = swing.GetTwistMotorSettings() = settings;
+        swing.SetTargetOrientationBS(target);
+        swing.SetTwistMotorState(state);
+        swing.SetSwingMotorState(state);
+        break;
+    }
+    case JPH::EConstraintSubType::SixDOF: {
+        auto& world = static_cast<JPH::SixDOFConstraint&>(link);
+        using Axis = JPH::SixDOFConstraint::EAxis;
+        for (auto axis : {Axis::RotationX, Axis::RotationY, Axis::RotationZ}) {
+            world.GetMotorSettings(axis) = settings;
+            world.SetMotorState(axis, state);
+        }
+        world.SetTargetOrientationBS(target);
+        break;
+    }
+    default:
+        break;
+    }
+}
 } // namespace
 
 void PhysicsJoints3D::Remove(flecs::entity owner) {
@@ -126,21 +173,50 @@ void PhysicsJoints3D::Register(flecs::world& ecs) {
                 entity.world().get_mut<PhysicsJoints3D>().Remove(entity);
         });
 
+    ecs.observer<const JointMotor3D>()
+        .event(flecs::OnSet)
+        .event(flecs::OnRemove)
+        .each([&joints](flecs::iter& it, std::size_t i, const JointMotor3D& motor) {
+            if (ecs_is_fini(it.world().c_ptr()))
+                return;
+            auto owner = it.entity(i);
+            auto found = joints.active_.find(owner.id());
+            if (found == joints.active_.end())
+                return;
+            Drive(*found->second, it.event() == flecs::OnRemove ? nullptr : &motor);
+            System(owner).GetBodyInterface().ActivateConstraint(found->second);
+        });
+
     // Resolve both IDs after deferred gameplay edits, before stepping Jolt.
     ecs.system<const Joint3D, const PhysicsBody3D>().kind<phase::Physics3D>().each(
         [&joints](flecs::entity owner, const Joint3D& joint, const PhysicsBody3D& body) {
-            if (joints.active_.contains(owner.id()) || body.Body.IsInvalid() || !joint.Connected ||
-                joint.Connected == owner.id() || !owner.world().is_alive(joint.Connected))
-                return;
-            const auto* first = owner.world().entity(joint.Connected).try_get<PhysicsBody3D>();
-            if (!first || first->Body.IsInvalid())
+            if (joints.active_.contains(owner.id()) || body.Body.IsInvalid())
                 return;
             auto& system = System(owner);
             auto& bodies = system.GetBodyInterface();
-            if (bodies.GetMotionType(first->Body) != JPH::EMotionType::Dynamic &&
-                bodies.GetMotionType(body.Body) != JPH::EMotionType::Dynamic)
-                return;
-            if (auto* link = Create(bodies, joint, *first, body)) {
+            JPH::TwoBodyConstraint* link = nullptr;
+            if (joint.Type == JointType3D::WORLD_ORIENTATION) {
+                if (bodies.GetMotionType(body.Body) != JPH::EMotionType::Dynamic)
+                    return;
+                // All axes are free. Only the three angular motors apply torque.
+                JPH::SixDOFConstraintSettings settings;
+                settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+                link = bodies.CreateConstraint(&settings, JPH::BodyID{}, body.Body);
+            } else {
+                if (!joint.Connected || joint.Connected == owner.id() ||
+                    !owner.world().is_alive(joint.Connected))
+                    return;
+                const auto* first = owner.world().entity(joint.Connected).try_get<PhysicsBody3D>();
+                if (!first || first->Body.IsInvalid())
+                    return;
+                if (bodies.GetMotionType(first->Body) != JPH::EMotionType::Dynamic &&
+                    bodies.GetMotionType(body.Body) != JPH::EMotionType::Dynamic)
+                    return;
+                link = Create(bodies, joint, *first, body);
+            }
+            if (link) {
+                if (auto* motor = owner.try_get<JointMotor3D>())
+                    Drive(*link, motor);
                 system.AddConstraint(link);
                 joints.active_.emplace(owner.id(), link);
                 bodies.ActivateConstraint(link);
