@@ -358,6 +358,18 @@ SceneFields ReadFields(const SceneComponent& type, const YAML::Node& object) {
                         throw std::runtime_error("Integer out of range: " + type.Name + "." +
                                                  field.Name);
                     return static_cast<int>(number);
+                } else if constexpr (std::is_same_v<T, CollisionFilter3D>) {
+                    CollisionFilter3D filter;
+                    for (auto entry : Mapping(item.second)) {
+                        const auto key = entry.first.Scalar();
+                        if (key == "Category")
+                            filter.Category = entry.second.as<std::uint64_t>();
+                        else if (key == "Mask")
+                            filter.Mask = entry.second.as<std::uint64_t>();
+                        else
+                            throw std::runtime_error("Unknown collision filter field: " + key);
+                    }
+                    return filter;
                 } else if constexpr (std::is_same_v<T, bool>)
                     return item.second.as<bool>();
                 else if constexpr (std::is_same_v<T, std::string>)
@@ -393,7 +405,8 @@ void Validate(const SceneDefinition& scene, const SceneRegistry& types) {
                     []<typename T>(T v) {
                         if constexpr (std::is_arithmetic_v<T>)
                             return bool(std::isfinite(v));
-                        else if constexpr (std::is_same_v<T, std::string>)
+                        else if constexpr (std::is_same_v<T, std::string> ||
+                                           std::is_same_v<T, CollisionFilter3D>)
                             return true;
                         else {
                             for (int i = 0; i < v.length(); ++i)
@@ -593,7 +606,10 @@ YAML::Node WriteFields(const SceneFields& fields) {
                     result[key] = Number(v);
                 else if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::string>)
                     result[key] = v;
-                else
+                else if constexpr (std::is_same_v<T, CollisionFilter3D>) {
+                    result[key]["Category"] = v.Category;
+                    result[key]["Mask"] = v.Mask;
+                } else
                     result[key] = Vector(v);
             },
             value);

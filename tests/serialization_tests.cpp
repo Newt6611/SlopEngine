@@ -420,7 +420,9 @@ void ReflectedScene(const std::filesystem::path& path) {
                                   {"Camera3D", {{"VerticalFov", 40.f}}},
                                   {"RigidBody3D", {{"Type", std::string("KINEMATIC")}}},
                                   {"PhysicsMaterial3D", {{"Friction", .05f}, {"Restitution", .8f}}},
-                                  {"SphereCollider3D", {{"Radius", .27f}}}});
+                                  {"SphereCollider3D",
+                                   {{"Radius", .27f},
+                                    {"Filter", CollisionFilter3D{1ULL << 63, 3}}}}});
     entity.get_mut<Button>().Clicked = true;
     entity.get_mut<Control>().Position = {45, 75};
     ApplySceneComponents(

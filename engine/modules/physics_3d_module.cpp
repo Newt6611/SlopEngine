@@ -23,6 +23,21 @@
 namespace slop {
 namespace {
 
+// Jolt calls the non-null filter first. Default colliders need no allocation.
+class GroupFilter final : public JPH::GroupFilter {
+public:
+    explicit GroupFilter(CollisionFilter3D filter) : filter_(filter) {}
+
+    bool CanCollide(const JPH::CollisionGroup&, const JPH::CollisionGroup& other) const override {
+        const auto* group = static_cast<const GroupFilter*>(other.GetGroupFilter());
+        const auto filter = group ? group->filter_ : CollisionFilter3D{};
+        return (filter_.Mask & filter.Category) != 0 && (filter.Mask & filter_.Category) != 0;
+    }
+
+private:
+    CollisionFilter3D filter_;
+};
+
 JPH::EMotionType NativeType(BodyType type) {
     switch (type) {
     case BodyType::DYNAMIC:
@@ -89,6 +104,7 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     JPH::RefConst<JPH::Shape> shape;
     glm::vec3 offset;
     bool trigger;
+    CollisionFilter3D filter;
     if (const auto* sphere = entity.try_get<SphereCollider3D>()) {
         const auto scale = glm::abs(pose.Scale);
         const float radius = sphere->Radius * std::max({scale.x, scale.y, scale.z});
@@ -97,6 +113,7 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
         shape = new JPH::SphereShape(radius);
         offset = sphere->Offset * pose.Scale;
         trigger = sphere->IsTrigger;
+        filter = sphere->Filter;
     } else {
         const auto& box = entity.get<BoxCollider3D>();
         const auto half = .5f * box.Size * glm::abs(pose.Scale);
@@ -105,6 +122,7 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
         shape = new JPH::BoxShape({half.x, half.y, half.z});
         offset = box.Offset * pose.Scale;
         trigger = box.IsTrigger;
+        filter = box.Filter;
     }
     if (offset != glm::vec3(0))
         shape = new JPH::RotatedTranslatedShape({offset.x, offset.y, offset.z},
@@ -115,6 +133,8 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     JPH::BodyCreationSettings settings(shape, position, rotation, NativeType(body.Type), layer);
     settings.mUserData = entity.id();
     settings.mIsSensor = trigger;
+    if (filter != CollisionFilter3D{})
+        settings.mCollisionGroup.SetGroupFilter(new GroupFilter(filter));
     const auto surface = Surface(entity.try_get<PhysicsMaterial3D>());
     settings.mFriction = surface.Friction;
     settings.mRestitution = surface.Restitution;

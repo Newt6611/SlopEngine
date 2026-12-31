@@ -1602,6 +1602,32 @@ When either collider is a trigger, both entities receive `TriggerEnter3D`
 and `TriggerExit3D` in place of collision events. Two triggers also report
 each overlap once per side. The same Jolt contact lifetime rules apply.
 
+#### 3D collision filtering
+
+Box and sphere colliders have a 64-bit `Filter`. Set `Category` to the bits
+the collider belongs to (default 1) and `Mask` to the categories it accepts
+(default all bits). Both masks must accept the other collider. A zero mask
+disables contacts and trigger events.
+
+For example, a player in category 2 can enter a zone in category 4. The
+zone ignores objects in the default category.
+
+```cpp
+player.set<slop::SphereCollider3D>({.Filter = {.Category = 2, .Mask = 4}});
+zone.set<slop::BoxCollider3D>({.IsTrigger = true, .Filter = {.Category = 4, .Mask = 2}});
+```
+
+The same zone in a scene file looks like this.
+
+```yaml
+BoxCollider3D:
+  IsTrigger: true
+  Filter: {Category: 4, Mask: 2}
+```
+
+Combine categories with `|` in C++. Changing the filter with `set` or
+`modified` rebuilds the collider's body and resets its velocity.
+
 #### Friction and bounce
 
 Add an optional `PhysicsMaterial3D` to the same entity as the rigid body

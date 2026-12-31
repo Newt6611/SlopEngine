@@ -29,6 +29,8 @@ SceneValue FieldType(const flecs::world& view, const ecs_member_t& member) {
         if (member.type == view.id<std::string>() || member.type == view.id<LayoutDirection>() ||
             member.type == view.id<BodyType>())
             return std::string{};
+        if (member.type == view.id<CollisionFilter3D>())
+            return CollisionFilter3D{};
         if (member.type == view.id<float>())
             return 0.f;
         if (member.type == view.id<int>())
@@ -68,15 +70,20 @@ void RegisterPhysics3DComponents(flecs::world& ecs) {
         .member(&PhysicsMaterial3D::Friction, "Friction")
         .member(&PhysicsMaterial3D::Restitution, "Restitution")
         .add<SceneData>();
+    ecs.component<CollisionFilter3D>()
+        .member(&CollisionFilter3D::Category, "Category")
+        .member(&CollisionFilter3D::Mask, "Mask");
     ecs.component<SphereCollider3D>()
         .member(&SphereCollider3D::Radius, "Radius")
         .member(&SphereCollider3D::Offset, "Offset")
         .member(&SphereCollider3D::IsTrigger, "IsTrigger")
+        .member(&SphereCollider3D::Filter, "Filter")
         .add<SceneData>();
     ecs.component<BoxCollider3D>()
         .member(&BoxCollider3D::Size, "Size")
         .member(&BoxCollider3D::Offset, "Offset")
         .member(&BoxCollider3D::IsTrigger, "IsTrigger")
+        .member(&BoxCollider3D::Filter, "Filter")
         .add<SceneData>();
 }
 

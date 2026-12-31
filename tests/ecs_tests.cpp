@@ -334,6 +334,47 @@ void Physics3DTriggers() {
     }
 }
 
+void Physics3DFiltering() {
+    constexpr std::uint64_t player = 1ULL << 63;
+    constexpr std::uint64_t wall = 1ULL << 1;
+    for (bool trigger : {false, true}) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto zone = world.entity()
+                        .add<Transform>()
+                        .add<RigidBody3D>()
+                        .set<BoxCollider3D>({.IsTrigger = trigger, .Filter = {wall, 0}});
+        auto ball = world.entity()
+                        .add<Transform>()
+                        .set<RigidBody3D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                        .set<SphereCollider3D>({.Filter = {player, wall}});
+        int contacts = 0, overlaps = 0;
+        ball.observe<CollisionEnter3D>([&](const CollisionEnter3D&) { ++contacts; });
+        ball.observe<TriggerEnter3D>([&](const TriggerEnter3D&) { ++overlaps; });
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == 0 && overlaps == 0);
+        CHECK(ball.get<Transform>().Position == glm::vec3(0));
+
+        // Allow the player on the box, but exclude the wall on the ball.
+        ball.get_mut<SphereCollider3D>().Filter.Mask = player;
+        ball.modified<SphereCollider3D>();
+        zone.get_mut<BoxCollider3D>().Filter.Mask = player;
+        zone.modified<BoxCollider3D>();
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == 0 && overlaps == 0);
+
+        // Default category 1 is still excluded by the box's mask.
+        ball.set<SphereCollider3D>({});
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == 0 && overlaps == 0);
+
+        ball.set<SphereCollider3D>({.Filter = {player, player | wall}});
+        RunFrame(world, 1.f / 30);
+        CHECK(contacts == (trigger ? 0 : 1));
+        CHECK(overlaps == (trigger ? 1 : 0));
+    }
+}
+
 void Physics3DSlideAndBounce() {
     flecs::world world;
     world.import<Physics3DModule>();
@@ -2194,6 +2235,7 @@ int main() {
     Physics3DMaterial();
     Physics3DCollisions();
     Physics3DTriggers();
+    Physics3DFiltering();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

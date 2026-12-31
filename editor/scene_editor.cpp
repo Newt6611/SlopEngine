@@ -70,7 +70,13 @@ bool EditField(const std::string& name, SceneValue& value) {
                 return ImGui::DragInt(label, &v);
             else if constexpr (std::is_same_v<T, float>)
                 return ImGui::DragFloat(label, &v, .01f);
-            else {
+            else if constexpr (std::is_same_v<T, CollisionFilter3D>) {
+                ImGui::PushID(label);
+                bool changed = ImGui::InputScalar("Category", ImGuiDataType_U64, &v.Category);
+                changed |= ImGui::InputScalar("Mask", ImGuiDataType_U64, &v.Mask);
+                ImGui::PopID();
+                return changed;
+            } else {
                 if (name.ends_with("Color") && v.length() >= 3)
                     return v.length() == 3 ? ImGui::ColorEdit3(label, &v.x)
                                            : ImGui::ColorEdit4(label, &v.x);

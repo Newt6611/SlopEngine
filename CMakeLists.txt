@@ -27,6 +27,8 @@ function(slop_add_jolt)
     set(JPH_USE_DX12 OFF)
     set(JPH_USE_VK OFF)
     set(JPH_USE_MTL OFF)
+    # The engine derives its collision filter from JPH::GroupFilter.
+    set(CPP_RTTI_ENABLED ON)
     add_subdirectory(submodule/jolt/Build EXCLUDE_FROM_ALL)
 endfunction()
 slop_add_jolt()

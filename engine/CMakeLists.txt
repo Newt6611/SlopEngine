@@ -59,6 +59,7 @@ add_library(engine STATIC
     components/sphere_collider_3d.h
     components/circle_collider_2d.h
     components/collision_filter_2d.h
+    components/collision_filter_3d.h
     components/physics_material_2d.h
     components/physics_material_3d.h
     physics/overlap_2d.h
