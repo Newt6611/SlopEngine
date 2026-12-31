@@ -1,10 +1,11 @@
 #include "scene_editor.h"
-#include "particle_editor.h"
-#include "imgui_layer.h"
+#include "engine/app/play_session_2d.h"
 #include "engine/app/runtime_3d.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/components/scene_3d.h"
 #include "engine/rhi/device.h"
+#include "imgui_layer.h"
+#include "particle_editor.h"
 #include <cmath>
 
 #include "engine/components/animation_player.h"
@@ -86,8 +87,9 @@ bool EditField(const std::string& name, SceneValue& value) {
         value);
 }
 
-SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesystem::path assets)
-    : game_(config), assets_(std::move(assets)), name_(scene.Name) {
+SceneEditor::SceneEditor(SceneDefinition scene, GameModule config, std::filesystem::path assets,
+                         const ProjectDefinition* startup)
+    : game_(config), startup_(startup), assets_(std::move(assets)), name_(scene.Name) {
     world_.import<TransformModule>();
     RegisterSceneComponents(world_);
     RegisterEditorTypes(world_);
@@ -191,7 +193,7 @@ void SceneEditor::RuntimeControls(RenderContext& context) {
         return;
     runtime_error_.clear();
     CancelPick();
-    auto& runtime = runtime_.emplace(context.Assets);
+    auto& runtime = runtime_.emplace(context, view2d_ && game_.OnStart ? startup_ : nullptr);
     if (view2d_)
         Start2D(context);
     else
@@ -210,6 +212,8 @@ glm::ivec2 SceneEditor::UpdateRuntime(ImVec2 size) {
     }
     runtime.Input.Update(ImGui::GetCursorScreenPos(), size);
     runtime.InputFrame = ImGui::GetFrameCount();
+    if (auto* session = runtime.World.try_get_mut<PlaySession2D>())
+        session->DrawableSize = pixels;
     runtime.Game.RunFrame(std::min(io.DeltaTime, .1f), pixels,
                           runtime.Canvas ? &*runtime.Canvas : nullptr);
     return pixels;

@@ -1,6 +1,7 @@
 #include "scene_editor.h"
 #include "imgui_layer.h"
 
+#include "engine/app/play_session_2d.h"
 #include "engine/assets/asset_manager.h"
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
@@ -83,7 +84,10 @@ void SceneEditor::Start2D(RenderContext& context) {
         RegisterPrefabComponents(world);
         game_.RegisterPrefabs(world);
     }
-    runtime.Scene = CaptureScene().Instantiate(world, prefab_overrides_);
+    auto snapshot = CaptureScene();
+    runtime.Scene = snapshot.Instantiate(world, prefab_overrides_);
+    if (runtime.Assets)
+        world.emplace<PlaySession2D>(*startup_, *runtime.Assets, std::move(snapshot));
     for (auto e : runtime.Scene.Entities)
         if (e.has<Camera2D>() && IsSceneVisible(e))
             runtime.Camera = e;
@@ -101,6 +105,9 @@ void SceneEditor::Start2D(RenderContext& context) {
     world.system<const Sprite2D>().without<SpriteRenderer>().kind<phase::RenderExtract>().each(
         [this, &assets = context.Assets](flecs::iter& it, std::size_t i, const Sprite2D& sprite) {
             GuardCallback(it, [&] {
+                if (auto* session = it.world().try_get<PlaySession2D>();
+                    session && session->CanvasOnly)
+                    return;
                 const auto* image = sprite.TexturePath.empty()
                                         ? nullptr
                                         : &assets.LoadSprite(assets_ / sprite.TexturePath);
@@ -126,6 +133,12 @@ void SceneEditor::Play2D(RenderContext& context, CommandBuffer& commands) {
     const auto pos = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({pos.x + (area.x - size.x) / 2, pos.y + (area.y - size.y) / 2});
     const glm::uvec2 pixels = UpdateRuntime(Point(size));
+    const auto* session = runtime.World.try_get<PlaySession2D>();
+    if (session && session->QuitRequested) {
+        ImGui::Dummy(Point(size));
+        runtime_.reset();
+        return;
+    }
     auto& target = runtime.Target;
     if (!target || target->GetWidth() != pixels.x || target->GetHeight() != pixels.y)
         target = context.Device.CreateTexture(
@@ -139,8 +152,14 @@ void SceneEditor::Play2D(RenderContext& context, CommandBuffer& commands) {
     camera.SetOrthographic(frame.y / unit, 0.f, 2.f);
     camera.SetPosition({center, 1.f});
     context.Assets.UploadPending();
-    runtime.Renderer->RenderTo(commands, *target, scene, scene.View ? *scene.View : camera,
-                               &*runtime.Canvas);
+    if (runtime.Assets)
+        runtime.Assets->UploadPending();
+    if (session && session->CanvasOnly)
+        runtime.Renderer->RenderTo(commands, *target, runtime.Canvas->GetScene(),
+                                   runtime.Canvas->GetCamera());
+    else
+        runtime.Renderer->RenderTo(commands, *target, scene, scene.View ? *scene.View : camera,
+                                   &*runtime.Canvas);
     ImGui::Image(ImGuiLayer::PreviewImage(*target), Point(size));
 }
 

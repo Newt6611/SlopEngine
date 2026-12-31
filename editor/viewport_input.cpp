@@ -49,7 +49,7 @@ void ViewportInput::Update(ImVec2 origin, ImVec2 size) {
     const bool hovered = ImGui::IsWindowHovered() &&
                          ImGui::IsMouseHoveringRect(origin, {origin.x + size.x, origin.y + size.y});
     if (!SDL_GetKeyboardFocus() || !ImGui::IsWindowFocused() || io.WantTextInput || io.KeyCtrl ||
-        io.KeySuper || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+        io.KeySuper || (captured_ && ImGui::IsKeyPressed(ImGuiKey_Escape)) ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || (!captured_ && !hovered)) {
         Release();
         return;

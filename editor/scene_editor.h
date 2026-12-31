@@ -1,25 +1,26 @@
 #pragma once
 
 #include "document.h"
-#include "viewport_input.h"
 #include "editor.h"
 #include "engine/app/game_runtime.h"
-#include "engine/renderer/canvas_2d.h"
+#include "engine/assets/asset_manager.h"
 #include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
 #include "engine/components/transform.h"
-#include "engine/renderer/sprite_pass.h"
-#include "engine/renderer/renderer.h"
+#include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/forward_render_pipeline.h"
+#include "engine/renderer/renderer.h"
+#include "engine/renderer/sprite_pass.h"
 #include "engine/serialization/slop_file.h"
 #include "picking_pass.h"
 #include "prefab_editor.h"
+#include "viewport_input.h"
 #include <flecs.h>
 #include <imgui.h>
 #include <map>
 #include <optional>
-#include <vector>
 #include <unordered_map>
+#include <vector>
 
 namespace editor {
 bool EditField(const std::string& name, slop::SceneValue& value);
@@ -27,7 +28,8 @@ bool EditField(const std::string& name, slop::SceneValue& value);
 class SceneEditor final : public Document {
 public:
     explicit SceneEditor(slop::SceneDefinition scene, slop::GameModule config = {},
-                         std::filesystem::path assets = {});
+                         std::filesystem::path assets = {},
+                         const slop::ProjectDefinition* startup = nullptr);
     const slop::SceneRegistry& ProjectTypes() const { return project_types_; }
     auto Prefabs() const { return slop::RegisteredPrefabs(world_); }
     void Save(const std::filesystem::path& path) const override;
@@ -65,7 +67,11 @@ private:
     void TransformChanged(flecs::entity entity, const slop::Transform& before);
     void OtherEdit(bool changed = true);
     struct Runtime {
-        explicit Runtime(slop::AssetManager& assets) : Game(Input, assets) {}
+        Runtime(slop::RenderContext& context, const slop::ProjectDefinition* project)
+            : Assets(project ? std::make_unique<slop::AssetManager>(context.Device, *project, false)
+                             : nullptr),
+              Game(Input, Assets ? *Assets : context.Assets) {}
+        std::unique_ptr<slop::AssetManager> Assets;
         ViewportInput Input;
         int InputFrame = -1;
         std::optional<slop::Canvas2D> Canvas;
@@ -80,6 +86,7 @@ private:
     std::optional<Runtime> runtime_;
     std::string runtime_error_;
     slop::GameModule game_;
+    const slop::ProjectDefinition* startup_;
     std::map<std::string, slop::PrefabOverrides> prefab_overrides_;
     [[nodiscard]] slop::SceneDefinition CaptureScene() const;
     void RuntimeControls(slop::RenderContext& context);
