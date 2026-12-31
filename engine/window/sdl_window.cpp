@@ -70,6 +70,14 @@ bool SDLWindow::IsMinimized() const {
     return (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
+#ifdef _WIN32
+Window::Win32Surface SDLWindow::GetWin32Surface() const {
+    const auto properties = SDL_GetWindowProperties(window_);
+    return {SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER, nullptr),
+            SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)};
+}
+#endif
+
 std::shared_ptr<void> SDLWindow::CreateMetalLayer() {
 #ifdef __APPLE__
     std::shared_ptr<void> view(SDL_Metal_CreateView(window_), SDL_Metal_DestroyView);

@@ -315,7 +315,7 @@ private:
     void Push(UniformStage& stage, std::uint32_t slot, std::span<const std::byte> data) {
         if (!encoder_)
             log::Fatal("Dawn command buffer already submitted");
-        if (!page_ && !device_.GetLimits(&limits_))
+        if (!page_ && device_.GetLimits(&limits_) != wgpu::Status::Success)
             log::Fatal("Cannot query Dawn uniform limits");
         if (slot >= limits_.maxUniformBuffersPerShaderStage || data.empty() ||
             data.size() > limits_.maxUniformBufferBindingSize)

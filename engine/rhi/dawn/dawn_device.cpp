@@ -34,7 +34,7 @@ DawnDevice::DawnDevice() {
 
     wgpu::Limits limits{};
     wgpu::SupportedFeatures features{};
-    if (!adapter_.GetInfo(&info_) || !adapter_.GetLimits(&limits))
+    if (adapter_.GetInfo(&info_) != wgpu::Status::Success || adapter_.GetLimits(&limits) != wgpu::Status::Success)
         log::Fatal("Failed to query Dawn adapter capabilities");
     adapter_.GetFeatures(&features);
     log::Info("Dawn adapter: {} ({}, {}), {} features, max 2D texture size {}",

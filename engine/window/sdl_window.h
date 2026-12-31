@@ -25,6 +25,9 @@ public:
     [[nodiscard]] glm::ivec2 GetDrawableSize() const override;
     [[nodiscard]] bool IsMinimized() const override;
     [[nodiscard]] std::shared_ptr<void> CreateMetalLayer() override;
+#ifdef _WIN32
+    [[nodiscard]] Win32Surface GetWin32Surface() const override;
+#endif
     [[nodiscard]] SDL_Window* GetNativeWindow() const { return window_; }
 
 private:

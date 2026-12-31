@@ -44,7 +44,7 @@ public:
         native_.size = CopySize(desc.Size);
         native_.usage = ToDawnBufferUsage(desc.Usage);
         wgpu::Limits limits{};
-        if (!desc.Size || !device.GetLimits(&limits) || native_.size > limits.maxBufferSize)
+        if (!desc.Size || device.GetLimits(&limits) != wgpu::Status::Success || native_.size > limits.maxBufferSize)
             log::Fatal("Invalid Dawn buffer size: {}", desc.Size);
 
         // Upload storage is allocated on Map so that each write gets fresh storage.

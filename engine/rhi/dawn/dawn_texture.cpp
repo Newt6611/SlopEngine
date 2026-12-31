@@ -30,7 +30,7 @@ DawnTexture::DawnTexture(const wgpu::Device& device, TextureDesc desc)
     if (!desc.Usage || (desc.Usage & ~supported) || desc.GenerateMipmaps)
         log::Fatal("Invalid Dawn texture usage or unsupported mipmaps");
     wgpu::Limits limits{};
-    if (!desc.Width || !desc.Height || !device.GetLimits(&limits) ||
+    if (!desc.Width || !desc.Height || device.GetLimits(&limits) != wgpu::Status::Success ||
         desc.Width > limits.maxTextureDimension2D || desc.Height > limits.maxTextureDimension2D)
         log::Fatal("Invalid Dawn texture dimensions: {}x{}", desc.Width, desc.Height);
 

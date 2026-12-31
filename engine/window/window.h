@@ -29,6 +29,13 @@ public:
     // The returned CAMetalLayer keeps its backing view alive until the last reference
     // is released. Windows without Metal support return an empty handle.
     [[nodiscard]] virtual std::shared_ptr<void> CreateMetalLayer() { return {}; }
+#ifdef _WIN32
+    struct Win32Surface {
+        void* Instance;
+        void* Handle;
+    };
+    [[nodiscard]] virtual Win32Surface GetWin32Surface() const { return {}; }
+#endif
 };
 
 } // namespace slop

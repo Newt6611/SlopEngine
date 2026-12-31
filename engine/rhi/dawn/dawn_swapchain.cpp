@@ -15,16 +15,26 @@ std::unique_ptr<Swapchain> DawnDevice::CreateSwapchain(Window& window) {
 
 DawnSwapchain::DawnSwapchain(Window& window, const wgpu::Instance& instance,
                              const wgpu::Adapter& adapter, const wgpu::Device& device)
-    : window_(window), layer_(window.CreateMetalLayer()) {
+    : window_(window) {
+#ifdef _WIN32
+    const auto native = window.GetWin32Surface();
+    if (!native.Handle || !native.Instance)
+        log::Fatal("Cannot obtain Win32 window handles for Dawn");
+    wgpu::SurfaceSourceWindowsHWND source{};
+    source.hinstance = native.Instance;
+    source.hwnd = native.Handle;
+#else
+    layer_ = window.CreateMetalLayer();
     if (!layer_)
         log::Fatal("Dawn swapchains currently require a window with Metal layer support");
     wgpu::SurfaceSourceMetalLayer source{};
     source.layer = layer_.get();
+#endif
     wgpu::SurfaceDescriptor desc{};
     desc.nextInChain = &source;
     surface_ = instance.CreateSurface(&desc);
     wgpu::SurfaceCapabilities caps{};
-    if (!surface_ || !surface_.GetCapabilities(adapter, &caps) || !caps.formatCount)
+    if (!surface_ || surface_.GetCapabilities(adapter, &caps) != wgpu::Status::Success || !caps.formatCount)
         log::Fatal("Cannot query Dawn surface formats");
 
     const std::span formats(caps.formats, caps.formatCount);
@@ -80,7 +90,7 @@ TextureSize DawnSwapchain::Acquire(const wgpu::Device& device, wgpu::TextureView
 
 void DawnSwapchain::Present() const {
     acquired_ = false;
-    if (!surface_.Present())
+    if (surface_.Present() != wgpu::Status::Success)
         log::Fatal("Dawn presentation failed");
 }
 
