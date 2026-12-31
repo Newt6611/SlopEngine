@@ -14,6 +14,8 @@ GameRuntime::GameRuntime(Input& input, AssetManager& assets, GameModule game) {
         game.RegisterComponents(world_);
     if (game.RegisterSystems)
         game.RegisterSystems(world_);
+    if (game.OnStart)
+        game.OnStart(world_);
 }
 
 void GameRuntime::RunFrame(float delta_time, glm::ivec2 drawable_size, Canvas2D* canvas) {

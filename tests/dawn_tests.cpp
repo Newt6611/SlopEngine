@@ -45,6 +45,7 @@ namespace {
 
 bool CheckGameRuntime(slop::AssetManager& assets) {
     struct Frames {
+        int Starts = 0;
         int Count = 0;
         float Seconds = 0;
     };
@@ -53,10 +54,19 @@ bool CheckGameRuntime(slop::AssetManager& assets) {
         .RegisterPrefabs = nullptr,
         .RegisterSystems = [](flecs::world& world) {
             auto& frames = world.get_mut<Frames>();
+            if (frames.Starts != 0)
+                throw std::runtime_error("Game started before system registration");
             world.system<>().kind<slop::phase::Gameplay>().run([&frames](flecs::iter& it) {
                 ++frames.Count;
                 frames.Seconds += it.delta_time();
             });
+        },
+        .OnStart = [](flecs::world& world) {
+            auto& frames = world.get_mut<Frames>();
+            if (frames.Count != 0 || !world.has<slop::InputState>() ||
+                !world.has<slop::AudioModule::Resources>())
+                throw std::runtime_error("Invalid game startup order");
+            ++frames.Starts;
         }};
     slop::test::TestInput input;
     slop::GameRuntime runtime(input, assets, game);
@@ -73,7 +83,9 @@ bool CheckGameRuntime(slop::AssetManager& assets) {
     runtime.RunFrame(.125f, {400, 200}, &canvas);
     const auto& frames = world.get<Frames>();
     slop::GameRuntime other(input, assets, game);
-    return frames.Count == 2 && frames.Seconds == .375f && other.GetWorld().get<Frames>().Count == 0 &&
+    const auto& other_frames = other.GetWorld().get<Frames>();
+    return frames.Starts == 1 && frames.Count == 2 && frames.Seconds == .375f &&
+           other_frames.Starts == 1 && other_frames.Count == 0 &&
            canvas.GetScene().SpriteItems.size() == 1 &&
            canvas.ToCanvas({200, 100}) == glm::vec2(50, 25);
 }
@@ -86,6 +98,7 @@ bool CheckRuntime3D(slop::AssetManager& assets) {
     scene.Entities[1].Local.Position = {1, 2, 3};
 
     struct Ready {};
+    struct Started {};
     const slop::GameModule game{.RegisterComponents = nullptr,
                                 .RegisterPrefabs = nullptr,
                                 .RegisterSystems = [](flecs::world& world) {
@@ -94,12 +107,18 @@ bool CheckRuntime3D(slop::AssetManager& assets) {
                                         throw std::runtime_error(
                                             "Invalid 3D runtime registration order");
                                     world.add<Ready>();
+                                },
+                                .OnStart = [](flecs::world& world) {
+                                    if (!world.has<Ready>() || world.has<Started>() ||
+                                        !world.has<slop::RenderModule>())
+                                        throw std::runtime_error("Invalid 3D startup order");
+                                    world.add<Started>();
                                 }};
     slop::test::TestInput input;
     slop::GameRuntime runtime(input, assets);
     auto& world = runtime.GetWorld();
     auto instance = slop::StartScene3D(world, scene, assets, game);
-    if (!world.has<Ready>() || !instance.Find("eye").has<slop::ActiveCamera>())
+    if (!world.has<Started>() || !instance.Find("eye").has<slop::ActiveCamera>())
         return false;
     auto& viewport = world.get_mut<slop::Viewport3D>();
     const auto& rendered = world.get<slop::RenderModule>().Rendering.GetScene();

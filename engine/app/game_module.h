@@ -15,6 +15,8 @@ struct GameModule {
     void (*RegisterPrefabs)(flecs::world&);
     // Runtime hosts opt in after installing the resources for this world.
     void (*RegisterSystems)(flecs::world&);
+    // Runs once after system registration, before the first frame. Skipped in edit mode.
+    void (*OnStart)(flecs::world&);
 };
 
 using CreateGameModuleFn = GameModule (*)();

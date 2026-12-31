@@ -56,6 +56,8 @@ SceneInstance StartScene3D(flecs::world& world, const SceneDefinition& scene, As
             });
         });
     world.import<RenderModule>();
+    if (game.OnStart)
+        game.OnStart(world);
     return instance;
 }
 } // namespace slop

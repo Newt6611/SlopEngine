@@ -57,7 +57,7 @@ void ThrowBall(flecs::world& world, Playground& game, const slop::Input& input) 
     game.Balls.push_back(ball);
 }
 
-void Start(flecs::world& world) {
+void OnStart(flecs::world& world) {
     Playground game;
     world.each(
         [&](flecs::entity entity, const slop::SceneIdentity& id, const slop::Transform& pose) {
@@ -103,7 +103,6 @@ void Update(flecs::world& world, float delta) {
 void RegisterComponents(flecs::world& world) { world.component<Playground>(); }
 
 void RegisterSystems(flecs::world& world) {
-    Start(world);
     world.system<>().kind<slop::phase::Gameplay>().immediate().run([](flecs::iter& it) {
         slop::GuardCallback(it, [&] {
             auto world = it.world().get_world();
@@ -116,5 +115,6 @@ void RegisterSystems(flecs::world& world) {
 extern "C" slop::GameModule CreateGameModule() {
     return {.RegisterComponents = RegisterComponents,
             .RegisterPrefabs = nullptr,
-            .RegisterSystems = RegisterSystems};
+            .RegisterSystems = RegisterSystems,
+            .OnStart = OnStart};
 }

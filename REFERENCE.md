@@ -200,7 +200,8 @@ the `GameModule` layout changes.
 extern "C" slop::GameModule CreateGameModule() {
     return {.RegisterComponents = game::RegisterComponents,
             .RegisterPrefabs = game::RegisterPrefabs,
-            .RegisterSystems = game::RegisterSystems};
+            .RegisterSystems = game::RegisterSystems,
+            .OnStart = game::OnStart};
 }
 ```
 
@@ -208,8 +209,13 @@ The editor calls the required `RegisterComponents` callback and the optional
 `RegisterPrefabs` callback on its own Flecs worlds. Each time a 3D project
 enters Play, the editor also calls `RegisterSystems` once in the runtime world
 after instantiating the scene and installing the input, camera, viewport
-and physics resources. The editor owns the frame loop. A metadata-only
-module can omit this callback.
+and physics resources. After render setup, the host calls the optional
+`OnStart(world)` once before the first frame. Opening a scene for editing
+skips both runtime callbacks. Each new Play session gets a fresh world.
+
+Use `RegisterSystems` to install per-frame behavior and `OnStart` to create
+initial game state. In `examples/physics_3d/game_module.cpp`, `OnStart`
+finds the lift and camera and records the starting poses for reset.
 
 For a 3D scene, use the same startup path as editor Play. Pass the module
 once to `StartScene3D` and leave the optional module argument on `App` empty.
@@ -231,8 +237,9 @@ default to the asset root. Supply the scene directory as the fifth argument
 for scenes in a subdirectory.
 
 For code-first worlds without this scene startup step, pass the module as
-the fifth argument to `slop::App` to register components and then systems
-once on the app world. Core phases, input and audio resources
+the fifth argument to `slop::App`. Its `GameRuntime` constructor calls
+`RegisterComponents`, `RegisterSystems`, then `OnStart` on the app world.
+This happens before the app constructor returns. Core phases, input and audio resources
 are available before registration. Prefab loading stays with the world that
 owns the project's prefab data.
 
@@ -1793,8 +1800,8 @@ Standalone worlds can still call `slop::RunFrame(world, seconds)` without SDL or
 
 A host with its own event loop can use `engine/app/game_runtime.h` directly.
 The runtime owns one Flecs world, imports `CoreModule`, binds the borrowed
-input and audio assets, then calls the optional `RegisterComponents` and
-`RegisterSystems` callbacks in order. Keep the input and assets alive
+input and audio assets, then calls the optional `RegisterComponents`,
+`RegisterSystems` and `OnStart` callbacks in order. Keep the input and assets alive
 until the runtime is destroyed.
 
 ```cpp
