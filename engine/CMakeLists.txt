@@ -47,6 +47,7 @@ add_library(engine STATIC
     modules/modules.h
     modules/modules.cpp
     modules/physics_2d_module.cpp
+    modules/physics_3d_module.cpp
     components/rigid_body_2d.h
     components/box_collider_2d.h
     components/circle_collider_2d.h
@@ -59,6 +60,8 @@ add_library(engine STATIC
     physics/physics_debug_draw_2d.cpp
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp
+    physics/physics_world_3d.h
+    physics/physics_world_3d.cpp
     physics/query_shape_2d.h
     physics/raycast_2d.h
     physics/raycast_2d.cpp
@@ -185,5 +188,5 @@ if(PROJECT_IS_TOP_LEVEL AND SLOP_BUILD_EDITOR)
 else()
     target_link_libraries(engine PUBLIC flecs::flecs_static)
 endif()
-target_link_libraries(engine PUBLIC glm::glm PRIVATE box2d::box2d dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson yaml-cpp::yaml-cpp slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
+target_link_libraries(engine PUBLIC glm::glm PRIVATE Jolt::Jolt box2d::box2d dawn::webgpu_dawn miniaudio miniaudio_common_options simdjson::simdjson yaml-cpp::yaml-cpp slang SDL3::SDL3-static stb_headers cgltf mikktspace spdlog::spdlog)
 target_compile_definitions(engine PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)

@@ -1449,6 +1449,24 @@ world.remove<slop::PhysicsDebugDraw2D>(); // Hide them.
 The render system appends the outlines to the world scene after sorting
 sprites. These lines and circles live for one frame and use world units.
 
+### 3D physics world
+
+Import `Physics3DModule` to create a Jolt physics world. Each Flecs world has
+its own gravity, initially (0, -9.81, 0) in meters per second squared.
+The 2D and 3D modules can be imported independently or together.
+
+```cpp
+#include "engine/modules/modules.h"
+#include "engine/physics/physics_world_3d.h"
+
+flecs::world world;
+world.import<slop::Physics3DModule>();
+world.get_mut<slop::PhysicsWorld3D>().SetGravity({0, -1.62f, 0});
+```
+
+This initial integration manages world lifetime and gravity only. It does
+not step the simulation or create bodies yet.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

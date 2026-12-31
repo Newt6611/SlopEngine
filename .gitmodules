@@ -45,3 +45,6 @@
 [submodule "submodule/box2d"]
 	path = submodule/box2d
 	url = https://github.com/erincatto/box2d.git
+[submodule "submodule/jolt"]
+	path = submodule/jolt
+	url = https://github.com/jrouwe/JoltPhysics.git

@@ -31,6 +31,7 @@
 #include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/physics/physics_world_2d.h"
+#include "engine/physics/physics_world_3d.h"
 #include "engine/physics/physics_body_2d.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
@@ -62,6 +63,38 @@ using namespace slop;
 struct Health {
     int Value;
 };
+
+void PhysicsWorld3DLifetime() {
+    constexpr glm::vec3 earth{0, -9.81f, 0};
+    constexpr glm::vec3 custom{1, -2, 3};
+    {
+        flecs::world first;
+        first.import<Physics2DModule>();
+        CHECK(!first.has<PhysicsWorld3D>());
+        first.import<Physics3DModule>();
+        CHECK(first.get<PhysicsWorld3D>().GetGravity() == earth);
+        first.get_mut<PhysicsWorld3D>().SetGravity(custom);
+        first.import<Physics3DModule>();
+        CHECK(first.get<PhysicsWorld3D>().GetGravity() == custom);
+        CHECK(b2World_IsValid(first.get<PhysicsWorld2D>().GetId()));
+
+        {
+            flecs::world second;
+            second.import<Physics3DModule>();
+            CHECK(!second.has<PhysicsWorld2D>());
+            CHECK(second.get<PhysicsWorld3D>().GetGravity() == earth);
+            second.get_mut<PhysicsWorld3D>().SetGravity({0, 0, 0});
+            CHECK(first.get<PhysicsWorld3D>().GetGravity() == custom);
+        }
+        RunFrame(first, 0);
+        CHECK(first.get<PhysicsWorld3D>().GetGravity() == custom);
+    }
+
+    // All previous worlds were destroyed. Jolt must be able to register again.
+    flecs::world fresh;
+    fresh.import<Physics3DModule>();
+    CHECK(fresh.get<PhysicsWorld3D>().GetGravity() == earth);
+}
 
 void PhysicsWorldLifetime() {
     flecs::world first;
@@ -1745,6 +1778,7 @@ void ParticlePlayback() {
 
 int main() {
     PhysicsWorldLifetime();
+    PhysicsWorld3DLifetime();
     PhysicsBodyLifetime();
     PhysicsFixedStep();
     PhysicsTransformOwnership();

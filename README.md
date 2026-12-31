@@ -117,6 +117,7 @@ The [Git submodule list](.gitmodules) tracks these libraries under `submodule/`.
 | Library | Role |
 | --- | --- |
 | [Box2D](https://github.com/erincatto/box2d) | Optional 2D physics world |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | Optional 3D physics world |
 | [Flecs](https://github.com/SanderMertens/flecs) | Entity component system, scheduling and reflection |
 | [Dawn](https://github.com/google/dawn) | Native WebGPU implementation |
 | [Slang](https://github.com/shader-slang/slang) | Shader compilation |

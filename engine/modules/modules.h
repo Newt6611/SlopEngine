@@ -19,6 +19,10 @@ struct Physics2DModule {
     explicit Physics2DModule(flecs::world& ecs);
 };
 
+struct Physics3DModule {
+    explicit Physics3DModule(flecs::world& ecs);
+};
+
 struct TransformModule {
     explicit TransformModule(flecs::world& ecs);
 };

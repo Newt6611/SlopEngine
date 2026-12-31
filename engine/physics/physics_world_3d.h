@@ -1,0 +1,25 @@
+#pragma once
+
+#include <glm/vec3.hpp>
+
+#include <memory>
+
+namespace slop {
+
+class PhysicsWorld3D final {
+public:
+    PhysicsWorld3D();
+    ~PhysicsWorld3D();
+
+    PhysicsWorld3D(const PhysicsWorld3D&) = delete;
+    PhysicsWorld3D& operator=(const PhysicsWorld3D&) = delete;
+
+    [[nodiscard]] glm::vec3 GetGravity() const;
+    void SetGravity(glm::vec3 gravity);
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+} // namespace slop
