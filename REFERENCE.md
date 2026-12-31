@@ -1628,6 +1628,29 @@ BoxCollider3D:
 Combine categories with `|` in C++. Changing the filter with `set` or
 `modified` rebuilds the collider's body and resets its velocity.
 
+#### 3D raycasts
+
+Include `engine/physics/raycast_3d.h`. Pass two world-space endpoints.
+For a unit-length camera direction, this checks the first 100 world units.
+
+```cpp
+const auto to = origin + direction * 100.f;
+if (auto hit = slop::Raycast3D(world, origin, to)) {
+    auto target = hit->Entity;
+    auto point = hit->Point;
+    auto normal = hit->Normal;
+    float distance = hit->Distance;
+}
+```
+
+The nearest matching collider wins, including triggers. The point and
+surface normal are in world space. Distance is measured from the start.
+Pass an optional fourth argument such as `{.Mask = 2}` to filter the ray
+using the same two-way category rules as collisions.
+
+Shapes containing the start are skipped. A miss, a zero-length segment
+or a world without `Physics3DModule` returns `std::nullopt`.
+
 #### Friction and bounce
 
 Add an optional `PhysicsMaterial3D` to the same entity as the rigid body

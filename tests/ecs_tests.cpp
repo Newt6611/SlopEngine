@@ -35,6 +35,7 @@
 #include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/physics_debug_draw_3d.h"
 #include "engine/physics/raycast_2d.h"
+#include "engine/physics/raycast_3d.h"
 #include "engine/physics/physics_world_2d.h"
 #include "engine/physics/physics_world_3d.h"
 #include "engine/physics/physics_body_2d.h"
@@ -373,6 +374,37 @@ void Physics3DFiltering() {
         CHECK(contacts == (trigger ? 0 : 1));
         CHECK(overlaps == (trigger ? 1 : 0));
     }
+}
+
+void Physics3DRaycast() {
+    flecs::world world;
+    constexpr glm::vec3 from{1, 2, 10}, to{1, 2, -10};
+    CHECK(!Raycast3D(world, from, to));
+    world.import<Physics3DModule>();
+    CHECK(!Raycast3D(world, from, to));
+    auto wall = world.entity()
+                    .set<Transform>({.Position = {1, 2, -4}})
+                    .add<RigidBody3D>()
+                    .set<BoxCollider3D>({.Size = {2, 2, 2}});
+    auto zone = world.entity()
+                    .set<Transform>({.Position = {1, 2, 4}})
+                    .add<RigidBody3D>()
+                    .set<SphereCollider3D>({.Radius = 1, .IsTrigger = true, .Filter = {2, 1}});
+    const auto hit = Raycast3D(world, from, to);
+    CHECK(hit && hit->Entity == zone);
+    CHECK(glm::distance(hit->Point, glm::vec3(1, 2, 5)) < .001f);
+    CHECK(glm::distance(hit->Normal, glm::vec3(0, 0, 1)) < .001f);
+    CHECK(std::abs(hit->Distance - 5.f) < .001f);
+    const auto solid = Raycast3D(world, from, to, {.Mask = 1});
+    CHECK(solid && solid->Entity == wall && std::abs(solid->Distance - 13.f) < .001f);
+    CHECK(!Raycast3D(world, from, to, {.Category = 4, .Mask = 2}));
+    CHECK(!Raycast3D(world, from, from));
+    CHECK(!Raycast3D(world, from, {1, 2, 6}));
+    const auto inside = Raycast3D(world, {1, 2, 4}, to);
+    CHECK(inside && inside->Entity == wall);
+    zone.destruct();
+    const auto remaining = Raycast3D(world, from, to);
+    CHECK(remaining && remaining->Entity == wall);
 }
 
 void Physics3DSlideAndBounce() {
@@ -2236,6 +2268,7 @@ int main() {
     Physics3DCollisions();
     Physics3DTriggers();
     Physics3DFiltering();
+    Physics3DRaycast();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

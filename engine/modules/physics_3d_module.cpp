@@ -23,21 +23,6 @@
 namespace slop {
 namespace {
 
-// Jolt calls the non-null filter first. Default colliders need no allocation.
-class GroupFilter final : public JPH::GroupFilter {
-public:
-    explicit GroupFilter(CollisionFilter3D filter) : filter_(filter) {}
-
-    bool CanCollide(const JPH::CollisionGroup&, const JPH::CollisionGroup& other) const override {
-        const auto* group = static_cast<const GroupFilter*>(other.GetGroupFilter());
-        const auto filter = group ? group->filter_ : CollisionFilter3D{};
-        return (filter_.Mask & filter.Category) != 0 && (filter.Mask & filter_.Category) != 0;
-    }
-
-private:
-    CollisionFilter3D filter_;
-};
-
 JPH::EMotionType NativeType(BodyType type) {
     switch (type) {
     case BodyType::DYNAMIC:
@@ -134,7 +119,7 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     settings.mUserData = entity.id();
     settings.mIsSensor = trigger;
     if (filter != CollisionFilter3D{})
-        settings.mCollisionGroup.SetGroupFilter(new GroupFilter(filter));
+        settings.mCollisionGroup.SetGroupFilter(new GroupFilter3D(filter));
     const auto surface = Surface(entity.try_get<PhysicsMaterial3D>());
     settings.mFriction = surface.Friction;
     settings.mRestitution = surface.Restitution;

@@ -77,6 +77,8 @@ add_library(engine STATIC
     physics/query_shape_2d.h
     physics/raycast_2d.h
     physics/raycast_2d.cpp
+    physics/raycast_3d.h
+    physics/raycast_3d.cpp
     ecs/pipeline.h
     ecs/pipeline.cpp
     components/audio_source.h

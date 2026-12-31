@@ -127,6 +127,10 @@ struct PhysicsWorld3D::State {
 
 JPH::PhysicsSystem& PhysicsBody3D::System(PhysicsWorld3D& world) { return world.state_->System; }
 
+const JPH::PhysicsSystem& PhysicsBody3D::System(const PhysicsWorld3D& world) {
+    return world.state_->System;
+}
+
 PhysicsWorld3D::PhysicsWorld3D() : state_(std::make_unique<State>()) {}
 PhysicsWorld3D::~PhysicsWorld3D() = default;
 
