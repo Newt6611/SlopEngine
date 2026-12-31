@@ -1670,6 +1670,23 @@ zero-length paths return `std::nullopt`.
 For example, a sphere of radius 0.5 moving straight toward a wall 5 units
 from its center makes contact after traveling 4.5 units.
 
+#### 3D overlap queries
+
+Include `engine/physics/overlap_3d.h` to find all entities touching a volume
+at its current position. A collider can overlap even when its center lies
+outside the volume.
+
+```cpp
+auto nearby = slop::OverlapSphere3D(world, center, 5.f);
+auto targets = slop::OverlapBox3D(world, center, {4, 2, 6}, {.Mask = 2});
+```
+
+Use a world-space center and a positive radius or full axis-aligned box
+dimensions. Both queries include triggers and apply the same two-way
+category filtering as raycasts. Each matching entity appears once, in
+entity ID order. Invalid dimensions, a missing physics module or no hits
+produce an empty vector.
+
 #### Friction and bounce
 
 Add an optional `PhysicsMaterial3D` to the same entity as the rigid body

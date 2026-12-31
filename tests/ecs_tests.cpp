@@ -32,6 +32,7 @@
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
 #include "engine/physics/overlap_2d.h"
+#include "engine/physics/overlap_3d.h"
 #include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/physics_debug_draw_3d.h"
 #include "engine/physics/raycast_2d.h"
@@ -442,6 +443,36 @@ void Physics3DShapeCasts() {
     CHECK(!Raycast3D(world, high, low));
     const auto edge = BoxCast3D(world, high, low, {1, 1, 1}, {.Mask = 1});
     CHECK(edge && edge->Entity == wall);
+}
+
+void Physics3DOverlaps() {
+    flecs::world world;
+    constexpr glm::vec3 center{10, 5, -2};
+    CHECK(OverlapSphere3D(world, center, 1).empty());
+    world.import<Physics3DModule>();
+    auto target = world.entity()
+                      .set<Transform>({.Position = center})
+                      .add<RigidBody3D>()
+                      .add<BoxCollider3D>();
+    auto trigger = world.entity()
+                       .set<Transform>({.Position = {10, 5, -.75f}})
+                       .add<RigidBody3D>()
+                       .set<SphereCollider3D>({.Radius = .5f, .IsTrigger = true, .Filter = {2, 1}});
+    const auto hits = OverlapSphere3D(world, center, 1);
+    CHECK(hits.size() == 2);
+    CHECK(std::ranges::count(hits, target) == 1);
+    CHECK(std::ranges::count(hits, trigger) == 1);
+    const auto solids = OverlapBox3D(world, center, {1, 1, 2}, {.Mask = 1});
+    CHECK(solids.size() == 1 && solids.front() == target);
+    CHECK(OverlapSphere3D(world, center, 1, {.Category = 4, .Mask = 2}).empty());
+    CHECK(OverlapBox3D(world, center, {4, 4, 1}, {.Mask = 2}).empty());
+    // Bounds overlap at a corner, but neither query touches the sphere.
+    CHECK(OverlapSphere3D(world, {10, 5.75f, 0}, .5f).empty());
+    CHECK(OverlapBox3D(world, {10, 5.75f, 0}, {.6f, .6f, .6f}).empty());
+    CHECK(OverlapBox3D(world, center, {1, 1, 0}).empty());
+    CHECK(OverlapSphere3D(world, center, -1).empty());
+    target.destruct();
+    CHECK(OverlapBox3D(world, center, {1, 1, 2}, {.Mask = 1}).empty());
 }
 
 void Physics3DSlideAndBounce() {
@@ -2307,6 +2338,7 @@ int main() {
     Physics3DFiltering();
     Physics3DRaycast();
     Physics3DShapeCasts();
+    Physics3DOverlaps();
     Physics3DSlideAndBounce();
     Physics3DThrow();
     PhysicsBodyLifetime();

@@ -16,18 +16,6 @@
 namespace slop {
 namespace {
 
-class CastFilter final : public JPH::BodyFilter {
-public:
-    explicit CastFilter(CollisionFilter3D filter) : filter_(filter) {}
-
-    bool ShouldCollideLocked(const JPH::Body& body) const override {
-        return GroupFilter3D::Matches(filter_, body.GetCollisionGroup());
-    }
-
-private:
-    CollisionFilter3D filter_;
-};
-
 class SweepCollector final : public JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> {
 public:
     void AddHit(const JPH::ShapeCastResult& hit) override {
@@ -50,7 +38,7 @@ std::optional<RaycastHit3D> CastShape(const flecs::world& world, glm::vec3 from,
     const JPH::RShapeCast cast{&shape, JPH::Vec3::sReplicate(1), JPH::RMat44::sTranslation(start),
                                {delta.x, delta.y, delta.z}};
     SweepCollector collector;
-    system.GetNarrowPhaseQuery().CastShape(cast, {}, start, collector, {}, {}, CastFilter(filter));
+    system.GetNarrowPhaseQuery().CastShape(cast, {}, start, collector, {}, {}, QueryFilter3D(filter));
     if (!collector.HadHit())
         return std::nullopt;
 
@@ -83,7 +71,7 @@ std::optional<RaycastHit3D> Raycast3D(const flecs::world& world, glm::vec3 from,
     JPH::RayCastSettings settings;
     settings.mTreatConvexAsSolid = false;
     JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
-    system.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, {}, CastFilter(filter));
+    system.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, {}, QueryFilter3D(filter));
     if (!collector.HadHit())
         return std::nullopt;
 

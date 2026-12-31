@@ -64,6 +64,8 @@ add_library(engine STATIC
     components/physics_material_3d.h
     physics/overlap_2d.h
     physics/overlap_2d.cpp
+    physics/overlap_3d.h
+    physics/overlap_3d.cpp
     physics/physics_body_2d.h
     physics/physics_body_3d.h
     physics/physics_debug_draw_2d.h

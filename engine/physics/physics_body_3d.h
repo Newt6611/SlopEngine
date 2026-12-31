@@ -30,6 +30,18 @@ private:
     CollisionFilter3D filter_;
 };
 
+class QueryFilter3D final : public JPH::BodyFilter {
+public:
+    explicit QueryFilter3D(CollisionFilter3D filter) : filter_(filter) {}
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override {
+        return GroupFilter3D::Matches(filter_, body.GetCollisionGroup());
+    }
+
+private:
+    CollisionFilter3D filter_;
+};
+
 // Internal Jolt state. The system owns the bodies and outlives their use by Flecs.
 struct PhysicsBody3D {
     static constexpr JPH::ObjectLayer Stationary = 0;
