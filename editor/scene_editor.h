@@ -3,6 +3,8 @@
 #include "document.h"
 #include "viewport_input.h"
 #include "editor.h"
+#include "engine/app/game_runtime.h"
+#include "engine/renderer/canvas_2d.h"
 #include "engine/assets/font.h"
 #include "engine/assets/sprite.h"
 #include "engine/components/transform.h"
@@ -62,19 +64,28 @@ private:
     bool editing_transform_ = false;
     void TransformChanged(flecs::entity entity, const slop::Transform& before);
     void OtherEdit(bool changed = true);
-    struct Runtime3D {
+    struct Runtime {
+        explicit Runtime(slop::AssetManager& assets) : Game(Input, assets) {}
         ViewportInput Input;
         int InputFrame = -1;
-        flecs::world World;
+        std::optional<slop::Canvas2D> Canvas;
+        slop::GameRuntime Game;
+        flecs::world& World = Game.GetWorld();
+        flecs::entity Camera;
+        std::optional<slop::Renderer> Renderer;
+        std::unique_ptr<slop::Texture> Target;
         slop::SceneInstance Scene;
         bool Paused = false;
     };
-    std::optional<Runtime3D> runtime_;
+    std::optional<Runtime> runtime_;
     std::string runtime_error_;
     slop::GameModule game_;
     std::map<std::string, slop::PrefabOverrides> prefab_overrides_;
     [[nodiscard]] slop::SceneDefinition CaptureScene() const;
-    void StartRuntime(slop::AssetManager& assets);
+    void RuntimeControls(slop::RenderContext& context);
+    glm::ivec2 UpdateRuntime(ImVec2 size);
+    void Start2D(slop::RenderContext& context);
+    void Play2D(slop::RenderContext& context, slop::CommandBuffer& commands);
     slop::RenderScene PreviewScene(slop::AssetManager& assets, float aspect,
                                    std::vector<flecs::entity>& owners) const;
 

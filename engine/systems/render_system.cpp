@@ -55,7 +55,9 @@ void RenderSystem::Update(const flecs::world& ecs) {
             scene_.MeshItems.push_back({mesh.Model.get(), transform.WorldMatrix});
         });
     ecs.query<const Transform, const SpriteRenderer>().each(
-        [&](const Transform& transform, const SpriteRenderer& renderer) {
+        [&](flecs::entity entity, const Transform& transform, const SpriteRenderer& renderer) {
+            if (!IsSceneVisible(entity))
+                return;
             const auto sprite = renderer.Sprite ? *renderer.Sprite : Sprite{};
             glm::vec2 size{1.0f};
             if (renderer.Size) {
@@ -73,6 +75,8 @@ void RenderSystem::Update(const flecs::world& ecs) {
         });
     ecs.query<const Transform, const Rectangle2D>().each(
         [&](flecs::entity entity, const Transform& transform, const Rectangle2D& rect) {
+            if (!IsSceneVisible(entity))
+                return;
             auto model = transform.WorldMatrix;
             auto panel = rect;
             if (const auto* button = entity.try_get<Button>()) {
@@ -84,11 +88,15 @@ void RenderSystem::Update(const flecs::world& ecs) {
             scene_.AddRectangle(panel, model);
         });
     ecs.query<const Transform, const Line2D>().each(
-        [&](const Transform& transform, const Line2D& line) {
+        [&](flecs::entity entity, const Transform& transform, const Line2D& line) {
+            if (!IsSceneVisible(entity))
+                return;
             scene_.AddLine(line, transform.WorldMatrix);
         });
     ecs.query<const Transform, const Circle2D>().each(
-        [&](const Transform& transform, const Circle2D& circle) {
+        [&](flecs::entity entity, const Transform& transform, const Circle2D& circle) {
+            if (!IsSceneVisible(entity))
+                return;
             scene_.AddCircle(circle, transform.WorldMatrix);
         });
     scene_.SortSprites();

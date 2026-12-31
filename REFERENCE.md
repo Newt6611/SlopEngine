@@ -100,7 +100,7 @@ cmake --build build --target editor -j8
 ```
 
 Run these commands from the repository root so the sample texture resolves.
-Select Firework in Hierarchy and click sparks.slop to edit the effect, or press Play to preview
+Select Firework in Hierarchy and click sparks.slop to edit the effect, or press Preview to see
 the camera. Omit the file path to start with an empty workspace.
 
 Assets lists folders and `.slop` files starting in the working directory.
@@ -126,9 +126,9 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
   The border sits inside the rectangle. Radius and width are in local units
   and clamp to half the shorter side. Set the fill alpha to zero for an outline.
 - Add `Button` and `ButtonStyle` to a `Rectangle2D` to preview hover, pressed
-  and disabled colors. In scene **Play**, press inside the rectangle to capture
+  and disabled colors. In scene **Preview**, press inside the rectangle to capture
   it. Dragging outside restores its normal colors until the pointer returns.
-  The editor never fires the button callback or saves pointer state.
+  Preview never fires the button callback or saves pointer state.
 - Add `ButtonMotion` for vertical movement without changing the hit area.
   `HoverY` and `PressedY` use local units (+Y up). `Speed` controls hover and
   return in units per second, while `PressedSpeed` controls the down stroke.
@@ -148,9 +148,13 @@ pointer. Reset view returns to the origin. Use + Add Component in Inspector.
   Make local copies the current settings into the scene and breaks the link.
   Restart FX replays all emitters.
 - Camera2D frames an axis-aligned view centered on its entity. A scene can
-  have one camera. Play previews that frame without editor guides, defaulting
+  have one camera. **Preview** shows that frame without editor guides, defaulting
   to 16 by 9 units at the origin. Stop restores the editor view. Edits during
-  preview persist. Play does not launch game scripts.
+  preview persist. Preview skips gameplay callbacks.
+- **Play** runs a separate copy of the scene. Use **Pause** and **Resume** to
+  control updates. **Stop** discards runtime changes. In 2D, the camera frame
+  sets the canvas size at 40 logical pixels per world unit. The game receives
+  input inside the viewport. For scenes with a Camera3D, use Play in the 3D tab.
 
 ### Project files
 
@@ -206,10 +210,11 @@ extern "C" slop::GameModule CreateGameModule() {
 ```
 
 The editor calls the required `RegisterComponents` callback and the optional
-`RegisterPrefabs` callback on its own Flecs worlds. Each time a 3D project
+`RegisterPrefabs` callback on its own Flecs worlds. Each time a project
 enters Play, the editor also calls `RegisterSystems` once in the runtime world
-after instantiating the scene and installing the input, camera, viewport
-and physics resources. After render setup, the host calls the optional
+after instantiating the scene and installing input. The 2D host supplies canvas,
+UI, animation and particle support. The 3D host supplies camera, viewport and
+physics resources. After render setup, the host calls the optional
 `OnStart(world)` once before the first frame. Opening a scene for editing
 skips both runtime callbacks. Each new Play session gets a fresh world.
 
@@ -356,7 +361,7 @@ components:
 Use `{}` to add an optional tag and `null` to remove an optional component.
 For 2D prefabs, set `Sprite2D` with a project asset path, size and tint. Drag
 an image from Assets onto **TexturePath**. An optional `SpriteEffect2D` links
-an animation clip and a particle asset. **Play effect** and scene **Play**
+an animation clip and a particle asset. **Play effect** and scene **Preview**
 preview scale and vertical movement once by default. Enable **Loop** to repeat
 the clip while the particle burst still plays once. Use **Stop effect** to
 end a looping prefab preview. Clear either effect path to disable it.

@@ -178,11 +178,41 @@ static bool VisibleCamera(flecs::entity entity) {
     return entity.has<Camera3D>() && IsSceneVisible(entity);
 }
 
-void SceneEditor::StartRuntime(AssetManager& assets) {
-    auto& runtime = runtime_.emplace();
-    runtime.World.emplace<InputState>(runtime.Input);
-    runtime.Scene = StartScene3D(runtime.World, CaptureScene(), assets, game_, Path.parent_path(),
-                                 prefab_overrides_);
+void SceneEditor::RuntimeControls(RenderContext& context) {
+    if (runtime_) {
+        if (ImGui::Button(runtime_->Paused ? "Resume" : "Pause"))
+            runtime_->Paused = !runtime_->Paused;
+        ImGui::SameLine();
+        if (ImGui::Button("Stop"))
+            runtime_.reset();
+        return;
+    }
+    if (!ImGui::Button("Play"))
+        return;
+    runtime_error_.clear();
+    CancelPick();
+    auto& runtime = runtime_.emplace(context.Assets);
+    if (view2d_)
+        Start2D(context);
+    else
+        runtime.Scene = StartScene3D(runtime.World, CaptureScene(), context.Assets, game_,
+                                     Path.parent_path(), prefab_overrides_);
+}
+
+glm::ivec2 SceneEditor::UpdateRuntime(ImVec2 size) {
+    auto& runtime = *runtime_;
+    const auto& io = ImGui::GetIO();
+    const auto scale = io.DisplayFramebufferScale;
+    const glm::ivec2 pixels{std::max(1, int(size.x * scale.x)), std::max(1, int(size.y * scale.y))};
+    if (runtime.Paused || size.x < 1 || size.y < 1) {
+        runtime.Input.Release();
+        return pixels;
+    }
+    runtime.Input.Update(ImGui::GetCursorScreenPos(), size);
+    runtime.InputFrame = ImGui::GetFrameCount();
+    runtime.Game.RunFrame(std::min(io.DeltaTime, .1f), pixels,
+                          runtime.Canvas ? &*runtime.Canvas : nullptr);
+    return pixels;
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -342,11 +372,12 @@ void SceneEditor::UndoTransform() {
 
 void SceneEditor::Inspector() {
     if (runtime_) {
-        ImGui::SeparatorText("Physics preview");
+        ImGui::SeparatorText("Runtime");
         ImGui::TextDisabled("Stop to edit the scene.");
         if (selected_) {
             const auto& identity = selected_.get<SceneIdentity>();
-            if (auto entity = runtime_->Scene.Find(identity.Id)) {
+            if (auto entity = runtime_->Scene.Find(identity.Id);
+                entity && entity.has<Transform>()) {
                 const auto& pose = entity.get<Transform>();
                 const auto& p = pose.Position;
                 const auto r = glm::degrees(glm::eulerAngles(pose.Rotation));
@@ -640,19 +671,7 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
     }
 
     try {
-        if (!runtime_) {
-            if (ImGui::Button("Play")) {
-                runtime_error_.clear();
-                CancelPick();
-                StartRuntime(context.Assets);
-            }
-        } else {
-            if (ImGui::Button(runtime_->Paused ? "Resume" : "Pause"))
-                runtime_->Paused = !runtime_->Paused;
-            ImGui::SameLine();
-            if (ImGui::Button("Stop"))
-                runtime_.reset();
-        }
+        RuntimeControls(context);
         const auto fits = [](float width) {
             const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
             return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right;
@@ -667,17 +686,8 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
             ImGui::SameLine();
             ImGui::TextDisabled("%s", status);
         }
-        if (runtime_ && !runtime_->Paused) {
-            const auto size = ImGui::GetContentRegionAvail();
-            const auto scale = ImGui::GetIO().DisplayFramebufferScale;
-            auto& viewport = runtime_->World.get_mut<Viewport3D>();
-            viewport.Size = {size.x * scale.x, size.y * scale.y};
-            runtime_->Input.Update(ImGui::GetCursorScreenPos(), size);
-            runtime_->InputFrame = ImGui::GetFrameCount();
-            RunFrame(runtime_->World, std::min(ImGui::GetIO().DeltaTime, .1f));
-        } else if (runtime_) {
-            runtime_->Input.Release();
-        }
+        if (runtime_)
+            UpdateRuntime(ImGui::GetContentRegionAvail());
     } catch (const std::exception& error) {
         runtime_.reset();
         runtime_error_ = error.what();

@@ -5,11 +5,15 @@
 #include "engine/components/button_motion.h"
 #include "engine/components/button_style.h"
 #include "engine/components/control.h"
+#include "engine/components/scene_3d.h"
 #include "engine/components/slider.h"
+#include "engine/components/sprite_renderer.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
+#include "engine/modules/modules.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
+#include "engine/renderer/render_pipeline_2d.h"
 #include "engine/rhi/device.h"
 #include "engine/systems/ui_layout_system.h"
 #include "engine/systems/ui_render_system.h"
@@ -68,8 +72,99 @@ void SceneEditor::GizmoShortcuts() {
     }
 }
 
+void SceneEditor::Start2D(RenderContext& context) {
+    auto& runtime = *runtime_;
+    auto& world = runtime.World;
+    world.import<TransformModule>();
+    RegisterSceneComponents(world);
+    if (game_.RegisterComponents)
+        game_.RegisterComponents(world);
+    if (game_.RegisterPrefabs) {
+        RegisterPrefabComponents(world);
+        game_.RegisterPrefabs(world);
+    }
+    runtime.Scene = CaptureScene().Instantiate(world, prefab_overrides_);
+    for (auto e : runtime.Scene.Entities)
+        if (e.has<Camera2D>() && IsSceneVisible(e))
+            runtime.Camera = e;
+
+    const auto frame = runtime.Camera ? runtime.Camera.get<Camera2D>().Size : Camera2D{}.Size;
+    auto& canvas = runtime.Canvas.emplace(frame * unit);
+    world.emplace<UIResources>(canvas, &runtime.Input);
+    world.emplace<ParticleResources>(canvas);
+    world.import<AnimationModule>();
+    world.import<UIModule>();
+    world.import<ParticleModule>();
+    if (game_.RegisterSystems)
+        game_.RegisterSystems(world);
+
+    world.system<const Sprite2D>().without<SpriteRenderer>().kind<phase::RenderExtract>().each(
+        [this, &assets = context.Assets](flecs::iter& it, std::size_t i, const Sprite2D& sprite) {
+            GuardCallback(it, [&] {
+                const auto* image = sprite.TexturePath.empty()
+                                        ? nullptr
+                                        : &assets.LoadSprite(assets_ / sprite.TexturePath);
+                it.entity(i).set<SpriteRenderer>(
+                    {.Size = sprite.Size, .Color = sprite.Color, .Sprite = image});
+            });
+        });
+    world.import<RenderModule>();
+    auto viewport = context;
+    viewport.OutputFormat = TextureFormat::RGBA8_SRGB;
+    runtime.Renderer.emplace(viewport, std::make_unique<RenderPipeline2D>());
+    if (game_.OnStart)
+        game_.OnStart(world);
+}
+
+void SceneEditor::Play2D(RenderContext& context, CommandBuffer& commands) {
+    auto& runtime = *runtime_;
+    const auto frame = runtime.Canvas->GetLogicalSize();
+    const auto area = ImGui::GetContentRegionAvail();
+    if (area.x < 1 || area.y < 1)
+        return;
+    const Vec size = frame * std::min(area.x / frame.x, area.y / frame.y);
+    const auto pos = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos({pos.x + (area.x - size.x) / 2, pos.y + (area.y - size.y) / 2});
+    const glm::uvec2 pixels = UpdateRuntime(Point(size));
+    auto& target = runtime.Target;
+    if (!target || target->GetWidth() != pixels.x || target->GetHeight() != pixels.y)
+        target = context.Device.CreateTexture(
+            {pixels.x, pixels.y, TextureFormat::RGBA8_SRGB,
+             TextureUsageFlags::COLOR_TARGET | TextureUsageFlags::SAMPLED});
+
+    const auto& scene = runtime.World.get<RenderModule>().Rendering.GetScene();
+    Camera camera;
+    const auto e = runtime.Camera;
+    const Vec center = e && e.is_alive() && e.has<Transform>() ? Position(e) : Vec{};
+    camera.SetOrthographic(frame.y / unit, 0.f, 2.f);
+    camera.SetPosition({center, 1.f});
+    context.Assets.UploadPending();
+    runtime.Renderer->RenderTo(commands, *target, scene, scene.View ? *scene.View : camera,
+                               &*runtime.Canvas);
+    ImGui::Image(ImGuiLayer::PreviewImage(*target), Point(size));
+}
+
 void SceneEditor::View2D(RenderContext& context, CommandBuffer& commands) {
-    if (ImGui::Button(playing_ ? "Stop" : "Play")) {
+    // A 3D project still needs its camera and physics host when viewed from the 2D tab.
+    if (!playing_ && (runtime_ || std::ranges::none_of(entities_, [](flecs::entity e) {
+                          return e.has<Camera3D>();
+                      }))) {
+        try {
+            RuntimeControls(context);
+            if (runtime_) {
+                Play2D(context, commands);
+                return;
+            }
+        } catch (const std::exception& error) {
+            runtime_.reset();
+            runtime_error_ = error.what();
+        }
+        if (!runtime_error_.empty())
+            ImGui::TextWrapped("%s", runtime_error_.c_str());
+        else
+            ImGui::SameLine();
+    }
+    if (ImGui::Button(playing_ ? "Stop" : "Preview")) {
         playing_ = !playing_;
         pressed_button_ = 0;
         playback_ = 0;
