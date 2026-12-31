@@ -20,6 +20,7 @@
 #include "engine/components/box_collider_2d.h"
 #include "engine/components/box_collider_3d.h"
 #include "engine/components/rigid_body_3d.h"
+#include "engine/components/sphere_collider_3d.h"
 #include "engine/components/circle_collider_2d.h"
 #include "engine/components/physics_material_2d.h"
 #include "engine/components/rigid_body_2d.h"
@@ -202,6 +203,41 @@ void PhysicsBody3DLifetime() {
     CHECK(system.GetNumBodies() == 0);
     child.set<RigidBody3D>({.Type = BodyType::DYNAMIC, .Mass = 2});
     CHECK(system.GetNumBodies() == 1);
+}
+
+void Physics3DThrow() {
+    flecs::world world;
+    world.import<Physics3DModule>();
+    auto& physics = world.get_mut<PhysicsWorld3D>();
+    physics.SetGravity({0, 0, 0});
+    auto& system = PhysicsBody3D::System(physics);
+    const auto& bodies = system.GetBodyInterface();
+    auto target = world.entity()
+                      .set<Transform>({.Position = {0, 0, -1}})
+                      .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                      .set<BoxCollider3D>({.Size = {1, 1, .1f}});
+    auto ball = world.entity()
+                    .add<SphereCollider3D>()
+                    .set<RigidBody3D>({.Type = BodyType::DYNAMIC, .Mass = 2, .Continuous = true})
+                    .set<Transform>({.Scale = glm::vec3{.5f}});
+    const auto id = ball.get<PhysicsBody3D>().Body;
+    CHECK(bodies.GetShape(id)->GetSubType() == JPH::EShapeSubType::Sphere);
+    CHECK(bodies.GetShape(id)->GetLocalBounds().GetExtent() == JPH::Vec3(.25f, .25f, .25f));
+    ball.emit<ApplyImpulse3D>({{0, 0, -240}});
+    CHECK(bodies.GetLinearVelocity(id).GetZ() == -120.f);
+    // The sphere travels two meters per step. A discrete test would miss the thin box.
+    RunFrame(world, 1.f / 30);
+    CHECK(target.get<Transform>().Position.z < -1.1f);
+    ball.set<SphereCollider3D>({.Radius = 0});
+    CHECK(system.GetNumBodies() == 1);
+    ball.set<SphereCollider3D>({.Radius = 1});
+    CHECK(system.GetNumBodies() == 2);
+    ball.add<BoxCollider3D>();
+    CHECK(system.GetNumBodies() == 1);
+    ball.remove<BoxCollider3D>();
+    CHECK(system.GetNumBodies() == 2);
+    ball.remove<SphereCollider3D>();
+    CHECK(!ball.has<PhysicsBody3D>() && system.GetNumBodies() == 1);
 }
 
 void PhysicsBodyLifetime() {
@@ -1954,6 +1990,7 @@ int main() {
     PhysicsWorldLifetime();
     PhysicsWorld3DLifetime();
     PhysicsBody3DLifetime();
+    Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();
     Physics3DTransformOwnership();

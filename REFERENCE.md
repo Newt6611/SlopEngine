@@ -1464,17 +1464,43 @@ world.import<slop::Physics3DModule>();
 world.get_mut<slop::PhysicsWorld3D>().SetGravity({0, -1.62f, 0});
 ```
 
-#### 3D rigid bodies and box colliders
+The [3D physics example](examples/physics_3d/) uses four unit-sized glTF
+models. Transform scale sets the visual size and collider dimensions.
+Ten dynamic crates settle on a static deck. A kinematic lift carries two
+more crates through contact alone, with no parent relationship. Press R to
+recreate the moving bodies and reset the camera. Use WASD to fly, Q/E to
+descend or ascend, and hold the right mouse button to look around.
+Left-click to throw a ball from the camera toward the cursor. With the right
+button held, aim through the center of the screen. Gravity bends the flight
+path. Reset clears all balls. The example keeps at most 32 and removes
+those falling below y = -15 m.
+
+#### 3D rigid bodies and colliders
 
 Include `engine/components/transform.h`, `engine/components/rigid_body_3d.h`
-and `engine/components/box_collider_3d.h`. Add the three components in any
-order. Removing any one releases the Jolt body.
+and either `engine/components/box_collider_3d.h` or
+`engine/components/sphere_collider_3d.h`. Each body needs exactly one collider.
+Adding both suspends the body until one is removed. Add the components in
+any order.
 
 ```cpp
 auto crate = world.entity()
     .set<slop::Transform>({.Position = {0, 5, 0}})
     .set<slop::RigidBody3D>({.Type = slop::BodyType::DYNAMIC, .Mass = 2.f})
     .set<slop::BoxCollider3D>({.Size = {1, 2, 1}});
+```
+
+A sphere uses the largest absolute scale axis for its radius. For fast
+projectiles enable continuous collision detection and emit a world-space
+impulse in N·s after creating the body. This launches a 1.5 kg sphere at
+32 m/s along negative Z.
+
+```cpp
+auto ball = world.entity()
+    .add<slop::Transform>()
+    .set<slop::RigidBody3D>({.Type = slop::BodyType::DYNAMIC, .Mass = 1.5f, .Continuous = true})
+    .set<slop::SphereCollider3D>({.Radius = .27f});
+ball.emit<slop::ApplyImpulse3D>({{0, 0, -48}});
 ```
 
 The default body is static. Both physics modules use the same `BodyType`

@@ -2,6 +2,8 @@
 
 #include "engine/components/body_type.h"
 
+#include <glm/vec3.hpp>
+
 namespace slop {
 
 struct RigidBody3D {
@@ -10,6 +12,12 @@ struct RigidBody3D {
     float GravityScale = 1.f;
     float LinearDamping = 0.f;
     float AngularDamping = 0.f;
+    bool Continuous = false;
+};
+
+// World-space impulse at the center of mass, in N·s.
+struct ApplyImpulse3D {
+    glm::vec3 Value{0.f};
 };
 
 } // namespace slop

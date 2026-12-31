@@ -85,6 +85,7 @@ Run any of these commands from the repository root on macOS.
 ./build/examples/sandbox/sandbox
 ./build/examples/animation/animation_example
 ./build/examples/physics_2d/physics_2d_example
+./build/examples/physics_3d/physics_3d_example
 ./build/editor/editor examples/animation/jump.slop
 ```
 
@@ -101,6 +102,7 @@ how vertex and index buffers, a texture and uniforms turn it into a moving quad.
 | [RHI](examples/rhi/) | Draw calls, buffers, textures and shaders |
 | [Sandbox](examples/sandbox/) | A 3D shader ball with normal mapping, lighting and shadows |
 | [2D](examples/2d/) | Sprite batching, texture atlases and post-processing |
+| [3D physics](examples/physics_3d/) | Left-click to throw balls at the crates. Fly with WASD and Q/E, hold the right mouse button to look, and press R to reset. |
 | [2D physics](examples/physics_2d/) | A/D push, Space jumps, S stops and R resets. Switch casts with 1–3, hold Q/E for overlap queries and toggle debug drawing with F6. |
 | [Animation](examples/animation/) | One clip played at three different speeds |
 | [Particles](examples/particles/) | Particle emitters and timed effects |

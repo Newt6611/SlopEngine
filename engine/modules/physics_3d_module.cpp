@@ -2,6 +2,7 @@
 
 #include "engine/components/box_collider_3d.h"
 #include "engine/components/rigid_body_3d.h"
+#include "engine/components/sphere_collider_3d.h"
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
@@ -12,6 +13,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +55,6 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     runtime.LocalScale = scale;
     Transform pose;
     const auto& body = entity.get<RigidBody3D>();
-    const auto& box = entity.get<BoxCollider3D>();
     if (!pose.SetLocalMatrix(CurrentWorldMatrix(entity)) ||
         (body.Type == BodyType::DYNAMIC && (!(body.Mass > 0) || !std::isfinite(body.Mass)))) {
         DestroyBody(entity, runtime);
@@ -73,11 +74,26 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     }
 
     DestroyBody(entity, runtime);
-    const auto half = .5f * box.Size * glm::abs(pose.Scale);
-    if (!glm::all(glm::greaterThan(half, glm::vec3(0))) || glm::any(glm::isinf(half)))
-        return;
-    JPH::RefConst<JPH::Shape> shape = new JPH::BoxShape({half.x, half.y, half.z});
-    const auto offset = box.Offset * pose.Scale;
+    JPH::RefConst<JPH::Shape> shape;
+    glm::vec3 offset;
+    bool trigger;
+    if (const auto* sphere = entity.try_get<SphereCollider3D>()) {
+        const auto scale = glm::abs(pose.Scale);
+        const float radius = sphere->Radius * std::max({scale.x, scale.y, scale.z});
+        if (!(radius > 0) || !std::isfinite(radius))
+            return;
+        shape = new JPH::SphereShape(radius);
+        offset = sphere->Offset * pose.Scale;
+        trigger = sphere->IsTrigger;
+    } else {
+        const auto& box = entity.get<BoxCollider3D>();
+        const auto half = .5f * box.Size * glm::abs(pose.Scale);
+        if (!glm::all(glm::greaterThan(half, glm::vec3(0))) || glm::any(glm::isinf(half)))
+            return;
+        shape = new JPH::BoxShape({half.x, half.y, half.z});
+        offset = box.Offset * pose.Scale;
+        trigger = box.IsTrigger;
+    }
     if (offset != glm::vec3(0))
         shape = new JPH::RotatedTranslatedShape({offset.x, offset.y, offset.z},
                                                 JPH::Quat::sIdentity(), shape);
@@ -86,11 +102,13 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
         body.Type == BodyType::STATIC ? PhysicsBody3D::Stationary : PhysicsBody3D::Moving;
     JPH::BodyCreationSettings settings(shape, position, rotation, NativeType(body.Type), layer);
     settings.mUserData = entity.id();
-    settings.mIsSensor = box.IsTrigger;
+    settings.mIsSensor = trigger;
     settings.mGravityFactor = body.GravityScale;
     settings.mLinearDamping = std::max(0.f, body.LinearDamping);
     settings.mAngularDamping = std::max(0.f, body.AngularDamping);
     if (body.Type == BodyType::DYNAMIC) {
+        if (body.Continuous)
+            settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
         settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass = body.Mass;
     }
@@ -98,6 +116,30 @@ void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
     runtime.Body = Bodies(entity).CreateAndAddBody(settings, activation);
     if (runtime.Body.IsInvalid())
         log::Error("Jolt could not allocate a body for entity {}", entity.id());
+}
+
+// A Jolt body currently takes one shape. A second collider suspends it until removed.
+template <typename Collider, typename Other> void RegisterCollider(flecs::world& ecs) {
+    ecs.observer<const Transform, const RigidBody3D, const Collider, PhysicsBody3D>()
+        .event(flecs::OnSet)
+        .each([](flecs::iter& it, std::size_t i, const Transform&, const RigidBody3D&,
+                 const Collider&, PhysicsBody3D& runtime) {
+            UpdateBody(it.entity(i), runtime, it.event_id() == it.world().id<Transform>());
+        });
+    ecs.observer<const Transform, const RigidBody3D, const Collider>()
+        .template without<Other>()
+        .event(flecs::OnRemove)
+        .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const Collider&) {
+            if (!ecs_is_fini(entity.world().c_ptr()))
+                entity.remove<PhysicsBody3D>();
+        });
+    ecs.observer<const Transform, const RigidBody3D, const Collider>()
+        .template without<Other>()
+        .event(flecs::OnAdd)
+        .yield_existing()
+        .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const Collider&) {
+            entity.add<PhysicsBody3D>();
+        });
 }
 
 } // namespace
@@ -110,7 +152,13 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
         .member(&RigidBody3D::Mass, "Mass")
         .member(&RigidBody3D::GravityScale, "GravityScale")
         .member(&RigidBody3D::LinearDamping, "LinearDamping")
-        .member(&RigidBody3D::AngularDamping, "AngularDamping");
+        .member(&RigidBody3D::AngularDamping, "AngularDamping")
+        .member(&RigidBody3D::Continuous, "Continuous");
+    ecs.component<ApplyImpulse3D>().member(&ApplyImpulse3D::Value, "Value");
+    ecs.component<SphereCollider3D>()
+        .member(&SphereCollider3D::Radius, "Radius")
+        .member(&SphereCollider3D::Offset, "Offset")
+        .member(&SphereCollider3D::IsTrigger, "IsTrigger");
     ecs.component<BoxCollider3D>()
         .member(&BoxCollider3D::Size, "Size")
         .member(&BoxCollider3D::Offset, "Offset")
@@ -121,23 +169,20 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
             UpdateBody(entity, runtime, false);
         })
         .on_remove(DestroyBody);
-    ecs.observer<const Transform, const RigidBody3D, const BoxCollider3D, PhysicsBody3D>()
-        .event(flecs::OnSet)
-        .each([](flecs::iter& it, std::size_t i, const Transform&, const RigidBody3D&,
-                 const BoxCollider3D&, PhysicsBody3D& runtime) {
-            UpdateBody(it.entity(i), runtime, it.event_id() == it.world().id<Transform>());
-        });
-    ecs.observer<const Transform, const RigidBody3D, const BoxCollider3D>()
-        .event(flecs::OnRemove)
-        .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const BoxCollider3D&) {
-            if (!ecs_is_fini(entity.world().c_ptr()))
-                entity.remove<PhysicsBody3D>();
-        });
-    ecs.observer<const Transform, const RigidBody3D, const BoxCollider3D>()
-        .event(flecs::OnAdd)
-        .yield_existing()
-        .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const BoxCollider3D&) {
-            entity.add<PhysicsBody3D>();
+    RegisterCollider<BoxCollider3D, SphereCollider3D>(ecs);
+    RegisterCollider<SphereCollider3D, BoxCollider3D>(ecs);
+    ecs.observer<const PhysicsBody3D>()
+        .with(flecs::Any)
+        .event<ApplyImpulse3D>()
+        .each([](flecs::iter& it, std::size_t i, const PhysicsBody3D& runtime) {
+            if (runtime.Body.IsInvalid())
+                return;
+            auto& bodies = Bodies(it.entity(i));
+            const auto* impulse = it.param<ApplyImpulse3D>();
+            if (impulse && bodies.GetMotionType(runtime.Body) == JPH::EMotionType::Dynamic) {
+                const auto v = impulse->Value;
+                bodies.AddImpulse(runtime.Body, {v.x, v.y, v.z});
+            }
         });
     PhysicsSystem3D::Register(ecs);
 }

@@ -53,6 +53,7 @@ add_library(engine STATIC
     components/body_type.h
     components/box_collider_2d.h
     components/box_collider_3d.h
+    components/sphere_collider_3d.h
     components/circle_collider_2d.h
     components/collision_filter_2d.h
     components/physics_material_2d.h
