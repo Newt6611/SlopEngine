@@ -82,6 +82,8 @@ b2ShapeDef ShapeDefinition(flecs::entity entity, bool trigger) {
     auto def = b2DefaultShapeDef();
     def.isSensor = trigger;
     def.enableContactEvents = !trigger;
+    // Box2D requires both the sensor and its visitor to opt in.
+    def.enableSensorEvents = true;
     def.material = Surface(entity.try_get<PhysicsMaterial2D>());
     return def;
 }
@@ -148,6 +150,8 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
     ecs.component<ApplyImpulse2D>().member(&ApplyImpulse2D::Value, "Value");
     ecs.component<CollisionEnter2D>();
     ecs.component<CollisionExit2D>();
+    ecs.component<TriggerEnter2D>();
+    ecs.component<TriggerExit2D>();
     ecs.component<BoxCollider2D>()
         .member(&BoxCollider2D::Size, "Size")
         .member(&BoxCollider2D::Offset, "Offset")

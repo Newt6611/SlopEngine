@@ -86,8 +86,26 @@ int main(int, char**) {
             {{1, .26f, .15f, 1}, {1, .68f, .12f, 1}, {.07f, .83f, .62f, 1}, {.19f, .54f, 1, 1}}};
         std::array<flecs::entity, 24> boxes{};
         std::array<flecs::entity, 2> balls{};
+        constexpr glm::vec4 idle{.25f, .65f, 1.f, .65f};
+        auto ring = world.entity()
+                        .set<slop::Transform>({.Position = {-.75f, -1.8f, 0}})
+                        .add<slop::RigidBody2D>()
+                        .set<slop::CircleCollider2D>({.Radius = .7f, .IsTrigger = true})
+                        .set<slop::Circle2D>({.Radius = .7f, .Thickness = .06f, .Color = idle});
+        ring.observe<slop::TriggerEnter2D>(
+            [&balls](flecs::entity zone, const slop::TriggerEnter2D& hit) {
+                if (hit.Other == balls[0])
+                    zone.get_mut<slop::Circle2D>().Color = {1.f, .82f, .15f, 1};
+            });
+        ring.observe<slop::TriggerExit2D>(
+            [&balls, idle](flecs::entity zone, const slop::TriggerExit2D& hit) {
+                if (hit.Other == balls[0])
+                    zone.get_mut<slop::Circle2D>().Color = idle;
+            });
+
         constexpr glm::vec4 pink{1.f, .1f, .42f, 1};
         auto reset = [&] {
+            ring.get_mut<slop::Circle2D>().Color = idle;
             for (auto ball : balls) {
                 if (ball)
                     ball.destruct();

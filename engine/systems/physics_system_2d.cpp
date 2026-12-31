@@ -27,7 +27,9 @@ template <typename Event> void EmitContact(flecs::world& world, b2ShapeId first,
     flecs::entity a = owner(first);
     flecs::entity b = owner(second);
     a.emit<Event>({b});
-    b.emit<Event>({a});
+    // A sensor visitor also reports the same overlap with the roles reversed.
+    if (!b2Shape_IsSensor(second))
+        b.emit<Event>({a});
 }
 
 } // namespace
@@ -83,6 +85,16 @@ void PhysicsSystem2D::Register(flecs::world& ecs) {
             for (int j = 0; j < contacts.endCount; ++j) {
                 const auto& contact = contacts.endEvents[j];
                 EmitContact<CollisionExit2D>(world, contact.shapeIdA, contact.shapeIdB);
+            }
+
+            const auto sensors = b2World_GetSensorEvents(physics.GetId());
+            for (int j = 0; j < sensors.beginCount; ++j) {
+                const auto& hit = sensors.beginEvents[j];
+                EmitContact<TriggerEnter2D>(world, hit.sensorShapeId, hit.visitorShapeId);
+            }
+            for (int j = 0; j < sensors.endCount; ++j) {
+                const auto& hit = sensors.endEvents[j];
+                EmitContact<TriggerExit2D>(world, hit.sensorShapeId, hit.visitorShapeId);
             }
         }
     });

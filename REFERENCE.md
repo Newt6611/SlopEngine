@@ -1326,6 +1326,21 @@ pair during the fixed step, before transform writeback. Continued contact emits
 no additional events. Triggers are excluded. Destroying a collider skips the
 exit notification for that pair.
 
+Set `IsTrigger` on a box or circle to detect overlaps without blocking movement.
+Both entities receive `TriggerEnter2D` and `TriggerExit2D` once per collider pair,
+even if both shapes are triggers. As with solid collisions, removing a collider
+during overlap skips the exit event.
+
+```cpp
+zone.set<slop::BoxCollider2D>({.Size = {2, 1}, .IsTrigger = true});
+zone.observe<slop::TriggerEnter2D>([ball](const slop::TriggerEnter2D& hit) {
+    if (hit.Other == ball)
+        slop::log::Info("Ball entered the zone");
+});
+```
+
+In the physics example, the blue ring turns gold while the pink ball overlaps it.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

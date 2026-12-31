@@ -38,4 +38,13 @@ struct CollisionExit2D {
     flecs::entity Other;
 };
 
+// A trigger reports overlaps without blocking movement.
+struct TriggerEnter2D {
+    flecs::entity Other;
+};
+
+struct TriggerExit2D {
+    flecs::entity Other;
+};
+
 } // namespace slop

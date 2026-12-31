@@ -428,6 +428,46 @@ void PhysicsCollisions() {
     CHECK(exits == 2);
 }
 
+void PhysicsTriggers() {
+    for (bool visitor_is_trigger : {false, true}) {
+        flecs::world world;
+        world.import<Physics2DModule>();
+        auto zone = world.entity()
+                        .add<Transform>()
+                        .add<RigidBody2D>()
+                        .set<BoxCollider2D>({.IsTrigger = true});
+        auto ball = world.entity()
+                        .set<Transform>({.Position = {-2, 0, 0}})
+                        .set<RigidBody2D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                        .set<CircleCollider2D>({.Radius = .25f, .IsTrigger = visitor_is_trigger})
+                        .set<LinearVelocity2D>({{4, 0}});
+        int enters[2]{}, exits[2]{};
+        for (int i = 0; i < 2; ++i) {
+            auto self = i == 0 ? zone : ball;
+            auto other = i == 0 ? ball : zone;
+            self.observe<TriggerEnter2D>([&, i, other](const TriggerEnter2D& hit) {
+                CHECK(hit.Other == other);
+                ++enters[i];
+            });
+            self.observe<TriggerExit2D>([&, i, other](const TriggerExit2D& hit) {
+                CHECK(hit.Other == other);
+                ++exits[i];
+            });
+            self.observe<CollisionEnter2D>([](const CollisionEnter2D&) { CHECK(false); });
+            self.observe<CollisionExit2D>([](const CollisionExit2D&) { CHECK(false); });
+        }
+        for (int i = 0; i < 15; ++i)
+            RunFrame(world, 1.f / 30);
+        CHECK(enters[0] == 1 && enters[1] == 1);
+        CHECK(exits[0] == 0 && exits[1] == 0);
+        for (int i = 0; i < 15; ++i)
+            RunFrame(world, 1.f / 30);
+        CHECK(enters[0] == 1 && enters[1] == 1);
+        CHECK(exits[0] == 1 && exits[1] == 1);
+        CHECK(std::abs(ball.get<Transform>().Position.x - 2.f) < .001f);
+    }
+}
+
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
@@ -1538,6 +1578,7 @@ int main() {
     PhysicsBounceAndFriction();
     PhysicsMotion();
     PhysicsCollisions();
+    PhysicsTriggers();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();
