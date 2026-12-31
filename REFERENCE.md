@@ -214,13 +214,29 @@ The editor calls the required `RegisterComponents` callback and the optional
 enters Play, the editor also calls `RegisterSystems` once in the runtime world
 after instantiating the scene and installing input. The 2D host supplies canvas,
 UI, animation and particle support. The 3D host supplies camera, viewport and
-physics resources. After render setup, the host calls the optional
+physics resources. After system registration, the host calls the optional
 `OnStart(world)` once before the first frame. Opening a scene for editing
 skips both runtime callbacks. Each new Play session gets a fresh world.
 
 Use `RegisterSystems` to install per-frame behavior and `OnStart` to create
 initial game state. In `examples/physics_3d/game_module.cpp`, `OnStart`
 finds the lift and camera and records the starting poses for reset.
+
+When playing a project's 2D startup scene, the editor lets `OnStart` choose
+a pipeline before creating the renderer. Leave `Pipeline` empty to use `RenderPipeline2D`.
+
+```cpp
+#include "engine/app/play_session_2d.h"
+
+void OnStart(flecs::world& world) {
+    if (auto* session = world.try_get_mut<slop::PlaySession2D>())
+        session->Pipeline = std::make_unique<GameDisplay>();
+}
+```
+
+The renderer takes ownership after the callback. To share a pipeline with
+standalone builds, send the final pass to `frame.ColorTarget` and use
+`context.NeedsSRGBEncoding()` to decide whether to encode the output in the shader.
 
 For a 3D scene, use the same startup path as editor Play. Pass the module
 once to `StartScene3D` and leave the optional module argument on `App` empty.

@@ -75,10 +75,11 @@ private:
         ViewportInput Input;
         int InputFrame = -1;
         std::optional<slop::Canvas2D> Canvas;
+        // Game systems may borrow the renderer's pipeline until their world is destroyed.
+        std::optional<slop::Renderer> Renderer;
         slop::GameRuntime Game;
         flecs::world& World = Game.GetWorld();
         flecs::entity Camera;
-        std::optional<slop::Renderer> Renderer;
         std::unique_ptr<slop::Texture> Target;
         slop::SceneInstance Scene;
         bool Paused = false;

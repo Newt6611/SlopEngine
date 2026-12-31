@@ -116,11 +116,19 @@ void SceneEditor::Start2D(RenderContext& context) {
             });
         });
     world.import<RenderModule>();
-    auto viewport = context;
-    viewport.OutputFormat = TextureFormat::RGBA8_SRGB;
-    runtime.Renderer.emplace(viewport, std::make_unique<RenderPipeline2D>());
     if (game_.OnStart)
         game_.OnStart(world);
+
+    std::unique_ptr<RenderPipeline> pipeline;
+    if (auto* session = world.try_get_mut<PlaySession2D>())
+        pipeline = std::move(session->Pipeline);
+    if (!pipeline)
+        pipeline = std::make_unique<RenderPipeline2D>();
+
+    RenderContext viewport{context.Device, context.Swapchain,
+                           runtime.Assets ? *runtime.Assets : context.Assets,
+                           TextureFormat::RGBA8_SRGB};
+    runtime.Renderer.emplace(viewport, std::move(pipeline));
 }
 
 void SceneEditor::Play2D(RenderContext& context, CommandBuffer& commands) {
