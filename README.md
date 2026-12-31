@@ -37,6 +37,8 @@ For graphics, Slop uses **WebGPU** through [Dawn Native](https://github.com/goog
 SDL3 handles windows and input. The editor and windowed examples currently
 require **macOS with Metal**.
 
+The optional [network module](engine/network/) supports direct IP multiplayer with Valve GameNetworkingSockets.
+
 ## Build and run
 
 You’ll need Git, CMake 3.24 or newer, Python 3 and a C++23 compiler.
