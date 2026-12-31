@@ -44,7 +44,23 @@ void PhysicsSystem2D::Register(flecs::world& ecs) {
                 b2Body_SetTransform(runtime.Body, target.p, target.q);
         });
 
-    ecs.system<>().kind<phase::Physics2D>().run([&physics](flecs::iter&) { physics.Advance(); });
+    const auto forces = ecs.query<const PhysicsBody2D, const Force2D>();
+    ecs.system<>().kind<phase::Physics2D>().run([&physics, forces](flecs::iter&) {
+        for (int i = 0; i < physics.StepCount(); ++i) {
+            // Box2D clears accumulated forces after each step, including catch-up steps.
+            forces.each([](const PhysicsBody2D& runtime, const Force2D& force) {
+                if (force.Value != glm::vec2(0.f) && b2Body_GetType(runtime.Body) == b2_dynamicBody)
+                    b2Body_ApplyForceToCenter(runtime.Body, {force.Value.x, force.Value.y}, true);
+            });
+            physics.Step();
+        }
+    });
+
+    ecs.system<const PhysicsBody2D, LinearVelocity2D>().kind<phase::Physics2D>().each(
+        [](const PhysicsBody2D& runtime, LinearVelocity2D& velocity) {
+            const auto v = b2Body_GetLinearVelocity(runtime.Body);
+            velocity.Value = {v.x, v.y};
+        });
 
     // Box2D reports world poses. Resolve parents first and write only local XY and Z rotation.
     ecs.system<Transform, const RigidBody2D, const PhysicsBody2D, const Transform*>()

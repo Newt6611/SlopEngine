@@ -51,7 +51,7 @@ flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4
 
 int main(int, char**) {
     try {
-        slop::SDLWindow window({.Title = "Slop Engine | Box2D - R to restart",
+        slop::SDLWindow window({.Title = "Box2D | Pink ball: A/D push, Space jump, S stop, R reset",
                                 .Width = 960,
                                 .Height = 540,
                                 .Resizable = true});
@@ -91,7 +91,9 @@ int main(int, char**) {
                 if (ball)
                     ball.destruct();
             }
-            balls[0] = AddBall(world, -.75f, 0.f, {1.f, .1f, .42f, 1});
+            balls[0] = AddBall(world, -.75f, 0.f, {1.f, .1f, .42f, 1})
+                           .add<slop::Force2D>()
+                           .add<slop::LinearVelocity2D>();
             balls[1] = AddBall(world, .75f, .9f, {.57f, 1.f, .12f, 1});
             for (auto box : boxes) {
                 if (box)
@@ -114,6 +116,15 @@ int main(int, char**) {
             slop::GuardCallback(it, [&] {
                 if (input.GetKeyPressed(slop::Key::R))
                     reset();
+
+                auto ball = balls[0];
+                const int direction =
+                    input.GetKeyDown(slop::Key::D) - input.GetKeyDown(slop::Key::A);
+                ball.get_mut<slop::Force2D>().Value.x = direction * 5.f;
+                if (input.GetKeyPressed(slop::Key::SPACE))
+                    ball.emit<slop::ApplyImpulse2D>({{0, 4.f}});
+                if (input.GetKeyPressed(slop::Key::S))
+                    ball.set<slop::LinearVelocity2D>({{0, 0}});
             });
         });
         return app.Run({.Scene = scene, .MaxDeltaTime = .1f});

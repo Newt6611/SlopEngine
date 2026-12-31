@@ -43,6 +43,9 @@ void CreateBody(flecs::entity entity, PhysicsBody2D& runtime) {
     def.type = NativeType(body.Type);
     def.position = {matrix[3].x, matrix[3].y};
     def.rotation = BodyRotation(matrix);
+    if (const auto* velocity = entity.try_get<LinearVelocity2D>();
+        velocity && body.Type == BodyType::DYNAMIC)
+        def.linearVelocity = {velocity->Value.x, velocity->Value.y};
     def.gravityScale = body.GravityScale;
     def.linearDamping = std::max(0.f, body.LinearDamping);
     def.angularDamping = std::max(0.f, body.AngularDamping);
@@ -136,6 +139,9 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
         .member(&RigidBody2D::GravityScale, "GravityScale")
         .member(&RigidBody2D::LinearDamping, "LinearDamping")
         .member(&RigidBody2D::AngularDamping, "AngularDamping");
+    ecs.component<LinearVelocity2D>().member(&LinearVelocity2D::Value, "Value");
+    ecs.component<Force2D>().member(&Force2D::Value, "Value");
+    ecs.component<ApplyImpulse2D>().member(&ApplyImpulse2D::Value, "Value");
     ecs.component<BoxCollider2D>()
         .member(&BoxCollider2D::Size, "Size")
         .member(&BoxCollider2D::Offset, "Offset")
@@ -202,12 +208,34 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
         });
     ecs.observer<const RigidBody2D, PhysicsBody2D>()
         .event(flecs::OnSet)
-        .each([](const RigidBody2D& body, PhysicsBody2D& runtime) {
+        .each([](flecs::entity entity, const RigidBody2D& body, PhysicsBody2D& runtime) {
             runtime.Initializing = false;
-            b2Body_SetType(runtime.Body, NativeType(body.Type));
+            const auto type = NativeType(body.Type);
+            if (type != b2Body_GetType(runtime.Body)) {
+                b2Body_SetType(runtime.Body, type);
+                if (const auto* velocity = entity.try_get<LinearVelocity2D>();
+                    velocity && type == b2_dynamicBody)
+                    b2Body_SetLinearVelocity(runtime.Body, {velocity->Value.x, velocity->Value.y});
+            }
             b2Body_SetGravityScale(runtime.Body, body.GravityScale);
             b2Body_SetLinearDamping(runtime.Body, std::max(0.f, body.LinearDamping));
             b2Body_SetAngularDamping(runtime.Body, std::max(0.f, body.AngularDamping));
+        });
+
+    ecs.observer<const LinearVelocity2D, const PhysicsBody2D>()
+        .event(flecs::OnSet)
+        .each([](const LinearVelocity2D& velocity, const PhysicsBody2D& runtime) {
+            if (b2Body_GetType(runtime.Body) == b2_dynamicBody)
+                b2Body_SetLinearVelocity(runtime.Body, {velocity.Value.x, velocity.Value.y});
+        });
+    ecs.observer<const PhysicsBody2D>()
+        .with(flecs::Any)
+        .event<ApplyImpulse2D>()
+        .each([](flecs::iter& it, std::size_t, const PhysicsBody2D& runtime) {
+            const auto* impulse = it.param<ApplyImpulse2D>();
+            if (impulse && b2Body_GetType(runtime.Body) == b2_dynamicBody)
+                b2Body_ApplyLinearImpulseToCenter(runtime.Body,
+                                                  {impulse->Value.x, impulse->Value.y}, true);
         });
 
     ecs.observer<const Transform, const RigidBody2D>()

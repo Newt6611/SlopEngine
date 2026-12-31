@@ -24,10 +24,9 @@ void PhysicsWorld2D::Prepare(float delta_seconds) {
     accumulator_ -= steps_ * step;
 }
 
-void PhysicsWorld2D::Advance() {
+void PhysicsWorld2D::Step() {
     constexpr int substeps = 4;
-    for (int i = 0; i < steps_; ++i)
-        b2World_Step(id_, static_cast<float>(step), substeps);
+    b2World_Step(id_, static_cast<float>(step), substeps);
 }
 
 } // namespace slop

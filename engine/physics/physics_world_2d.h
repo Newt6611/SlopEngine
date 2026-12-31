@@ -15,7 +15,8 @@ public:
     // Prepare the frame before assigning kinematic velocities.
     void Prepare(float delta_seconds);
     [[nodiscard]] float SimulationTime() const { return static_cast<float>(steps_ * step); }
-    void Advance();
+    [[nodiscard]] int StepCount() const { return steps_; }
+    void Step();
     [[nodiscard]] b2WorldId GetId() const { return id_; }
 
 private:

@@ -351,6 +351,49 @@ void PhysicsBounceAndFriction() {
     CHECK(smooth.get<Transform>().Position.x > 8);
 }
 
+void PhysicsMotion() {
+    for (int fps : {30, 60, 120}) {
+        flecs::world world;
+        world.import<Physics2DModule>();
+        auto box = world.entity()
+                       .set<LinearVelocity2D>({{1, 0}})
+                       .add<Transform>()
+                       .set<RigidBody2D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                       .set<BoxCollider2D>({.Size = {2, 1}})
+                       .set<Force2D>({{4, 0}});
+        // Two impulses on a 2 kg box add 3 m/s, independent of the number of steps.
+        box.emit<ApplyImpulse2D>({{0, 2}});
+        box.emit<ApplyImpulse2D>({{0, 4}});
+        for (int i = 0; i < fps; ++i)
+            RunFrame(world, 1.f / fps);
+        const auto v = box.get<LinearVelocity2D>().Value;
+        CHECK(glm::distance(v, glm::vec2(3, 3)) < .001f);
+        CHECK(glm::distance(glm::vec2(box.get<Transform>().Position), glm::vec2(2, 3)) < .01f);
+
+        box.remove<Force2D>();
+        RunFrame(world, 1.f / 30);
+        CHECK(box.get<LinearVelocity2D>().Value == v);
+        box.set<LinearVelocity2D>({{-2, 1}});
+        RunFrame(world, 1.f / 60);
+        CHECK(box.get<LinearVelocity2D>().Value == glm::vec2(-2, 1));
+    }
+
+    flecs::world world;
+    world.import<Physics2DModule>();
+    for (auto type : {BodyType::STATIC, BodyType::KINEMATIC}) {
+        auto box = world.entity()
+                       .add<Transform>()
+                       .set<RigidBody2D>({.Type = type})
+                       .add<BoxCollider2D>()
+                       .set<Force2D>({{10, 0}})
+                       .set<LinearVelocity2D>({{2, 0}});
+        box.emit<ApplyImpulse2D>({{1, 0}});
+        RunFrame(world, 1.f / 60);
+        CHECK(box.get<LinearVelocity2D>().Value == glm::vec2(0));
+        CHECK(box.get<Transform>().Position == glm::vec3(0));
+    }
+}
+
 void AnimationEasing() {
     for (auto curve : {Easing::LINEAR, Easing::IN_QUAD, Easing::OUT_QUAD, Easing::IN_OUT_QUAD,
                        Easing::IN_CUBIC, Easing::OUT_CUBIC, Easing::IN_OUT_CUBIC, Easing::IN_SINE,
@@ -1459,6 +1502,7 @@ int main() {
     PhysicsGameplaySpawn();
     PhysicsCircleMaterial();
     PhysicsBounceAndFriction();
+    PhysicsMotion();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

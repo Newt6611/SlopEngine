@@ -1294,7 +1294,22 @@ the larger absolute axis scale when the transform is stretched. An optional
 be negative. Restitution defaults to zero and is clamped to the range [0, 1].
 
 In the example, the left ramp is slippery and the right ramp has more grip.
-The pink ball has zero restitution and the lime ball has 0.9. Press R to reset.
+The pink ball has zero restitution and the lime ball has 0.9. Hold A/D to push
+the pink ball, press Space to jump, S to zero its velocity, or R to reset.
+
+Include `engine/components/rigid_body_2d.h` for these world-space controls.
+They act on dynamic bodies. Both force and impulse act at the center of mass.
+
+```cpp
+ball.set<slop::Force2D>({{5, 0}});          // Apply 5 N on every fixed step.
+ball.remove<slop::Force2D>();               // Stop applying force.
+ball.emit<slop::ApplyImpulse2D>({{0, 4}});  // Add 4 N·s once.
+ball.set<slop::LinearVelocity2D>({{2, 0}}); // Replace velocity in m/s.
+```
+
+The optional `LinearVelocity2D` component reports velocity after physics. Use
+`set` or `modified` to send a new velocity to the body. Emit impulses after
+the body and collider exist. Gravity and collisions still affect the next step.
 
 ### Desktop main loop
 
