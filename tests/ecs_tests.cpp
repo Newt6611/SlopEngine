@@ -22,6 +22,7 @@
 #include "engine/components/box_collider_3d.h"
 #include "engine/components/capsule_collider_3d.h"
 #include "engine/components/rigid_body_3d.h"
+#include "engine/components/joint_3d.h"
 #include "engine/components/sphere_collider_3d.h"
 #include "engine/components/circle_collider_2d.h"
 #include "engine/components/physics_material_2d.h"
@@ -511,6 +512,63 @@ void Physics3DSlideAndBounce() {
     CHECK(rough.get<Transform>().Position.x < 1.f);
     CHECK(std::abs(soft.get<Transform>().Position.y - .5f) < .05f);
     CHECK(rubber.get<Transform>().Position.y > 2.f);
+}
+
+void Physics3DJoints() {
+    for (auto type : {JointType3D::FIXED, JointType3D::HINGE, JointType3D::SWING_TWIST}) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto& physics = world.get_mut<PhysicsWorld3D>();
+        physics.SetGravity({0, 0, 0});
+        auto& system = PhysicsBody3D::System(physics);
+        auto parent = world.entity().set<Transform>({.Scale = {2, 1, 1}}).add<RigidBody3D>();
+        auto child = world.entity()
+                         .set<Transform>({.Position = {1, -1, 0}})
+                         .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                         .set<BoxCollider3D>({.Size = {.3f, 1.6f, .3f}, .Offset = {0, -.2f, 0}});
+        const Joint3D joint{.Connected = parent.id(),
+                            .Type = type,
+                            .ConnectedFrame = {.Anchor = {.5f, 0, 0}},
+                            .LocalFrame = {.Anchor = {0, 1, 0}},
+                            .MinAngle = -.35f,
+                            .MaxAngle = .35f,
+                            .SwingHalfAngle = .2f,
+                            .VelocitySteps = 20,
+                            .PositionSteps = 12};
+        child.set<Joint3D>(joint);
+        RunFrame(world, 0);
+        CHECK(system.GetConstraints().empty());
+        parent.set<SphereCollider3D>({.Radius = .1f, .Offset = {-.1f, 0, 0}});
+        RunFrame(world, 0);
+        CHECK(system.GetConstraints().size() == 1);
+        child.emit<ApplyImpulse3D>({{3, 0, 4}});
+        float max_twist = 0, max_swing = 0;
+        for (int i = 0; i < 90; ++i) {
+            RunFrame(world, 1.f / 60);
+            const auto& pose = child.get<Transform>();
+            const auto point = pose.Position + pose.Rotation * joint.LocalFrame.Anchor;
+            CHECK(glm::distance(point, glm::vec3(1, 0, 0)) < .035f);
+            const auto arm = pose.Rotation * glm::vec3(0, 1, 0);
+            max_twist = std::max(max_twist, std::abs(arm.z));
+            max_swing = std::max(max_swing, std::abs(arm.x));
+        }
+        CHECK(max_twist < .4f && max_swing < .25f);
+        CHECK(type == JointType3D::FIXED ? max_twist < .01f : max_twist > .15f);
+        CHECK(type == JointType3D::SWING_TWIST ? max_swing > .08f : max_swing < .01f);
+
+        parent.modified<RigidBody3D>();
+        CHECK(system.GetConstraints().empty());
+        RunFrame(world, 0);
+        CHECK(system.GetConstraints().size() == 1);
+        child.remove<Joint3D>();
+        CHECK(system.GetConstraints().empty());
+        child.set<Joint3D>(joint);
+        RunFrame(world, 0);
+        CHECK(system.GetConstraints().size() == 1);
+        parent.destruct();
+        RunFrame(world, 1.f / 60);
+        CHECK(system.GetConstraints().empty());
+    }
 }
 
 void Physics3DThrow() {
@@ -2346,6 +2404,7 @@ int main() {
     Physics3DOverlaps();
     Physics3DCapsule();
     Physics3DSlideAndBounce();
+    Physics3DJoints();
     Physics3DThrow();
     PhysicsBodyLifetime();
     Physics3DFixedStep();

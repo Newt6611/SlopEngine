@@ -55,6 +55,7 @@ add_library(engine STATIC
     modules/physics_3d_module.cpp
     components/rigid_body_2d.h
     components/rigid_body_3d.h
+    components/joint_3d.h
     components/scene_3d.h
     components/body_type.h
     components/box_collider_2d.h
@@ -80,6 +81,8 @@ add_library(engine STATIC
     physics/physics_world_2d.cpp
     physics/physics_world_3d.h
     physics/physics_world_3d.cpp
+    physics/physics_joints_3d.h
+    physics/physics_joints_3d.cpp
     physics/query_shape_2d.h
     physics/raycast_2d.h
     physics/raycast_2d.cpp

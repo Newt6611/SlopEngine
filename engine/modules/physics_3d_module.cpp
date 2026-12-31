@@ -10,6 +10,7 @@
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
 #include "engine/physics/physics_body_3d.h"
+#include "engine/physics/physics_joints_3d.h"
 #include "engine/physics/physics_world_3d.h"
 #include "engine/systems/physics_system_3d.h"
 
@@ -56,6 +57,7 @@ void DestroyBody(flecs::entity entity, PhysicsBody3D& runtime) {
     if (runtime.Body.IsInvalid() || ecs_is_fini(entity.world().c_ptr()))
         return;
     auto& bodies = Bodies(entity);
+    entity.world().get_mut<PhysicsJoints3D>().BeforeDestroyBody(entity);
     bodies.RemoveBody(runtime.Body);
     bodies.DestroyBody(runtime.Body);
     runtime.Body = {};
@@ -181,6 +183,7 @@ template <typename Collider, typename Other, typename Third> void RegisterCollid
 Physics3DModule::Physics3DModule(flecs::world& ecs) {
     ecs.import<TransformModule>();
     ecs.emplace<PhysicsWorld3D>();
+    PhysicsJoints3D::Register(ecs);
     // Scene files use the same component paths in module and preview worlds.
     ecs.scope(0, [&] { RegisterPhysics3DComponents(ecs); });
     ecs.component<CollisionEnter3D>();

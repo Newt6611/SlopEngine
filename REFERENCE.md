@@ -1623,6 +1623,32 @@ Set the starting pose before the first frame. Use `set` or call `modified`
 after editing scale, rigid body settings or collider settings. These changes
 rebuild the Jolt body and reset velocity. `IsTrigger` creates a sensor.
 
+#### 3D joints
+
+Include `engine/components/joint_3d.h`. Add one `Joint3D` to a body to
+connect it to another body in the same world. At least one must be dynamic.
+For example, with two aligned unit boxes stacked vertically, hinge the
+bottom of the upper box to the top of the lower box.
+
+```cpp
+upper.set<slop::Joint3D>({
+    .Connected = lower.id(),
+    .Type = slop::JointType3D::HINGE,
+    .ConnectedFrame = {.Anchor = {0, .5f, 0}},
+    .LocalFrame = {.Anchor = {0, -.5f, 0}},
+    .MinAngle = -.5f, .MaxAngle = .5f,
+});
+```
+
+Anchors are relative to each entity origin before scale. Rotate each frame
+to choose its local X hinge or twist axis. The frames coincide at zero
+rotation. `FIXED` locks both frames. `HINGE` and `SWING_TWIST` use angles in
+radians with limits spanning zero. `SWING_TWIST` also takes a circular
+`SwingHalfAngle`. Use collider filters to exclude overlapping neighbours.
+
+The physics phase creates the constraint once both bodies exist and reconnects
+it after either body is rebuilt. Use `upper.remove<slop::Joint3D>()` to detach.
+
 #### Collision events
 
 ```cpp
