@@ -19,6 +19,11 @@ public:
 
 private:
     friend struct PhysicsBody3D;
+    friend class PhysicsSystem3D;
+    void Prepare(float delta_seconds);
+    [[nodiscard]] float SimulationTime() const;
+    void Simulate();
+
     struct State;
     std::unique_ptr<State> state_;
 };

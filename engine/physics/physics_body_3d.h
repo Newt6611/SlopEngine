@@ -17,6 +17,8 @@ struct PhysicsBody3D {
 
     JPH::BodyID Body;
     glm::vec3 Scale{1.f};
+    glm::vec3 LocalScale{1.f};
+    bool Initializing = true;
 };
 
 } // namespace slop

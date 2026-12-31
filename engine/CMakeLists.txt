@@ -101,6 +101,8 @@ add_library(engine STATIC
     systems/transform_system.h
     systems/physics_system_2d.h
     systems/physics_system_2d.cpp
+    systems/physics_system_3d.h
+    systems/physics_system_3d.cpp
     systems/transform_system.cpp
     systems/ui_input_system.h
     systems/ui_input_system.cpp

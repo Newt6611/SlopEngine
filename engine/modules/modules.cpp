@@ -59,8 +59,9 @@ CoreModule::CoreModule(flecs::world& ecs) {
     auto gameplay = ecs.entity<phase::Gameplay>().add(flecs::Phase).depends_on(camera);
     auto localization = ecs.entity<phase::Localization>().add(flecs::Phase).depends_on(gameplay);
     auto animation = ecs.entity<phase::Animation>().add(flecs::Phase).depends_on(localization);
-    auto physics = ecs.entity<phase::Physics2D>().add(flecs::Phase).depends_on(animation);
-    auto transform = ecs.entity<phase::Transform>().add(flecs::Phase).depends_on(physics);
+    auto physics_2d = ecs.entity<phase::Physics2D>().add(flecs::Phase).depends_on(animation);
+    auto physics_3d = ecs.entity<phase::Physics3D>().add(flecs::Phase).depends_on(physics_2d);
+    auto transform = ecs.entity<phase::Transform>().add(flecs::Phase).depends_on(physics_3d);
     auto layout = ecs.entity<phase::UILayout>().add(flecs::Phase).depends_on(transform);
     auto input = ecs.entity<phase::UIInput>().add(flecs::Phase).depends_on(layout);
     auto audio = ecs.entity<phase::Audio>().add(flecs::Phase).depends_on(input);

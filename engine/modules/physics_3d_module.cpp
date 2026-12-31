@@ -7,6 +7,7 @@
 #include "engine/ecs/hierarchy.h"
 #include "engine/physics/physics_body_3d.h"
 #include "engine/physics/physics_world_3d.h"
+#include "engine/systems/physics_system_3d.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -45,6 +46,11 @@ void DestroyBody(flecs::entity entity, PhysicsBody3D& runtime) {
 }
 
 void UpdateBody(flecs::entity entity, PhysicsBody3D& runtime, bool pose_only) {
+    // Once gameplay starts, the physics phase owns pose synchronization.
+    const auto scale = entity.get<Transform>().Scale;
+    if (pose_only && !runtime.Initializing && runtime.LocalScale == scale)
+        return;
+    runtime.LocalScale = scale;
     Transform pose;
     const auto& body = entity.get<RigidBody3D>();
     const auto& box = entity.get<BoxCollider3D>();
@@ -133,6 +139,7 @@ Physics3DModule::Physics3DModule(flecs::world& ecs) {
         .each([](flecs::entity entity, const Transform&, const RigidBody3D&, const BoxCollider3D&) {
             entity.add<PhysicsBody3D>();
         });
+    PhysicsSystem3D::Register(ecs);
 }
 
 } // namespace slop

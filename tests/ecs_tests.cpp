@@ -273,6 +273,96 @@ void PhysicsBodyLifetime() {
     CHECK(!b2Body_IsValid(deferred_body));
 }
 
+void Physics3DFixedStep() {
+    auto drop = [](int fps) {
+        flecs::world world;
+        world.import<Physics3DModule>();
+        auto floor = world.entity().add<Transform>().add<RigidBody3D>().set<BoxCollider3D>(
+            {.Size = {8, 1, 8}});
+        floor.get_mut<Transform>().Position.y = -.5f;
+        auto box = world.entity()
+                       .set<Transform>({.Position = {0, 4, 2}})
+                       .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                       .add<BoxCollider3D>();
+        RunFrame(world, 0);
+        CHECK(box.get<Transform>().Position.y == 4);
+        for (int i = 0; i < fps / 2; ++i)
+            RunFrame(world, 1.f / fps);
+        const float midway = box.get<Transform>().Position.y;
+        CHECK(midway > 2.7f && midway < 2.8f);
+        CHECK(box.get<Transform>().WorldMatrix[3].y == midway);
+        for (int i = fps / 2; i < fps * 3; ++i)
+            RunFrame(world, 1.f / fps);
+        const auto& pose = box.get<Transform>();
+        CHECK(std::abs(pose.Position.y - .5f) < .03f);
+        CHECK(std::abs(pose.Position.z - 2) < .02f);
+        return midway;
+    };
+    const float expected = drop(60);
+    CHECK(drop(30) == expected);
+    CHECK(drop(120) == expected);
+
+    flecs::world world;
+    world.import<Physics3DModule>();
+    auto& bodies = PhysicsBody3D::System(world.get_mut<PhysicsWorld3D>()).GetBodyInterface();
+    auto parent = world.entity().set<Transform>({.Position = {1, 2, 0}, .Scale = {2, 2, 2}});
+    auto child = AddChild(parent)
+                     .add<Transform>()
+                     .set<RigidBody3D>({.Type = BodyType::DYNAMIC, .GravityScale = 0})
+                     .add<BoxCollider3D>();
+    const auto id = child.get<PhysicsBody3D>().Body;
+    bodies.SetLinearAndAngularVelocity(id, {6, 0, 0}, {0, 0, 3});
+    RunFrame(world, 1.f / 120);
+    CHECK(child.get<Transform>().Position.x == 0);
+    RunFrame(world, 1.f / 120);
+    const auto& pose = child.get<Transform>();
+    CHECK(std::abs(pose.Position.x - .05f) < .001f);
+    CHECK(std::abs(pose.WorldMatrix[3].x - 1.1f) < .001f);
+    CHECK(std::abs(glm::eulerAngles(pose.Rotation).z - .05f) < .001f);
+    RunFrame(world, 1.f);
+    CHECK(std::abs(pose.WorldMatrix[3].x - 2.6f) < .001f);
+}
+
+void Physics3DTransformOwnership() {
+    const AnimationClip lift({AnimationTrack<float>("Transform.Position.y", {{0, 0}, {1, 2}})});
+    AnimationLibrary clips;
+    clips.AddClip("Lift", lift);
+    for (int fps : {30, 60, 120}) {
+        flecs::world world;
+        world.import<AnimationModule>();
+        world.import<Physics3DModule>();
+        auto platform = world.entity()
+                            .add<Transform>()
+                            .set<RigidBody3D>({.Type = BodyType::KINEMATIC})
+                            .set<BoxCollider3D>({.Size = {5, 1, 5}})
+                            .emplace<AnimationPlayer>(clips);
+        platform.get_mut<AnimationPlayer>().Play("Lift");
+        auto rider = world.entity()
+                         .set<Transform>({.Position = {0, 1, 0}})
+                         .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+                         .add<BoxCollider3D>();
+        const auto& bodies =
+            PhysicsBody3D::System(world.get_mut<PhysicsWorld3D>()).GetBodyInterface();
+        const auto id = platform.get<PhysicsBody3D>().Body;
+        for (int i = 0; i < fps / 2; ++i) {
+            RunFrame(world, 1.f / fps);
+            if (fps == 120 && i == 0)
+                CHECK(bodies.GetPosition(id).GetY() == 0);
+        }
+        CHECK(std::abs(bodies.GetPosition(id).GetY() - 1) < .001f);
+        CHECK(std::abs(bodies.GetLinearVelocity(id).GetY() - 2) < .001f);
+        CHECK(std::abs(rider.get<Transform>().Position.y - 2) < .05f);
+        platform.get_mut<AnimationPlayer>().Pause();
+        rider.set<Transform>({.Position = {50, 100, 0}});
+        RunFrame(world, 1.f / 60);
+        CHECK(std::abs(rider.get<Transform>().Position.x) < .01f);
+        CHECK(std::abs(bodies.GetLinearVelocity(id).GetY()) < .001f);
+        platform.set<Transform>({.Position = {.1f, 1, 0}});
+        RunFrame(world, 1.f / 60);
+        CHECK(std::abs(bodies.GetLinearVelocity(id).GetX() - 6) < .001f);
+    }
+}
+
 void PhysicsFixedStep() {
     auto drop = [](int fps) {
         flecs::world world;
@@ -1865,6 +1955,8 @@ int main() {
     PhysicsWorld3DLifetime();
     PhysicsBody3DLifetime();
     PhysicsBodyLifetime();
+    Physics3DFixedStep();
+    Physics3DTransformOwnership();
     PhysicsFixedStep();
     PhysicsTransformOwnership();
     PhysicsGameplaySpawn();

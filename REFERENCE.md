@@ -1270,7 +1270,7 @@ Omit the input pointer in `UIResources` to run layout and drawing alone.
 zero. Flecs orders the phases by their dependencies regardless of import order.
 
 ```text
-BeginFrame → CameraControl → Gameplay → Localization → Animation → Physics2D → Transform
+BeginFrame → CameraControl → Gameplay → Localization → Animation → Physics2D → Physics3D → Transform
            → UILayout → UIInput → Audio → RenderExtract → UIRender → Overlay
 ```
 
@@ -1483,11 +1483,27 @@ Box size is full local width, height and depth. The local offset and size
 follow the world scale. A nonpositive dimension, invalid dynamic mass or
 a transform with shear or zero scale disables the body until corrected.
 
-Use `set` or call `modified` after editing a component through `get_mut`.
-Position and rotation edits move the existing body. Scale, rigid body and
-collider edits rebuild it. Initial placement includes the parent transform.
-`IsTrigger` configures a Jolt sensor. Simulation steps, automatic per-frame
-transform synchronization and 3D contact events are not implemented yet.
+Set the starting pose before the first frame. Use `set` or call `modified`
+after editing scale, rigid body settings or collider settings. These changes
+rebuild the Jolt body and reset velocity. `IsTrigger` creates a sensor.
+3D contact events are not implemented yet.
+
+#### 3D simulation and transform ownership
+
+`RunFrame(world, delta_seconds)` runs the physics phase after animation and
+before transform propagation. Each world steps Jolt at 60 Hz on the calling
+thread. It accepts up to 0.25 seconds per frame and carries fractional time
+forward. A frame at 30 FPS normally runs two steps. At 120 FPS, two frames
+supply enough time for one step.
+
+| Body type | Position and rotation during simulation |
+| --- | --- |
+| `STATIC` | The current world transform places the body directly. |
+| `KINEMATIC` | Gameplay or animation supplies the target. Jolt computes velocity over the steps due this frame so the body can carry dynamic objects. |
+| `DYNAMIC` | Jolt drives the body. The engine converts its world pose back to local position and rotation before computing world matrices. |
+
+Animate a child entity to move the visual independently of a dynamic body.
+For parented bodies, keep the parent scale uniform to avoid shear.
 
 ### Desktop main loop
 

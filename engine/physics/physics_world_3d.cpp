@@ -4,17 +4,22 @@
 #include "engine/physics/physics_body_3d.h"
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
 
 namespace slop {
 namespace {
+
+constexpr double step = 1.0 / 60.0;
 
 void Trace(const char* format, ...) {
     char message[1024]{};
@@ -67,7 +72,11 @@ struct PhysicsWorld3D::State {
     JPH::BroadPhaseLayerInterfaceTable Layers{2, 2};
     JPH::ObjectLayerPairFilterTable Pairs{2};
     JPH::ObjectVsBroadPhaseLayerFilterTable BroadPhaseFilter;
+    JPH::TempAllocatorImplWithMallocFallback Scratch{4 * 1024 * 1024};
+    JPH::JobSystemSingleThreaded Jobs{JPH::cMaxPhysicsJobs};
     JPH::PhysicsSystem System;
+    double Accumulator = 0;
+    int Steps = 0;
 
     State() : BroadPhaseFilter(CreateFilter()) {
         constexpr unsigned max_bodies = 4096;
@@ -99,6 +108,24 @@ glm::vec3 PhysicsWorld3D::GetGravity() const {
 
 void PhysicsWorld3D::SetGravity(glm::vec3 gravity) {
     state_->System.SetGravity({gravity.x, gravity.y, gravity.z});
+}
+
+void PhysicsWorld3D::Prepare(float delta_seconds) {
+    // Bound catch-up after a pause, retaining the remainder for the next frame.
+    state_->Accumulator += std::clamp(delta_seconds, 0.f, .25f);
+    state_->Steps = static_cast<int>(state_->Accumulator / step);
+    state_->Accumulator -= state_->Steps * step;
+}
+
+float PhysicsWorld3D::SimulationTime() const { return static_cast<float>(state_->Steps * step); }
+
+void PhysicsWorld3D::Simulate() {
+    for (int i = 0; i < state_->Steps; ++i) {
+        const auto error =
+            state_->System.Update(static_cast<float>(step), 1, &state_->Scratch, &state_->Jobs);
+        if (error != JPH::EPhysicsUpdateError::None)
+            log::Error("Jolt update failed (flags {})", static_cast<unsigned>(error));
+    }
 }
 
 } // namespace slop

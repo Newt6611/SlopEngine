@@ -7,6 +7,7 @@ struct Gameplay {};
 struct Localization {};
 struct Animation {};
 struct Physics2D {};
+struct Physics3D {};
 struct Transform {};
 struct UILayout {};
 struct UIInput {};
