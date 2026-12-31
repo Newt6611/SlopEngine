@@ -49,13 +49,17 @@ add_library(engine STATIC
     modules/physics_2d_module.cpp
     modules/physics_3d_module.cpp
     components/rigid_body_2d.h
+    components/rigid_body_3d.h
+    components/body_type.h
     components/box_collider_2d.h
+    components/box_collider_3d.h
     components/circle_collider_2d.h
     components/collision_filter_2d.h
     components/physics_material_2d.h
     physics/overlap_2d.h
     physics/overlap_2d.cpp
     physics/physics_body_2d.h
+    physics/physics_body_3d.h
     physics/physics_debug_draw_2d.h
     physics/physics_debug_draw_2d.cpp
     physics/physics_world_2d.h

@@ -1464,8 +1464,30 @@ world.import<slop::Physics3DModule>();
 world.get_mut<slop::PhysicsWorld3D>().SetGravity({0, -1.62f, 0});
 ```
 
-This initial integration manages world lifetime and gravity only. It does
-not step the simulation or create bodies yet.
+#### 3D rigid bodies and box colliders
+
+Include `engine/components/transform.h`, `engine/components/rigid_body_3d.h`
+and `engine/components/box_collider_3d.h`. Add the three components in any
+order. Removing any one releases the Jolt body.
+
+```cpp
+auto crate = world.entity()
+    .set<slop::Transform>({.Position = {0, 5, 0}})
+    .set<slop::RigidBody3D>({.Type = slop::BodyType::DYNAMIC, .Mass = 2.f})
+    .set<slop::BoxCollider3D>({.Size = {1, 2, 1}});
+```
+
+The default body is static. Both physics modules use the same `BodyType`
+values (`STATIC`, `KINEMATIC`, `DYNAMIC`). Dynamic mass is in kilograms.
+Box size is full local width, height and depth. The local offset and size
+follow the world scale. A nonpositive dimension, invalid dynamic mass or
+a transform with shear or zero scale disables the body until corrected.
+
+Use `set` or call `modified` after editing a component through `get_mut`.
+Position and rotation edits move the existing body. Scale, rigid body and
+collider edits rebuild it. Initial placement includes the parent transform.
+`IsTrigger` configures a Jolt sensor. Simulation steps, automatic per-frame
+transform synchronization and 3D contact events are not implemented yet.
 
 ### Desktop main loop
 

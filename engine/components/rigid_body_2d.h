@@ -1,11 +1,11 @@
 #pragma once
 
+#include "engine/components/body_type.h"
+
 #include <flecs.h>
 #include <glm/vec2.hpp>
 
 namespace slop {
-
-enum class BodyType { STATIC, KINEMATIC, DYNAMIC };
 
 struct RigidBody2D {
     BodyType Type = BodyType::STATIC;

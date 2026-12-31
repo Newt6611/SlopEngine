@@ -1,14 +1,12 @@
 #include "engine/physics/physics_world_3d.h"
 
 #include "engine/core/logger.h"
-
-#include <Jolt/Jolt.h>
+#include "engine/physics/physics_body_3d.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
-#include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <cstdarg>
@@ -79,8 +77,8 @@ struct PhysicsWorld3D::State {
     }
 
     JPH::ObjectVsBroadPhaseLayerFilterTable CreateFilter() {
-        constexpr JPH::ObjectLayer stationary = 0;
-        constexpr JPH::ObjectLayer moving = 1;
+        constexpr auto stationary = PhysicsBody3D::Stationary;
+        constexpr auto moving = PhysicsBody3D::Moving;
         Layers.MapObjectToBroadPhaseLayer(stationary, JPH::BroadPhaseLayer(0));
         Layers.MapObjectToBroadPhaseLayer(moving, JPH::BroadPhaseLayer(1));
         Pairs.EnableCollision(stationary, moving);
@@ -88,6 +86,8 @@ struct PhysicsWorld3D::State {
         return {Layers, 2, Pairs, 2};
     }
 };
+
+JPH::PhysicsSystem& PhysicsBody3D::System(PhysicsWorld3D& world) { return world.state_->System; }
 
 PhysicsWorld3D::PhysicsWorld3D() : state_(std::make_unique<State>()) {}
 PhysicsWorld3D::~PhysicsWorld3D() = default;

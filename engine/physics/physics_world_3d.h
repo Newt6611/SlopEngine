@@ -18,6 +18,7 @@ public:
     void SetGravity(glm::vec3 gravity);
 
 private:
+    friend struct PhysicsBody3D;
     struct State;
     std::unique_ptr<State> state_;
 };

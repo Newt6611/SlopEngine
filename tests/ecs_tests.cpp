@@ -18,6 +18,8 @@
 #include "engine/components/stack_layout.h"
 #include "engine/components/transform.h"
 #include "engine/components/box_collider_2d.h"
+#include "engine/components/box_collider_3d.h"
+#include "engine/components/rigid_body_3d.h"
 #include "engine/components/circle_collider_2d.h"
 #include "engine/components/physics_material_2d.h"
 #include "engine/components/rigid_body_2d.h"
@@ -33,6 +35,7 @@
 #include "engine/physics/physics_world_2d.h"
 #include "engine/physics/physics_world_3d.h"
 #include "engine/physics/physics_body_2d.h"
+#include "engine/physics/physics_body_3d.h"
 #include "engine/renderer/canvas_2d.h"
 #include "engine/renderer/particle_system_2d.h"
 #include "engine/systems/ui_input_system.h"
@@ -118,6 +121,87 @@ void PhysicsWorldLifetime() {
     }
     CHECK(!b2World_IsValid(other));
     CHECK(b2World_IsValid(id));
+}
+
+void PhysicsBody3DLifetime() {
+    flecs::world world;
+    auto existing = world.entity().add<Transform>().add<RigidBody3D>().add<BoxCollider3D>();
+    world.import<Physics3DModule>();
+    auto& system = PhysicsBody3D::System(world.get_mut<PhysicsWorld3D>());
+    const auto& bodies = system.GetBodyInterface();
+    CHECK(system.GetNumBodies() == 1);
+    const auto stationary = existing.get<PhysicsBody3D>().Body;
+    CHECK(bodies.IsAdded(stationary));
+    CHECK(bodies.GetMotionType(stationary) == JPH::EMotionType::Static);
+    CHECK(bodies.GetObjectLayer(stationary) == PhysicsBody3D::Stationary);
+    existing.destruct();
+    CHECK(system.GetNumBodies() == 0);
+
+    auto entity = world.entity().set<Transform>({.Position = {1, 2, 3}, .Scale = {2, 1, 3}});
+    entity.set<RigidBody3D>({.Type = BodyType::DYNAMIC, .Mass = 4, .GravityScale = .5f});
+    CHECK(system.GetNumBodies() == 0);
+    entity.set<BoxCollider3D>({.Size = {2, 4, 2}, .Offset = {1, 0, 0}});
+    const auto id = entity.get<PhysicsBody3D>().Body;
+    CHECK(system.GetNumBodies() == 1);
+    CHECK(bodies.GetUserData(id) == entity.id());
+    CHECK(bodies.GetMotionType(id) == JPH::EMotionType::Dynamic);
+    CHECK(bodies.GetObjectLayer(id) == PhysicsBody3D::Moving);
+    CHECK(bodies.GetGravityFactor(id) == .5f);
+    CHECK(bodies.GetPosition(id) == JPH::RVec3(1, 2, 3));
+    CHECK(bodies.GetCenterOfMassPosition(id) == JPH::RVec3(3, 2, 3));
+    CHECK(bodies.GetShape(id)->GetLocalBounds().GetExtent() == JPH::Vec3(2, 2, 3));
+    {
+        JPH::BodyLockRead lock(system.GetBodyLockInterface(), id);
+        CHECK(lock.Succeeded());
+        CHECK(lock.GetBody().GetMotionProperties()->GetInverseMass() == .25f);
+    }
+    entity.get_mut<Transform>().Position.y = 5;
+    entity.modified<Transform>();
+    CHECK(entity.get<PhysicsBody3D>().Body == id);
+    CHECK(bodies.GetPosition(id).GetY() == 5);
+    entity.set<RigidBody3D>({.Type = BodyType::KINEMATIC});
+    entity.set<BoxCollider3D>({.IsTrigger = true});
+    const auto sensor = entity.get<PhysicsBody3D>().Body;
+    CHECK(bodies.GetMotionType(sensor) == JPH::EMotionType::Kinematic);
+    {
+        JPH::BodyLockRead lock(system.GetBodyLockInterface(), sensor);
+        CHECK(lock.Succeeded() && lock.GetBody().IsSensor());
+    }
+    entity.set<BoxCollider3D>({.Size = {1, 0, 1}});
+    CHECK(system.GetNumBodies() == 0);
+    entity.set<BoxCollider3D>({});
+    CHECK(system.GetNumBodies() == 1);
+    entity.remove<BoxCollider3D>();
+    CHECK(!entity.has<PhysicsBody3D>() && system.GetNumBodies() == 0);
+    entity.add<BoxCollider3D>().remove<RigidBody3D>();
+    CHECK(!entity.has<PhysicsBody3D>() && system.GetNumBodies() == 0);
+    entity.add<RigidBody3D>().remove<Transform>();
+    CHECK(!entity.has<PhysicsBody3D>() && system.GetNumBodies() == 0);
+
+    auto deferred = world.entity();
+    world.readonly_begin();
+    world.get_stage(0).entity(deferred.id())
+        .add<BoxCollider3D>()
+        .set<RigidBody3D>({.Type = BodyType::DYNAMIC})
+        .set<Transform>({.Position = {0, 7, 0}});
+    world.readonly_end();
+    CHECK(system.GetNumBodies() == 1);
+    CHECK(bodies.GetPosition(deferred.get<PhysicsBody3D>().Body).GetY() == 7);
+    deferred.clear();
+    CHECK(system.GetNumBodies() == 0);
+
+    auto parent = world.entity().set<Transform>({.Position = {3, 0, 0}});
+    auto child = AddChild(parent).add<RigidBody3D>().add<BoxCollider3D>().set<Transform>(
+        {.Position = {2, 0, 0}});
+    CHECK(bodies.GetPosition(child.get<PhysicsBody3D>().Body).GetX() == 5);
+    child.get_mut<Transform>().Scale = {-2, 1, 3};
+    child.modified<Transform>();
+    CHECK(bodies.GetShape(child.get<PhysicsBody3D>().Body)->GetLocalBounds().GetExtent() ==
+          JPH::Vec3(1, .5f, 1.5f));
+    child.set<RigidBody3D>({.Type = BodyType::DYNAMIC, .Mass = 0});
+    CHECK(system.GetNumBodies() == 0);
+    child.set<RigidBody3D>({.Type = BodyType::DYNAMIC, .Mass = 2});
+    CHECK(system.GetNumBodies() == 1);
 }
 
 void PhysicsBodyLifetime() {
@@ -1779,6 +1863,7 @@ void ParticlePlayback() {
 int main() {
     PhysicsWorldLifetime();
     PhysicsWorld3DLifetime();
+    PhysicsBody3DLifetime();
     PhysicsBodyLifetime();
     PhysicsFixedStep();
     PhysicsTransformOwnership();

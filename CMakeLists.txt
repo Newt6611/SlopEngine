@@ -167,7 +167,7 @@ if(PROJECT_IS_TOP_LEVEL)
         add_test(NAME slop.dawn COMMAND slop_dawn_tests)
         add_executable(slop_ecs_tests tests/ecs_tests.cpp)
         slop_configure_target(slop_ecs_tests)
-        target_link_libraries(slop_ecs_tests PRIVATE engine box2d::box2d)
+        target_link_libraries(slop_ecs_tests PRIVATE engine box2d::box2d Jolt::Jolt)
         add_test(NAME slop.ecs COMMAND slop_ecs_tests)
 
         add_executable(slop_audio_tests tests/audio_tests.cpp)
