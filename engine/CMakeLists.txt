@@ -49,6 +49,8 @@ add_library(engine STATIC
     modules/physics_2d_module.cpp
     components/rigid_body_2d.h
     components/box_collider_2d.h
+    components/circle_collider_2d.h
+    components/physics_material_2d.h
     physics/physics_body_2d.h
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp

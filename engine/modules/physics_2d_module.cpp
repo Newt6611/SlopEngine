@@ -1,6 +1,8 @@
 #include "engine/modules/modules.h"
 
 #include "engine/components/box_collider_2d.h"
+#include "engine/components/circle_collider_2d.h"
+#include "engine/components/physics_material_2d.h"
 #include "engine/components/rigid_body_2d.h"
 #include "engine/components/transform.h"
 #include "engine/ecs/hierarchy.h"
@@ -47,35 +49,81 @@ void CreateBody(flecs::entity entity, PhysicsBody2D& runtime) {
     runtime.Body = b2CreateBody(entity.world().get<PhysicsWorld2D>().GetId(), &def);
 }
 
-void RemoveBox(PhysicsBody2D& runtime) {
-    if (b2Shape_IsValid(runtime.Box))
-        b2DestroyShape(runtime.Box, true);
-    runtime.Box = {};
+b2SurfaceMaterial Surface(const PhysicsMaterial2D* material) {
+    auto surface = b2DefaultSurfaceMaterial();
+    if (material) {
+        surface.friction = std::max(0.f, material->Friction);
+        surface.restitution = std::clamp(material->Restitution, 0.f, 1.f);
+    }
+    return surface;
 }
 
-void UpdateBox(const glm::mat4& matrix, PhysicsBody2D& runtime, const BoxCollider2D& box) {
-    const glm::vec2 scale{glm::length(glm::vec2(matrix[0])), glm::length(glm::vec2(matrix[1]))};
-    const auto half = .5f * box.Size * scale;
+void ApplyMaterial(const PhysicsBody2D& runtime, const PhysicsMaterial2D* material) {
+    const auto surface = Surface(material);
+    for (auto shape : {runtime.Box, runtime.Circle}) {
+        if (b2Shape_IsValid(shape))
+            b2Shape_SetSurfaceMaterial(shape, &surface);
+    }
+}
+
+void RemoveShape(b2ShapeId& shape) {
+    if (b2Shape_IsValid(shape))
+        b2DestroyShape(shape, true);
+    shape = {};
+}
+
+b2ShapeDef ShapeDefinition(flecs::entity entity, bool trigger) {
+    auto def = b2DefaultShapeDef();
+    def.isSensor = trigger;
+    def.material = Surface(entity.try_get<PhysicsMaterial2D>());
+    return def;
+}
+
+glm::vec2 ColliderScale(const glm::mat4& matrix) {
+    // BodyRotation follows the X axis, so a reflection flips the local Y offset.
+    glm::vec2 scale{glm::length(glm::vec2(matrix[0])), glm::length(glm::vec2(matrix[1]))};
+    if (glm::determinant(glm::mat2(matrix)) < 0)
+        scale.y = -scale.y;
+    return scale;
+}
+
+void UpdateBox(flecs::entity entity, PhysicsBody2D& runtime, const BoxCollider2D& box) {
+    const auto scale = ColliderScale(CurrentWorldMatrix(entity));
+    const auto half = .5f * box.Size * glm::abs(scale);
     if (!(half.x > 0 && half.y > 0)) {
-        RemoveBox(runtime);
+        RemoveShape(runtime.Box);
         return;
     }
-
-    auto offset = box.Offset * scale;
-    if (glm::determinant(glm::mat2(matrix)) < 0)
-        offset.y = -offset.y;
+    const auto offset = box.Offset * scale;
     const auto polygon = b2MakeOffsetBox(half.x, half.y, {offset.x, offset.y}, b2Rot_identity);
-    if (b2Shape_IsValid(runtime.Box)) {
-        if (b2Shape_IsSensor(runtime.Box) == box.IsTrigger) {
-            b2Shape_SetPolygon(runtime.Box, &polygon);
-            b2Body_UpdateMassFromShapes(runtime.Body);
-            return;
-        }
-        RemoveBox(runtime);
+    if (b2Shape_IsValid(runtime.Box) && b2Shape_IsSensor(runtime.Box) == box.IsTrigger) {
+        b2Shape_SetPolygon(runtime.Box, &polygon);
+        b2Body_UpdateMassFromShapes(runtime.Body);
+        return;
     }
-    auto def = b2DefaultShapeDef();
-    def.isSensor = box.IsTrigger;
+    RemoveShape(runtime.Box);
+    const auto def = ShapeDefinition(entity, box.IsTrigger);
     runtime.Box = b2CreatePolygonShape(runtime.Body, &def, &polygon);
+}
+
+void UpdateCircle(flecs::entity entity, PhysicsBody2D& runtime, const CircleCollider2D& circle) {
+    const auto scale = ColliderScale(CurrentWorldMatrix(entity));
+    // Box2D has no ellipse. Keep a circle enclosing the scaled visual.
+    const float radius = circle.Radius * std::max(scale.x, std::abs(scale.y));
+    if (!(radius > 0)) {
+        RemoveShape(runtime.Circle);
+        return;
+    }
+    const auto offset = circle.Offset * scale;
+    const b2Circle geometry{{offset.x, offset.y}, radius};
+    if (b2Shape_IsValid(runtime.Circle) && b2Shape_IsSensor(runtime.Circle) == circle.IsTrigger) {
+        b2Shape_SetCircle(runtime.Circle, &geometry);
+        b2Body_UpdateMassFromShapes(runtime.Body);
+        return;
+    }
+    RemoveShape(runtime.Circle);
+    const auto def = ShapeDefinition(entity, circle.IsTrigger);
+    runtime.Circle = b2CreateCircleShape(runtime.Body, &def, &geometry);
 }
 
 } // namespace
@@ -93,6 +141,14 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
         .member(&BoxCollider2D::Offset, "Offset")
         .member(&BoxCollider2D::IsTrigger, "IsTrigger");
 
+    ecs.component<CircleCollider2D>()
+        .member(&CircleCollider2D::Radius, "Radius")
+        .member(&CircleCollider2D::Offset, "Offset")
+        .member(&CircleCollider2D::IsTrigger, "IsTrigger");
+    ecs.component<PhysicsMaterial2D>()
+        .member(&PhysicsMaterial2D::Friction, "Friction")
+        .member(&PhysicsMaterial2D::Restitution, "Restitution");
+
     // Component hooks run before OnAdd observers and after OnRemove observers.
     ecs.component<PhysicsBody2D>().on_add(CreateBody).on_remove([](PhysicsBody2D& runtime) {
         if (b2Body_IsValid(runtime.Body))
@@ -101,12 +157,29 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
     ecs.observer<PhysicsBody2D, const BoxCollider2D>()
         .event(flecs::OnAdd)
         .event(flecs::OnSet)
-        .each([](flecs::entity entity, PhysicsBody2D& runtime, const BoxCollider2D& box) {
-            UpdateBox(CurrentWorldMatrix(entity), runtime, box);
-        });
+        .each(UpdateBox);
     ecs.observer<PhysicsBody2D, const BoxCollider2D>()
         .event(flecs::OnRemove)
-        .each([](PhysicsBody2D& runtime, const BoxCollider2D&) { RemoveBox(runtime); });
+        .each([](PhysicsBody2D& runtime, const BoxCollider2D&) { RemoveShape(runtime.Box); });
+    ecs.observer<PhysicsBody2D, const CircleCollider2D>()
+        .event(flecs::OnAdd)
+        .event(flecs::OnSet)
+        .each(UpdateCircle);
+    ecs.observer<PhysicsBody2D, const CircleCollider2D>()
+        .event(flecs::OnRemove)
+        .each([](PhysicsBody2D& runtime, const CircleCollider2D&) { RemoveShape(runtime.Circle); });
+    ecs.observer<const PhysicsBody2D, const PhysicsMaterial2D>()
+        .event(flecs::OnAdd)
+        .event(flecs::OnSet)
+        .each([](const PhysicsBody2D& runtime, const PhysicsMaterial2D& material) {
+            ApplyMaterial(runtime, &material);
+        });
+    ecs.observer<const PhysicsBody2D, const PhysicsMaterial2D>()
+        .event(flecs::OnRemove)
+        .each([](const PhysicsBody2D& runtime, const PhysicsMaterial2D&) {
+            ApplyMaterial(runtime, nullptr);
+        });
+
     // set<Transform>() can finish assigning the initial pose after OnAdd created the body.
     ecs.observer<const Transform, PhysicsBody2D>()
         .event(flecs::OnSet)
@@ -114,15 +187,17 @@ Physics2DModule::Physics2DModule(flecs::world& ecs) {
             const glm::vec2 scale{transform.Scale};
             if (!runtime.Initializing && runtime.LocalScale == scale)
                 return;
-            const auto matrix = CurrentWorldMatrix(entity);
             if (runtime.Initializing) {
+                const auto matrix = CurrentWorldMatrix(entity);
                 b2Body_SetTransform(runtime.Body, {matrix[3].x, matrix[3].y}, BodyRotation(matrix));
                 runtime.Initializing = false;
             }
             if (runtime.LocalScale != scale) {
                 runtime.LocalScale = scale;
                 if (const auto* box = entity.try_get<BoxCollider2D>())
-                    UpdateBox(matrix, runtime, *box);
+                    UpdateBox(entity, runtime, *box);
+                if (const auto* circle = entity.try_get<CircleCollider2D>())
+                    UpdateCircle(entity, runtime, *circle);
             }
         });
     ecs.observer<const RigidBody2D, PhysicsBody2D>()

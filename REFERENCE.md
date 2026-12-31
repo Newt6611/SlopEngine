@@ -1288,6 +1288,14 @@ Set the starting pose before adding a dynamic body. To animate a character witho
 moving its collider, put the sprite on a child and animate the child’s transform.
 Use `set<Transform>()` or `modified<Transform>()` to notify the collider of scale changes.
 
+A body can have both a `BoxCollider2D` and a `CircleCollider2D`. The circle uses
+the larger absolute axis scale when the transform is stretched. An optional
+`PhysicsMaterial2D` applies to both shapes. Friction defaults to 0.6 and cannot
+be negative. Restitution defaults to zero and is clamped to the range [0, 1].
+
+In the example, the left ramp is slippery and the right ramp has more grip.
+The pink ball has zero restitution and the lime ball has 0.9. Press R to reset.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

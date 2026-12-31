@@ -18,6 +18,8 @@
 #include "engine/components/stack_layout.h"
 #include "engine/components/transform.h"
 #include "engine/components/box_collider_2d.h"
+#include "engine/components/circle_collider_2d.h"
+#include "engine/components/physics_material_2d.h"
 #include "engine/components/rigid_body_2d.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/hierarchy.h"
@@ -274,6 +276,79 @@ void PhysicsGameplaySpawn() {
     RunFrame(world, 1.f / 60);
     CHECK(box.get<Transform>().Position == glm::vec3(2, 3, 0));
     CHECK(std::abs(b2Body_GetMass(box.get<PhysicsBody2D>().Body) - 6.f) < .001f);
+}
+
+void PhysicsCircleMaterial() {
+    flecs::world world;
+    world.import<Physics2DModule>();
+    auto entity = world.entity()
+                      .set<PhysicsMaterial2D>({.Friction = .2f, .Restitution = .8f})
+                      .set<CircleCollider2D>({.Radius = .5f, .Offset = {1, 2}})
+                      .add<Transform>()
+                      .set<RigidBody2D>({.Type = BodyType::DYNAMIC});
+    const auto body = entity.get<PhysicsBody2D>().Body;
+    const auto circle = entity.get<PhysicsBody2D>().Circle;
+    CHECK(b2Shape_IsValid(circle));
+    CHECK(b2Shape_GetFriction(circle) == .2f && b2Shape_GetRestitution(circle) == .8f);
+    CHECK(std::abs(b2Body_GetMass(body) - .785398f) < .001f);
+    entity.set<Transform>({.Scale = {2, -3, 1}});
+    const auto geometry = b2Shape_GetCircle(circle);
+    CHECK(geometry.radius == 1.5f && geometry.center.x == 2 && geometry.center.y == -6);
+    entity.add<BoxCollider2D>();
+    const auto box = entity.get<PhysicsBody2D>().Box;
+    CHECK(b2Body_GetShapeCount(body) == 2);
+    entity.set<PhysicsMaterial2D>({.Friction = .4f, .Restitution = .3f});
+    for (auto shape : {circle, box}) {
+        CHECK(b2Shape_GetFriction(shape) == .4f && b2Shape_GetRestitution(shape) == .3f);
+    }
+    entity.set<CircleCollider2D>({.IsTrigger = true});
+    const auto trigger = entity.get<PhysicsBody2D>().Circle;
+    CHECK(!b2Shape_IsValid(circle) && b2Shape_IsSensor(trigger));
+    CHECK(b2Shape_GetRestitution(trigger) == .3f);
+    entity.remove<PhysicsMaterial2D>();
+    CHECK(b2Shape_GetFriction(box) == .6f && b2Shape_GetRestitution(trigger) == 0);
+    entity.set<CircleCollider2D>({.Radius = 0});
+    CHECK(!b2Shape_IsValid(trigger) && b2Shape_IsValid(box));
+    entity.set<CircleCollider2D>({.Radius = 1});
+    CHECK(b2Body_GetShapeCount(body) == 2);
+    entity.remove<CircleCollider2D>();
+    CHECK(b2Body_GetShapeCount(body) == 1 && b2Shape_IsValid(box));
+    entity.add<CircleCollider2D>();
+    const auto rebuilt = entity.get<PhysicsBody2D>().Circle;
+    entity.destruct();
+    CHECK(!b2Shape_IsValid(rebuilt) && !b2Shape_IsValid(box));
+}
+
+void PhysicsBounceAndFriction() {
+    flecs::world world;
+    world.import<Physics2DModule>();
+    world.entity().add<Transform>().add<RigidBody2D>().set<BoxCollider2D>({.Size = {30, 1}});
+    auto ball = [&](float x, float restitution) {
+        return world.entity()
+            .set<Transform>({.Position = {x, 4, 0}})
+            .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+            .add<CircleCollider2D>()
+            .set<PhysicsMaterial2D>({.Restitution = restitution});
+    };
+    const auto soft = ball(-10, 0);
+    const auto bouncy = ball(-7, .9f);
+    auto slide = [&](float x, float friction) {
+        auto box = world.entity()
+                       .set<Transform>({.Position = {x, 1, 0}})
+                       .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+                       .add<BoxCollider2D>()
+                       .set<PhysicsMaterial2D>({.Friction = friction});
+        b2Body_SetLinearVelocity(box.get<PhysicsBody2D>().Body, {3, 0});
+        return box;
+    };
+    const auto rough = slide(0, 1);
+    const auto smooth = slide(5, 0);
+    for (int i = 0; i < 75; ++i)
+        RunFrame(world, 1.f / 60);
+    CHECK(std::abs(soft.get<Transform>().Position.y - 1) < .02f);
+    CHECK(bouncy.get<Transform>().Position.y > 3);
+    CHECK(rough.get<Transform>().Position.x < 1);
+    CHECK(smooth.get<Transform>().Position.x > 8);
 }
 
 void AnimationEasing() {
@@ -1382,6 +1457,8 @@ int main() {
     PhysicsFixedStep();
     PhysicsTransformOwnership();
     PhysicsGameplaySpawn();
+    PhysicsCircleMaterial();
+    PhysicsBounceAndFriction();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();

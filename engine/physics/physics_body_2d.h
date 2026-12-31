@@ -9,6 +9,7 @@ namespace slop {
 struct PhysicsBody2D {
     b2BodyId Body{};
     b2ShapeId Box{};
+    b2ShapeId Circle{};
     glm::vec2 LocalScale{1.f};
     bool Initializing = true;
 };

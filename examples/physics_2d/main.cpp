@@ -2,6 +2,8 @@
 #include "engine/assets/asset_manager.h"
 #include "engine/camera/camera.h"
 #include "engine/components/box_collider_2d.h"
+#include "engine/components/circle_collider_2d.h"
+#include "engine/components/physics_material_2d.h"
 #include "engine/components/rigid_body_2d.h"
 #include "engine/components/scene_2d.h"
 #include "engine/components/transform.h"
@@ -35,6 +37,16 @@ flecs::entity AddBox(flecs::world& world, slop::BodyType type, glm::vec2 positio
                                  .BorderColor = {0.02f, 0.04f, 0.09f, 1}});
 }
 
+flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4 color) {
+    constexpr float radius = .46f;
+    return world.entity()
+        .set<slop::Transform>({.Position = {x, 0, 0}})
+        .set<slop::RigidBody2D>({.Type = slop::BodyType::DYNAMIC})
+        .set<slop::CircleCollider2D>({.Radius = radius})
+        .set<slop::PhysicsMaterial2D>({.Restitution = restitution})
+        .set<slop::Circle2D>({.Radius = radius, .Color = color});
+}
+
 } // namespace
 
 int main(int, char**) {
@@ -64,14 +76,23 @@ int main(int, char**) {
         AddBox(world, slop::BodyType::STATIC, {0, -4.4f}, {15, .4f}, 0, steel);
         for (float side : {-1.f, 1.f}) {
             AddBox(world, slop::BodyType::STATIC, {side * 7.3f, -2}, {.4f, 4.4f}, 0, steel);
+            // The left ramp is slippery. The right ramp grips the boxes.
             AddBox(world, slop::BodyType::STATIC, {side * 4.2f, -.7f}, {6, .26f}, side * .62f,
-                   steel);
+                   steel)
+                .set<slop::PhysicsMaterial2D>({.Friction = side < 0 ? .05f : 1.f});
         }
 
         constexpr std::array<glm::vec4, 4> colors{
             {{1, .26f, .15f, 1}, {1, .68f, .12f, 1}, {.07f, .83f, .62f, 1}, {.19f, .54f, 1, 1}}};
         std::array<flecs::entity, 24> boxes{};
+        std::array<flecs::entity, 2> balls{};
         auto reset = [&] {
+            for (auto ball : balls) {
+                if (ball)
+                    ball.destruct();
+            }
+            balls[0] = AddBall(world, -.75f, 0.f, {1.f, .1f, .42f, 1});
+            balls[1] = AddBall(world, .75f, .9f, {.57f, 1.f, .12f, 1});
             for (auto box : boxes) {
                 if (box)
                     box.destruct();
