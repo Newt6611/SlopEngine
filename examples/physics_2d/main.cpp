@@ -10,6 +10,7 @@
 #include "engine/core/logger.h"
 #include "engine/input/sdl_input.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/renderer/render_pipeline_2d.h"
 #include "engine/renderer/renderer.h"
@@ -53,7 +54,7 @@ flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4
 
 int main(int, char**) {
     try {
-        slop::SDLWindow window({.Title = "Box2D | Pink ball: A/D push, Space jump, S stop, R reset",
+        slop::SDLWindow window({.Title = "Box2D | A/D push, Space jump, S stop, R reset, F6 debug",
                                 .Width = 960,
                                 .Height = 540,
                                 .Resizable = true});
@@ -149,6 +150,13 @@ int main(int, char**) {
             slop::GuardCallback(it, [&] {
                 if (input.GetKeyPressed(slop::Key::R))
                     reset();
+
+                if (input.GetKeyPressed(slop::Key::F6)) {
+                    if (world.has<slop::PhysicsDebugDraw2D>())
+                        world.remove<slop::PhysicsDebugDraw2D>();
+                    else
+                        world.add<slop::PhysicsDebugDraw2D>();
+                }
 
                 auto ball = balls[0];
                 const int direction =

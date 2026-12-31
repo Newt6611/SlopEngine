@@ -101,7 +101,7 @@ how vertex and index buffers, a texture and uniforms turn it into a moving quad.
 | [RHI](examples/rhi/) | Draw calls, buffers, textures and shaders |
 | [Sandbox](examples/sandbox/) | A 3D shader ball with normal mapping, lighting and shadows |
 | [2D](examples/2d/) | Sprite batching, texture atlases and post-processing |
-| [2D physics](examples/physics_2d/) | Push the pink ball with A/D, jump with Space, stop with S and reset with R. |
+| [2D physics](examples/physics_2d/) | Push the pink ball with A/D, jump with Space, stop with S, reset with R and toggle physics debug drawing with F6. |
 | [Animation](examples/animation/) | One clip played at three different speeds |
 | [Particles](examples/particles/) | Particle emitters and timed effects |
 | [UI](examples/ui/) | Buttons, stack layouts and canvas drawing |

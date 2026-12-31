@@ -9,6 +9,7 @@
 #include "engine/components/transform.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/pipeline.h"
+#include "engine/physics/physics_debug_draw_2d.h"
 
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -88,6 +89,8 @@ void RenderSystem::Update(const flecs::world& ecs) {
             scene_.AddCircle(circle, transform.WorldMatrix);
         });
     scene_.SortSprites();
+    if (ecs.has<PhysicsDebugDraw2D>())
+        DrawPhysics2D(ecs, scene_);
 
     // Without a Transform the light is already in world space.
     ecs.query<const DirectionalLight, const Transform*>().each(

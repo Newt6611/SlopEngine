@@ -1389,6 +1389,25 @@ A miss, a zero-length segment or a world without `Physics2DModule` returns
 `std::nullopt`. Queries read the current Box2D state. Run after the physics
 phase to see the results of this frame's simulation.
 
+#### 2D physics debug drawing
+
+Press **F6** in the physics example to toggle the overlay. Box2D supplies
+the outlines of boxes and circles, including trigger shapes. The trigger
+ring has a pale gold outline. Red dots mark contact points and cyan lines
+show their normals. The yellow ground ray belongs to the example and stays
+visible with the overlay off.
+
+Include `engine/physics/physics_debug_draw_2d.h` and toggle the world tag
+in a world with `Physics2DModule` and `RenderModule`.
+
+```cpp
+world.add<slop::PhysicsDebugDraw2D>();    // Show diagnostics.
+world.remove<slop::PhysicsDebugDraw2D>(); // Hide them.
+```
+
+The render system appends the outlines to the world scene after sorting
+sprites. These lines and circles live for one frame and use world units.
+
 ### Desktop main loop
 
 Include `engine/app/app.h` and `engine/modules/modules.h`. An `App` owns its

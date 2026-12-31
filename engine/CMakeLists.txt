@@ -53,6 +53,8 @@ add_library(engine STATIC
     components/collision_filter_2d.h
     components/physics_material_2d.h
     physics/physics_body_2d.h
+    physics/physics_debug_draw_2d.h
+    physics/physics_debug_draw_2d.cpp
     physics/physics_world_2d.h
     physics/physics_world_2d.cpp
     physics/raycast_2d.h

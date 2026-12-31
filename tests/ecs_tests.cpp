@@ -27,6 +27,7 @@
 #include "engine/input/input.h"
 #include "engine/localization/localization.h"
 #include "engine/modules/modules.h"
+#include "engine/physics/physics_debug_draw_2d.h"
 #include "engine/physics/raycast_2d.h"
 #include "engine/physics/physics_world_2d.h"
 #include "engine/physics/physics_body_2d.h"
@@ -534,6 +535,43 @@ void PhysicsRaycast() {
     ring.destruct();
     const auto remaining = Raycast2D(world, from, to);
     CHECK(remaining && remaining->Entity == wall);
+}
+
+void PhysicsDebugDrawing() {
+    flecs::world world;
+    const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
+    world.add<PhysicsDebugDraw2D>();
+    RunFrame(world, 0);
+    CHECK(scene.SpriteItems.empty());
+
+    world.import<Physics2DModule>();
+    world.entity().add<Transform>().add<RigidBody2D>().add<BoxCollider2D>();
+    world.entity()
+        .set<Transform>({.Position = {2, 1, 0}})
+        .add<RigidBody2D>()
+        .set<CircleCollider2D>({.Radius = .5f, .Offset = {1, 0}, .IsTrigger = true});
+    RunFrame(world, 1.f / 60);
+    CHECK(scene.SpriteItems.size() == 5);
+    bool ring = false;
+    for (const auto& item : scene.SpriteItems) {
+        if (item.CircleInnerRadius) {
+            CHECK(*item.CircleInnerRadius > 0);
+            CHECK(glm::vec2(item.ModelToWorld[3]) == glm::vec2(3, 1));
+            ring = true;
+        }
+    }
+    CHECK(ring);
+
+    world.entity()
+        .set<Transform>({.Position = {0, .99f, 0}})
+        .set<RigidBody2D>({.Type = BodyType::DYNAMIC})
+        .add<CircleCollider2D>();
+    RunFrame(world, 1.f / 60);
+    // Four edges, two rings, a contact point and its normal.
+    CHECK(scene.SpriteItems.size() == 8);
+    world.remove<PhysicsDebugDraw2D>();
+    RunFrame(world, 1.f / 60);
+    CHECK(scene.SpriteItems.empty());
 }
 
 void AnimationEasing() {
@@ -1649,6 +1687,7 @@ int main() {
     PhysicsTriggers();
     PhysicsFiltering();
     PhysicsRaycast();
+    PhysicsDebugDrawing();
     ClippedSprite();
     ParticlePlayback();
     AnimationEasing();
