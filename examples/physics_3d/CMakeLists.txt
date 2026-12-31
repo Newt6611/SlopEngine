@@ -1,4 +1,4 @@
-add_executable(physics_3d_example main.cpp)
+add_executable(physics_3d_example main.cpp game_module.cpp game_module.h)
 slop_configure_game(physics_3d_example
     sprite.slang
     mesh.slang
@@ -22,3 +22,18 @@ add_custom_target(physics_3d_models
     VERBATIM
 )
 add_dependencies(physics_3d_example physics_3d_models)
+
+if(SLOP_BUILD_EDITOR)
+    slop_add_component_module(playground_module game_module.cpp game_module.h)
+    target_include_directories(playground_module PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(playground_module PRIVATE glm::glm)
+    target_compile_definitions(playground_module PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE)
+    # Keep the module, manifest and staged assets together on multi-config generators too.
+    set_target_properties(playground_module PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:physics_3d_example>/physics_3d.slop"
+        INPUT "${CMAKE_CURRENT_SOURCE_DIR}/physics_3d.slop.in")
+    add_dependencies(playground_module physics_3d_models)
+    add_dependencies(physics_3d_example playground_module)
+endif()

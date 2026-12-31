@@ -1,0 +1,7 @@
+version: 1
+type: project
+name: Jolt Playground
+data:
+  module: playground_module
+  assets: .
+  startup_scene: playground

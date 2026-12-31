@@ -205,9 +205,11 @@ extern "C" slop::GameModule CreateGameModule() {
 ```
 
 The editor calls the required `RegisterComponents` callback and the optional
-`RegisterPrefabs` callback on its own Flecs worlds. Keep window creation,
-game systems and the game loop in the executable. The editor never calls
-`RegisterSystems`. A metadata-only module can omit that callback.
+`RegisterPrefabs` callback on its own Flecs worlds. Each time a 3D project
+enters Play, the editor also calls `RegisterSystems` once in the runtime world
+after instantiating the scene and installing the input, camera, viewport
+and physics resources. The editor owns the frame loop. A metadata-only
+module can omit this callback.
 
 Pass the module as the fifth argument to `slop::App` to register components
 and then systems once on the app world. Core phases, input and audio resources
@@ -1480,9 +1482,18 @@ Q/E to descend or ascend, and hold the right mouse button to look around.
 Release the button or press Esc to free the cursor. R resets the camera
 only. Stop discards camera movement along with the physics simulation.
 
-For the moving lift and ball throws, save the scene, rebuild
-`physics_3d_example` and run the executable. Keep the entity IDs `camera`
-and `lift` for the game controls.
+For the moving lift and ball throws, open the built project and press Play.
+
+```sh
+cmake --build build --target editor physics_3d_example -j8
+./build/editor/editor build/examples/physics_3d/physics_3d.slop
+```
+
+Both hosts use the same playground systems. Left-click to throw and press R
+to reset the entire playground. The project loads the copy of the scene in
+the build directory. Rebuilding refreshes it from the source file, so make
+lasting edits in `examples/physics_3d/playground.slop`. Opening that scene
+directly runs the built-in camera and physics systems only.
 
 The [3D physics example](examples/physics_3d/) uses four unit-sized glTF
 models. Transform scale sets the visual size and collider dimensions.

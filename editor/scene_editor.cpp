@@ -189,6 +189,9 @@ void SceneEditor::StartPhysics() {
     auto camera = std::ranges::find_if(runtime.Scene.Entities, VisibleCamera);
     if (camera != runtime.Scene.Entities.end())
         camera->add<ActiveCamera>().add<Camera>();
+    world.emplace<Viewport3D>();
+    if (game_.RegisterSystems)
+        game_.RegisterSystems(world);
 }
 
 void SceneEditor::AssetSaved(const std::filesystem::path& path) {
@@ -658,7 +661,17 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
         ImGui::SameLine();
         ImGui::TextDisabled(!runtime_ ? "Camera preview" : runtime_->Paused ? "Paused" : "Physics");
         if (runtime_ && !runtime_->Paused) {
-            runtime_->Input.Update(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
+            const auto size = ImGui::GetContentRegionAvail();
+            const auto scale = ImGui::GetIO().DisplayFramebufferScale;
+            auto& viewport = runtime_->World.get_mut<Viewport3D>();
+            viewport.Size = {size.x * scale.x, size.y * scale.y};
+            auto camera = std::ranges::find_if(runtime_->Scene.Entities, VisibleCamera);
+            if (camera != runtime_->Scene.Entities.end() && size.x > 0 && size.y > 0) {
+                auto view = camera->get<Camera3D>().MakeCamera(viewport.Size.x / viewport.Size.y);
+                camera->set<Camera>(view);
+                viewport.Projection = view.GetProjectionMatrix();
+            }
+            runtime_->Input.Update(ImGui::GetCursorScreenPos(), size);
             runtime_->InputFrame = ImGui::GetFrameCount();
             RunFrame(runtime_->World, std::min(ImGui::GetIO().DeltaTime, .1f));
         } else if (runtime_) {
@@ -698,17 +711,25 @@ void SceneEditor::View3D(RenderContext& context, CommandBuffer& commands) {
             scene.PointLights.push_back(*point);
         if (auto* spot = entity.try_get<SpotLight>())
             scene.SpotLights.push_back(*spot);
-        const auto* model = entity.try_get<Model3D>();
-        const auto& matrix = entity.get<Transform>().WorldMatrix;
-        if (!model || model->Path.empty() || glm::determinant(glm::mat3(matrix)) == 0)
-            continue;
+    }
+    // Runtime systems can spawn models that have no authored SceneIdentity.
+    auto& world = runtime_ ? runtime_->World : world_;
+    std::string model_error;
+    world.each([&](flecs::entity entity, const Model3D& model, const Transform& transform) {
+        const auto& matrix = transform.WorldMatrix;
+        if (!model_error.empty() || model.Path.empty() || !IsSceneVisible(entity) ||
+            glm::determinant(glm::mat3(matrix)) == 0)
+            return;
         try {
-            const auto path = std::filesystem::absolute(Path.parent_path() / model->Path);
+            const auto path = std::filesystem::absolute(Path.parent_path() / model.Path);
             scene.MeshItems.push_back({context.Assets.LoadModel(path), matrix});
         } catch (const std::exception& error) {
-            ImGui::TextWrapped("%s", error.what());
-            return;
+            model_error = error.what();
         }
+    });
+    if (!model_error.empty()) {
+        ImGui::TextWrapped("%s", model_error.c_str());
+        return;
     }
     context.Assets.UploadPending();
     constexpr auto format = TextureFormat::RGBA8_SRGB;
