@@ -537,6 +537,42 @@ void PhysicsRaycast() {
     CHECK(remaining && remaining->Entity == wall);
 }
 
+void PhysicsShapeCasts() {
+    flecs::world world;
+    constexpr glm::vec2 from{1, 2}, to{11, 2};
+    CHECK(!CircleCast2D(world, from, to, .5f));
+    world.import<Physics2DModule>();
+    auto wall = world.entity()
+                    .set<Transform>({.Position = {8, 2, 0}})
+                    .add<RigidBody2D>()
+                    .set<BoxCollider2D>({.Size = {2, 2}});
+    auto zone = world.entity()
+                    .set<Transform>({.Position = {4, 2, 0}})
+                    .add<RigidBody2D>()
+                    .set<CircleCollider2D>({.Radius = 1, .IsTrigger = true, .Filter = {2, 1}});
+    const auto circle = CircleCast2D(world, from, to, .5f);
+    CHECK(circle && circle->Entity == zone);
+    CHECK(std::abs(circle->Distance - 1.5f) < .01f);
+    CHECK(glm::distance(circle->Point, glm::vec2(3, 2)) < .01f);
+    CHECK(glm::distance(circle->Normal, glm::vec2(-1, 0)) < .01f);
+
+    const auto box = BoxCast2D(world, from, to, {2, 1}, {.Mask = 1});
+    CHECK(box && box->Entity == wall);
+    CHECK(std::abs(box->Distance - 5.f) < .01f);
+    CHECK(std::abs(box->Point.x - 7.f) < .01f);
+    CHECK(!CircleCast2D(world, from, to, .5f, {.Category = 4, .Mask = 2}));
+    CHECK(!BoxCast2D(world, from, from, {1, 1}));
+    CHECK(!BoxCast2D(world, from, to, {0, 1}));
+    CHECK(!CircleCast2D(world, from, to, -1));
+    const auto inside = CircleCast2D(world, {4, 2}, to, .5f);
+    CHECK(inside && inside->Entity == wall);
+
+    // A sweep catches a ledge even when its center line misses.
+    CHECK(!Raycast2D(world, {1, 3.25f}, {10, 3.25f}));
+    const auto edge = BoxCast2D(world, {1, 3.25f}, {10, 3.25f}, {1, 1}, {.Mask = 1});
+    CHECK(edge && edge->Entity == wall);
+}
+
 void PhysicsDebugDrawing() {
     flecs::world world;
     const auto& scene = world.import<RenderModule>().get_mut<RenderModule>().Rendering.GetScene();
@@ -1687,6 +1723,7 @@ int main() {
     PhysicsTriggers();
     PhysicsFiltering();
     PhysicsRaycast();
+    PhysicsShapeCasts();
     PhysicsDebugDrawing();
     ClippedSprite();
     ParticlePlayback();

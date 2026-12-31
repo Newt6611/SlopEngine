@@ -22,6 +22,7 @@
 #include <array>
 #include <exception>
 #include <memory>
+#include <optional>
 
 namespace {
 
@@ -54,10 +55,12 @@ flecs::entity AddBall(flecs::world& world, float x, float restitution, glm::vec4
 
 int main(int, char**) {
     try {
-        slop::SDLWindow window({.Title = "Box2D | A/D push, Space jump, S stop, R reset, F6 debug",
-                                .Width = 960,
-                                .Height = 540,
-                                .Resizable = true});
+        slop::SDLWindow window(
+            {.Title =
+                 "Box2D | 1 ray, 2 circle, 3 box | A/D push, Space jump, S stop, R reset, F6 debug",
+             .Width = 960,
+             .Height = 540,
+             .Resizable = true});
         slop::SDLInput input(window);
         auto device = slop::CreateDevice();
         auto swapchain = device->CreateSwapchain(window);
@@ -146,6 +149,10 @@ int main(int, char**) {
             }
         };
         reset();
+        constexpr float cast_radius = .35f;
+        constexpr glm::vec2 cast_size{1.2f, .4f};
+        constexpr glm::vec4 gold{1.f, .82f, .15f, 1.f};
+        auto preview = world.entity().add<slop::Transform>();
         world.system<>().kind<slop::phase::Gameplay>().immediate().run([&](flecs::iter& it) {
             slop::GuardCallback(it, [&] {
                 if (input.GetKeyPressed(slop::Key::R))
@@ -158,6 +165,18 @@ int main(int, char**) {
                         world.add<slop::PhysicsDebugDraw2D>();
                 }
 
+                if (input.GetKeyPressed(slop::Key::NUM_1))
+                    preview.remove<slop::Circle2D>().remove<slop::Rectangle2D>();
+                if (input.GetKeyPressed(slop::Key::NUM_2))
+                    preview.remove<slop::Rectangle2D>().set<slop::Circle2D>(
+                        {.Radius = cast_radius, .Thickness = .04f, .Color = gold});
+                if (input.GetKeyPressed(slop::Key::NUM_3))
+                    preview.remove<slop::Circle2D>().set<slop::Rectangle2D>(
+                        {.Size = cast_size,
+                         .Color = {1, .82f, .15f, .15f},
+                         .BorderWidth = .04f,
+                         .BorderColor = gold});
+
                 auto ball = balls[0];
                 const int direction =
                     input.GetKeyDown(slop::Key::D) - input.GetKeyDown(slop::Key::A);
@@ -169,14 +188,24 @@ int main(int, char**) {
             });
         });
         auto ray = world.entity().add<slop::Transform>().set<slop::Line2D>(
-            {.Thickness = .045f, .Color = {1.f, .82f, .15f, 1.f}});
-        world.system<>().kind<slop::phase::Transform>().run([&](flecs::iter& it) {
+            {.Thickness = .045f, .Color = gold});
+        // Run after body writeback and before the preview's world transform is built.
+        world.system<>().kind<slop::phase::Physics2D>().run([&](flecs::iter& it) {
             auto& line = ray.get_mut<slop::Line2D>();
             line.From = glm::vec2(balls[0].get<slop::Transform>().Position);
             line.To = line.From + glm::vec2{0, -5};
-            if (auto hit = slop::Raycast2D(it.world(), line.From, line.To,
-                                           {.Category = player, .Mask = solid}))
-                line.To = hit->Point;
+            const slop::CollisionFilter2D filter{player, solid};
+            std::optional<slop::RaycastHit2D> hit;
+            if (const auto* circle = preview.try_get<slop::Circle2D>())
+                hit = slop::CircleCast2D(it.world(), line.From, line.To, circle->Radius, filter);
+            else if (const auto* box = preview.try_get<slop::Rectangle2D>())
+                hit = slop::BoxCast2D(it.world(), line.From, line.To, box->Size, filter);
+            else
+                hit = slop::Raycast2D(it.world(), line.From, line.To, filter);
+
+            if (hit)
+                line.To.y = line.From.y - hit->Distance;
+            preview.get_mut<slop::Transform>().Position = {line.To, 0};
         });
         return app.Run({.Scene = scene, .MaxDeltaTime = .1f});
     } catch (const slop::log::FatalError&) {

@@ -1389,6 +1389,27 @@ A miss, a zero-length segment or a world without `Physics2DModule` returns
 `std::nullopt`. Queries read the current Box2D state. Run after the physics
 phase to see the results of this frame's simulation.
 
+#### 2D shape casts
+
+In the physics example, press **1** for a ray, **2** for a circle or **3** for
+an axis-aligned box. The gold outline shows where the center stops along the
+five-meter path. The query moves no physics bodies.
+
+Use the same header, filter and optional hit type as `Raycast2D`.
+Both endpoints describe the center in world space. Supply a radius for a
+circle or the full width and height for a box.
+
+```cpp
+const auto circle = slop::CircleCast2D(world, from, to, .35f, {.Mask = solid});
+const auto box = slop::BoxCast2D(world, from, to, {1.2f, .4f}, {.Mask = solid});
+```
+
+`Point` lies on the contacted surface. `Distance` measures how far the center
+travels before contact. For a circle of radius 0.35 m starting 2 m above a
+flat floor, the center travels about 1.65 m. Box2D allows a small contact
+tolerance. Zero-distance hits are ignored, including starting overlaps.
+Nonpositive or nonfinite dimensions return `std::nullopt`.
+
 #### 2D physics debug drawing
 
 Press **F6** in the physics example to toggle the overlay. Box2D supplies
